@@ -1,0 +1,20 @@
+[Unit]
+Description=FIVE EYES SOC dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fiveeyes
+Group=fiveeyes
+WorkingDirectory=/opt/five-eyes/backend
+EnvironmentFile=/opt/five-eyes/backend/.env
+ExecStart=/opt/five-eyes/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001 --no-access-log
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

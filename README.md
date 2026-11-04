@@ -1,0 +1,123 @@
+# FIVE_EYES · 독립형 SOC 대시보드
+
+React + FastAPI 애플리케이션. Splunk Web(8000)이나 Dashboard Studio에 종속되지 않습니다. 브라우저 → HTTPS SOC 서버 → HTTPS Splunk Enterprise REST API(8089) 구조입니다. Splunk 자격증명은 Python 서버에만 존재합니다.
+
+## 포함 기능
+
+- 다크 반응형 관제 화면, KPI 4종, 소스별 추이, 방화벽 PASS/BLOCK/미추출 비율, 인터페이스별 누적 막대
+- Snort SID 상위 20개·시그니처와 이벤트 탐색 연결, Apache HTTP 상태·메서드 집계
+- 1시간/6시간/24시간/7일 범위, 60초 갱신, 원본 문자열 검색, 소스 필터, 페이지 이동, 원본/필드 상세 보기
+- 서버 측 집계: 이벤트 표의 5,000건 탐색 한도와 무관하게 전체 기간 집계. 집계 25초 캐시, 동시 검색 3개 제한
+- 명시적인 DEMO/LIVE 표시. 연결 실패를 데모로 바꾸지 않음. Splunk 경고·권한 오류·TLS 실패 표시
+- OpenAPI 공개 문서 비활성화, 대시보드 자체 인증, CORS 허용 목록, 로그 응답 no-store
+
+## 이번 환경의 실제 연결 점검 (2026-10-30, 한국 시간)
+
+| 대상 | 확인 결과 |
+|---|---|
+| 192.168.20.10:8089 | 이 PC에서 TCP 4초 시간 초과 |
+| 100.99.159.9:8089 | TCP 연결 성공 |
+| https://100.99.159.9:8089/services/search/jobs | 기본 인증서 검증은 신뢰 루트 오류로 실패 |
+| 같은 API, 인증정보 없이 진단 목적 TLS 검증 생략 | HTTP 401 확인 |
+
+**서버 API 도달은 확인했지만, 인증된 검색과 세 인덱스의 실데이터는 아직 검증하지 못했습니다.** 자격증명이 제공되지 않았습니다. TLS 검증 생략은 무인증 진단 1회에만 사용했고 앱에는 검증 해제 옵션을 넣지 않았습니다. Ubuntu에서 같은 서버의 Splunk에 접속한다면 localhost 또는 인증서 SAN과 일치하는 내부 DNS 이름을 사용해도 됩니다.
+
+## Ubuntu 설치 및 실행
+
+Python 3.11 이상, Node.js 22.12 이상, npm 또는 pnpm 필요. 프로젝트를 Ubuntu의 원하는 디렉터리에 복사합니다. 예시 작업 위치는 `/opt/five-eyes`입니다. Python 가상환경과 Windows node_modules는 복사하지 말고 Ubuntu에서 다시 설치하세요.
+
+```bash
+cd /opt/five-eyes
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+cd frontend
+npm install
+npm run build
+cd ../backend
+cp .env.example .env
+chmod 600 .env
+```
+
+pnpm 사용 시에는 제공된 lockfile로 `pnpm install --frozen-lockfile`, `pnpm run build`를 실행합니다. 실제 빌드에 사용한 Python 버전 고정 목록도 `backend/requirements.lock.txt`로 제공합니다. Ubuntu 설치에는 범위 지정 requirements.txt 또는 Linux에서 새로 고정한 목록을 사용하세요.
+
+`.env`를 편집합니다. 비밀번호와 토큰을 명령줄 인수나 프런트엔드 환경변수에 넣지 마세요.
+
+```dotenv
+SPLUNK_URL=https://splunk.internal.example:8089
+SPLUNK_TOKEN=<읽기 전용 서비스 계정의 토큰>
+SPLUNK_CA_BUNDLE=/etc/fiveeyes/splunk-ca.pem
+DEMO_MODE=false
+DASHBOARD_USERNAME=analyst
+DASHBOARD_PASSWORD=<8자 이상 대시보드 비밀번호>
+CORS_ORIGINS=https://soc.example.internal
+```
+
+Splunk 토큰을 쓰지 않는 경우 SPLUNK_TOKEN을 비우고 SPLUNK_USERNAME/SPLUNK_PASSWORD에 전용 계정을 설정합니다. 토큰과 Basic 인증 모두 HTTPS에서만 전송합니다. 인증서는 신뢰할 CA가 발급하고 `SPLUNK_URL`에 사용하는 DNS 이름/IP가 SAN에 있어야 합니다. CA 파일만 추가해도 SAN 불일치는 해결되지 않습니다. 8089를 인터넷에 공개할 필요가 없습니다.
+
+로컬 실행:
+
+```bash
+cd /opt/five-eyes/backend
+../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+빌드가 있으면 FastAPI가 React도 함께 제공합니다. [로컬 화면](http://127.0.0.1:8001)에서 **대시보드 계정**으로 접속합니다. Splunk Web 8000은 이 앱과 별개입니다. 원격 분석가는 HTTPS 프록시 또는 SSH 포워딩을 사용합니다.
+
+```bash
+ssh -L 8001:127.0.0.1:8001 <ubuntu-user>@100.99.159.9
+```
+
+위 명령은 분석가 PC에서 실행하고 로컬 브라우저에서 8001에 접속합니다. 일반 HTTP로 원격 인터페이스에 직접 바인딩하면 대시보드 Basic 자격증명이 보호되지 않으므로 운영에서는 제공된 `deploy/nginx.conf.example`을 실제 인증서 경로로 수정해 HTTPS를 사용하세요. FastAPI는 127.0.0.1로 유지합니다.
+
+운영 서비스 등록 예: 관리자 권한으로 `fiveeyes` 시스템 계정을 만들고 `/opt/five-eyes`를 해당 계정이 읽을 수 있게 배치합니다. `.env`는 해당 계정만 읽도록 소유권/0600 권한을 부여합니다. `deploy/five-eyes.service`를 `/etc/systemd/system/`에 복사하고 `sudo systemctl daemon-reload`, `sudo systemctl enable --now five-eyes`를 실행합니다. CA 파일도 해당 계정이 읽을 수 있어야 합니다. Nginx는 `sudo nginx -t` 성공 후 적용합니다. 호스트 방화벽과 Tailscale ACL에서 승인된 관제 PC만 HTTPS에 접근하도록 제한하세요. 인증 실패 반복 제한은 운영 프록시에 추가하세요.
+
+개발 시 백엔드는 8001로 실행하고 별도 터미널에서 `cd frontend && npm run dev`를 실행합니다. Vite 5173이 `/api`만 백엔드로 프록시합니다. Splunk 자격증명은 Vite가 읽지 않습니다.
+
+## 데모 확인
+
+`backend/.env`의 `DEMO_MODE=true`와 대시보드 비밀번호를 설정하면 Splunk 없이 모든 화면을 확인할 수 있습니다. 화면에 DEMO가 표시됩니다. 데모는 360개 합성 로그를 같은 데이터에서 일관되게 집계합니다. 실제 연결은 `DEMO_MODE=false`로 다시 실행한 후 점검하세요.
+
+## Splunk 최소권한
+
+전용 역할/서비스 사용자를 만들고 관리자가 해당 버전의 역할 편집 화면에서 다음을 적용합니다.
+
+1. 검색을 위한 `search` capability만 필요한 범위에서 부여하고 inherited role의 추가 권한을 검토합니다. admin/power 계정을 재사용하지 않습니다.
+2. 검색 가능 인덱스는 `fiveeyes_fw`, `fiveeyes_ids`, `fiveeyes_web` 세 개로 제한합니다. `*`, `_internal`, `_audit` 등을 허용하지 않습니다. 기본 인덱스와 inherited role의 index allowlist도 확인합니다.
+3. 인덱스 기록/삭제, 입력 설정 변경, 사용자·역할 관리 권한을 부여하지 않습니다. 서비스 계정은 토큰을 사용할 수 있게 관리자가 설정하고 필요한 만료·회전 정책을 적용합니다.
+4. 검색 동시성·시간·메모리 quota를 정합니다. REST 접근은 Ubuntu 대시보드 서버로 제한합니다.
+
+앱에서는 임의 SPL을 받지 않고 인덱스/시간 범위를 허용 목록으로 고정합니다. 문자열 검색은 JSON으로 이스케이프한 `mvcount(split(lower(_raw),lower(...)))>1`이므로 파이프 명령이나 와일드카드를 실행하지 않습니다. CORS는 인증/방화벽의 대체 수단이 아닙니다. 대시보드 계정은 단일 공유 분석가 계정이며 개별 사용자 감사/SSO가 필요하면 조직 인증 프록시를 추가해야 합니다. 브라우저는 대시보드 자격증명을 메모리에만 보관하며 로그아웃/새로고침하면 사라집니다.
+
+## 파서와 통계 해석
+
+pfSense는 `filterlog[40302]: 1,6,,1000000103,em3,match,block,in,4,...`와 PID 없는 형식을 모두 지원합니다. 공통 CSV 헤더의 5번째 인터페이스, 7번째 action, 8번째 방향을 추출합니다. IPv4/IPv6별 주소 위치는 다르므로 임의로 IP 필드를 추측하지 않습니다. 원본 로그는 상세에서 제공합니다.
+
+Snort는 `[gid:sid:rev] message [**]` fast/syslog 경보와 이미 추출된 `sid`/`signature_id`를 지원합니다. Apache는 일반 Common/Combined 접근 로그의 `"METHOD URI HTTP/version" status`와 기존 `status`/`method` 필드를 지원합니다. JSON Snort, 사용자 지정 Apache 형식, 오류 로그는 추가 추출 규칙이 필요할 수 있으며 미추출은 `unparsed`로 보존합니다. 실제 Snort/Apache 원본은 제공되지 않아 현장 파서 검증이 남아 있습니다.
+
+방화벽 BLOCK 비율은 **기록된 이벤트 기준**입니다. 전체 패킷 차단률이 아닙니다. Apache 인덱스에 오류 로그가 섞이면 KPI는 요청 수와 같지 않습니다. IDS 건수는 경보 이벤트 수이며 고유 공격 수가 아닙니다. 결과가 없는 인덱스는 수집 누락/기간 내 데이터 없음/권한 부족을 구분해 운영자가 확인해야 합니다. 시간별 추이는 이벤트가 있는 버킷만 반환하며, 빈 버킷은 데이터가 없는 공백입니다. 이벤트 표의 조회 기준 시각은 매 요청 갱신되므로 실시간 유입 시 페이지 간 중복/이동이 있을 수 있습니다. 통계와 표는 독립 검색이며 수 초 차이의 수집 이벤트가 다를 수 있습니다.
+
+## 검증
+
+```bash
+cd /opt/five-eyes/backend
+../.venv/bin/python -m pytest tests -q
+../.venv/bin/python ../scripts/check_splunk.py
+```
+
+검사 스크립트는 TLS 검증과 서버 인증을 거쳐 `makeresults` 실행 및 세 인덱스의 24시간 count/last_seen만 출력하고 비밀번호/토큰/원본 로그는 출력하지 않습니다. DEMO 상태에서는 실연결 점검을 거부합니다.
+
+API 수동 검증(비밀번호는 curl의 대화형 입력 사용):
+
+```bash
+curl --user analyst http://127.0.0.1:8001/api/health
+curl --user analyst 'http://127.0.0.1:8001/api/overview?range=24h'
+curl --user analyst 'http://127.0.0.1:8001/api/events?range=24h&source=fiveeyes_fw&q=block&limit=10'
+```
+
+`health`가 `mode=live`, `authenticated_search=true`인지 확인하고 각 인덱스 수치/last_seen를 Splunk Search의 **같은 earliest/latest epoch**로 비교합니다. 대시보드 응답에 해당 경계를 포함합니다. API 문서는 공개하지 않으며 지원 API는 위 세 가지 GET입니다.
+
+통합 승인 체크: (1) 기간/소스/문자열 검색 및 다음 페이지, (2) SID 클릭으로 IDS 검색, (3) 상세 원본 로그와 필드, (4) 허용되지 않은 Origin에 CORS 헤더 없음, (5) 인증 없는 API는 401, (6) 잘못된 서버 인증은 502이고 비밀 미노출, (7) Splunk 중단 시 오류 표시 및 데모 전환 없음, (8) 개발자 도구에서 Splunk 토큰이 브라우저 요청/번들에 없는지 확인.
+
+45초 read timeout과 8MB 응답 상한을 적용합니다. 대규모 7일 검색은 Splunk 역할 quota와 환경 성능에 맞춰 튜닝하세요. Splunk 검색 경고가 있으면 부분 통계를 정상 수치로 표시하지 않고 실패 처리합니다.
+
+공식 REST Search API 기준: [Splunk Enterprise Search endpoints](https://help.splunk.com/en/splunk-enterprise/rest-api-reference/9.4/search-endpoints/search-endpoint-descriptions). 서버는 POST `/services/search/jobs/export`, `output_mode=json`, `earliest_time`/`latest_time`을 사용하고 줄 단위 JSON의 최종 결과만 읽습니다.
