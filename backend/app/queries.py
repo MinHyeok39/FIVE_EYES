@@ -93,6 +93,8 @@ def _system_rule_spl():
             tests.append(_any_value('n_proto', rule.proto))
         if rule.dir:
             tests.append(_any_value('fw_direction', rule.dir))
+        if rule.action:
+            tests.append(_any_value('n_action', rule.action))
         pairs.append((' AND '.join(tests), _q(rule.id)))
     ips = all_attacker_ips()
     exempt = _any_value('n_src', ips) + ' OR ' + _any_value('n_dst', ips)
@@ -163,6 +165,7 @@ NORMALIZE = _normalize_spl()
 PARSED_FULL = BASE + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
 PARSED_IDS = 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
 PARSED_FW = 'search index=fiveeyes_fw' + EXTRACT + FW_FIELDS + NORMALIZE
+PARSED_WEB = 'search index=fiveeyes_web' + EXTRACT + FW_FIELDS + NORMALIZE
 
 # One stats search answers several panels, so a screen needs far fewer searches than panels.
 # Every "by" field is null-filled first: stats silently drops rows with a null group field.
@@ -172,6 +175,7 @@ CUBES = {
     'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
     'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate'),
     'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker'),
+    'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type'),
     'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',
                              where='src_class="attacker"', python=lambda r: r.get('src_class') == 'attacker'),
     'attacker_minutes': dict(base=PARSED_FULL, by='bucket attacker_id threat_type index', bucketed=True,
@@ -210,7 +214,7 @@ def group_rows(name, rows, span=0):
     """Python equivalent of cube_query for already normalized rows. Used for DEMO data and for parity checks."""
     spec, groups = CUBES[name], {}
     keep = spec.get('python') or (lambda r: True)
-    wanted = {'sid_table': 'fiveeyes_ids', 'ids_ts': 'fiveeyes_ids', 'fw_cube': 'fiveeyes_fw'}.get(name)
+    wanted = {'sid_table': 'fiveeyes_ids', 'ids_ts': 'fiveeyes_ids', 'fw_cube': 'fiveeyes_fw', 'web_cube': 'fiveeyes_web'}.get(name)
     fields = spec['by'].split()
     for row in rows:
         if (wanted and row.get('index') != wanted) or not keep(row):
@@ -240,15 +244,19 @@ def filter_where(filters):
 EVENT_TABLE = 'epoch index host sourcetype _raw interface fw_action fw_direction engine ids_action gid sid rev signature classification priority proto src_ip src_port dest_ip dest_port http_method http_path http_status'
 PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver target'
 
-def event_query(source, term, limit, offset, filters=None, parsed=False):
+# Same rule as analytics.is_attack_related.
+ATTACK_RELATED = (' | where index="fiveeyes_ids" OR ((src_class="attacker" OR src_class="external") AND candidate=0 AND isnotnull(n_src)'
+                  ' AND (index="fiveeyes_web" OR (index="fiveeyes_fw" AND to_victim=1 AND fw_direction="in")))')
+
+def event_query(source, term, limit, offset, filters=None, parsed=False, attack_only=False):
     base = BASE if source == 'all' else 'search index=' + source
     # Literal match: split() takes a plain delimiter, so a JSON-quoted term cannot add SPL commands, wildcards or regex.
     # Splunk has no strpos(); it evaluates to null and silently matches nothing.
     if term:
         base += ' | where mvcount(split(lower(_raw),lower(' + json.dumps(term, ensure_ascii=False) + ')))>1'
     extra = table = ''
-    if parsed or (filters and filters.active()):
-        extra, table = FW_FIELDS + NORMALIZE + (filter_where(filters) if filters else ''), PARSED_TABLE
+    if parsed or attack_only or (filters and filters.active()):
+        extra, table = FW_FIELDS + NORMALIZE + (filter_where(filters) if filters else '') + (ATTACK_RELATED if attack_only else ''), PARSED_TABLE
     return (base + SNORT_DEDUP + EXTRACT + extra + f' | sort 0 -_time | head {offset + limit + 1}'
             + f' | streamstats count as row | where row>{offset}'
             + ' | eval epoch=_time | table ' + EVENT_TABLE + table)

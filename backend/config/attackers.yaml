@@ -5,6 +5,9 @@ attackers:
     ip: 10.10.10.101
     mode: automated
     label: 자동 공격
+    past_ips:
+      # until: last event of this address in Splunk (fiveeyes_fw, earliest=-7d, checked 2026-11-05 KST). Team lead confirmed the old DHCP lease.
+      - { ip: 10.10.10.129, until: "2026-11-04T10:58:13+09:00", note: "11/04 10:58까지 쓴 옛 DHCP 주소" }
   - id: kali
     name: Kali
     ip: 10.10.10.100

@@ -1,9 +1,21 @@
 // Chart colors from the design directive (section 2). Recharts takes values, not CSS variables.
-export const CHART = {fw: '#8B6FB0', ids: '#3FA7B5', web: '#B5653A', pass: '#8B6FB0', block: '#E07B39', other: '#64748B', tick: '#64748B', grid: '#1E293B'};
+export const CHART = {snort: '#3FA7B5', suricata: '#E2A23B', apache: '#B5653A', pass: '#8B6FB0', block: '#E07B39', other: '#64748B', tick: '#64748B', grid: '#1E293B'};
+export const VERDICT_COLORS = {Drop: '#F43F5E', wDrop: '#E2A23B', alert: '#64748B'};
+export const SEVERITY_COLORS = {Critical: '#F43F5E', High: '#E07B39', Medium: '#FACC15', Low: '#64748B'};
+// Categorical palette of the mockup's type charts. The path map uses the four threat-group colors from the API instead.
+export const TYPE_COLORS = {'SQL Injection': '#FB7185', 'Scan / Recon': '#60A5FA', 'Protocol Anomaly': '#94A3B8', XSS: '#FB923C', 'Path Traversal / 민감 파일': '#FACC15', 'RFI / Command Injection': '#E879F9', 'Brute Force': '#A3E635', 'Exploit (CVE)': '#F472B6', 기타: '#64748B'};
+export const typeColor = type => TYPE_COLORS[type] || '#64748B';
+// Low saturation, label text only (design directive section 4). Assigned by position in the attacker list.
+export const ATTACKER_COLORS = ['#B7ABD9', '#8FBAD6', '#A9C2A4', '#D1B48C'];
 export const TOOLTIP_STYLE = {background: '#03070B', border: '1px solid #1F5F73', borderRadius: 3};
-export const names = {fiveeyes_fw: 'pfSense', fiveeyes_ids: 'IDS/IPS (Snort · Suricata)', fiveeyes_web: 'Apache'};
+export const names = {fiveeyes_fw: 'pfSense 방화벽', fiveeyes_ids: 'IDS/IPS', fiveeyes_web: 'Apache 웹'};
+export const pct = rate => (rate == null ? '—' : (rate * 100).toFixed(1) + '%');
 export const num = n => Number(n || 0).toLocaleString();
-export const date = t => new Date(Number(t) * 1000).toLocaleString('ko-KR');
+const KST = {timeZone: 'Asia/Seoul', hour12: false};
+export const date = t => new Date(Number(t) * 1000).toLocaleString('ko-KR', KST);
+const part = (t, options) => new Date(Number(t) * 1000).toLocaleString('en-CA', {...KST, ...options}).replaceAll(',', '').replace(/^24/, '00');
+export const stamp = t => (t ? part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—');
+export const axisTime = t => part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit'});
 export const ENGINES = {snort: ['Snort 경계 IDS', 'engine-snort'], suricata: ['Suricata 내부 IPS', 'engine-suricata']};
 export const ACTIONS = {Drop: ['Drop 판정', 'action-drop', 'Suricata 로그의 Drop 표시. 실제 차단 여부는 Inline 설정 확인 필요'], wDrop: ['차단 룰(미차단)', 'action-wdrop'], alert: ['경보', 'action-alert']};
 // Splunk exports a single value as a string and several values as an array.
@@ -21,3 +33,14 @@ export function flow(r) {
 export const makeIsCross = cross => r =>
   r.index === 'fiveeyes_ids' &&
   cross.some(c => c.src_ip === r.src_ip && String(c.src_port) === String(r.src_port) && Number(r._time) >= Number(c.first_seen) && Number(r._time) <= Number(c.last_seen));
+
+/** Team decision 2026-11-05: under 10 events in the previous period a percentage misleads, so it is not shown. The API value stays as it is. */
+export function deltaText(card) {
+  if (!card || card.previous < 10 || card.delta_pct == null) return {text: '직전 기간 비교 불가', tone: ''};
+  if (card.delta === 0) return {text: '직전 기간과 같음', tone: ''};
+  return {text: `직전 기간 대비 ${card.delta > 0 ? '+' : ''}${card.delta_pct}%`, tone: card.delta > 0 ? 'up' : ''};
+}
+
+const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱'};
+/** Placeholders from the API read as words on screen. */
+export const display = v => RAW_VALUES[v] ?? v;

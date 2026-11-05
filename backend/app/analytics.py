@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 
 from .queries import CROSS_WINDOW_SECONDS, Filters
-from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source, service_name
+from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source, is_response_direction, service_name
 
 ATTACK_CLASSES = ('attacker', 'external')
 NONE = '-'
@@ -44,8 +44,22 @@ def is_attack_attempt(row):
     return row.get('index') == 'fiveeyes_fw' and row.get('src_class') in ATTACK_CLASSES and str(row.get('to_victim')) == '1' and row.get('fw_direction') == 'in'
 
 
+def is_attacker_source(row):
+    return row.get('src_class') in ATTACK_CLASSES and str(row.get('candidate')) != '1' and bool(real(row.get('n_src')))
+
+
+def is_attack_event(row):
+    """One definition for the KPI, L0, active IPs and the attacker panel: Victim-bound firewall event, IDS alert or web request from an attacker or external source."""
+    return is_attacker_source(row) and (is_attack_attempt(row) or row.get('index') in ('fiveeyes_ids', 'fiveeyes_web'))
+
+
+def is_attack_related(row):
+    """Live log focus: attack events, plus every IDS alert, because a NAT-hidden source still shows an attack."""
+    return row.get('index') == 'fiveeyes_ids' or is_attack_event(row)
+
+
 def active_ips(rows):
-    return {r['n_src'] for r in rows if r.get('src_class') in ATTACK_CLASSES and str(r.get('candidate')) != '1' and real(r.get('n_src'))}
+    return {r['n_src'] for r in rows if is_attack_event(r)}
 
 
 def percent(delta, previous):
@@ -54,7 +68,7 @@ def percent(delta, previous):
 
 def _counts(rows):
     return dict(
-        attack_attempts=total(r for r in rows if is_attack_attempt(r)),
+        attack_attempts=total(r for r in rows if is_attack_event(r)),
         active_attacker_ips=len(active_ips(rows)),
         fw_block=total(r for r in rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block'),
         ids_detections=total(r for r in rows if r.get('index') == 'fiveeyes_ids'),
@@ -62,9 +76,10 @@ def _counts(rows):
     )
 
 
+ATTACK_BASIS = '공격자·외부 출발지의 Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청. 공격자 패널과 같은 기준. 출발지 불명(NAT)은 공격자를 구분할 수 없어 제외'
 KPI_BASIS = dict(
-    attack_attempts='공격자 또는 외부 출발지가 Victim(WAN 주소 포함)을 향한 방화벽 이벤트. 로깅된 이벤트 기준',
-    active_attacker_ips='선택 기간에 이벤트가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
+    attack_attempts=ATTACK_BASIS,
+    active_attacker_ips='선택 기간에 공격 시도(Victim 대상 방화벽 이벤트, IDS 경보, 웹 요청)가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
     fw_block='로깅된 방화벽 block 이벤트 기준',
     ids_detections='Snort + Suricata 경보 기준 건수, 패킷 수 아님. Snort 전송 중복 제거',
     ips_drop_verdict='Suricata 로그의 Drop 표시 건수. 실제 차단 여부는 Inline 설정 확인 필요',
@@ -78,6 +93,7 @@ def kpi(current, previous, f, estimates):
     for key, value in now_counts.items():
         before = old_counts[key]
         cards[key] = dict(value=value, previous=before, delta=value - before, delta_pct=percent(value - before, before), basis=KPI_BASIS[key])
+    cards['attack_attempts']['by_layer'] = attack_breakdown([r for r in now_rows if is_attacker_source(r)])
     cards['fw_block']['victim_targeted'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and str(r.get('to_victim')) == '1')
     events_now, events_before = total(now_rows), total(old_rows)
     suricata = Counter()
@@ -93,9 +109,9 @@ def kpi(current, previous, f, estimates):
 
 
 FUNNEL_STEPS = (
-    ('attack_attempts', '공격 시도', '공격자·외부 출발지가 Victim(WAN 주소 포함)을 향한 방화벽 이벤트'),
+    ('attack_attempts', '공격 시도', ATTACK_BASIS),
     ('snort', 'Snort 경계 탐지', 'Snort 경보 건수(전송 중복 제거), NAT 이전'),
-    ('fw_pass', 'FW 통과(포트포워딩)', '위 공격 시도 중 방화벽 pass 이벤트. 상태 유지 연결은 첫 패킷만 기록될 수 있음'),
+    ('fw_pass', 'FW 통과(포트포워딩)', '공격자·외부 출발지의 Victim 대상 방화벽 pass 이벤트. 상태 유지 연결은 첫 패킷만 기록될 수 있음'),
     ('suricata', 'Suricata 탐지', 'Suricata 경보 건수, NAT 이후'),
     ('suricata_drop', 'Suricata Drop 판정', 'Suricata 로그의 Drop 표시 건수. 실제 차단 여부는 Inline 설정 확인 필요'),
     ('web', '웹 응답', 'Apache 접근 로그 건수와 상태 코드'),
@@ -106,7 +122,7 @@ def funnel(rows, f):
     """Layers log different things (events, alerts, requests), so only counts are given, never a pass rate."""
     base = select(rows, f, ignore_attacker=True)
     wanted = None if not f.attacker else ((OTHER, UNVERIFIED) if f.attacker == OTHER else (f.attacker,))
-    tests = dict(attack_attempts=is_attack_attempt, snort=lambda r: r.get('engine') == 'snort',
+    tests = dict(attack_attempts=is_attack_event, snort=lambda r: r.get('engine') == 'snort',
                  fw_pass=lambda r: is_attack_attempt(r) and r.get('n_action') == 'pass',
                  suricata=lambda r: r.get('engine') == 'suricata',
                  suricata_drop=lambda r: r.get('engine') == 'suricata' and r.get('n_action') == 'Drop',
@@ -130,17 +146,22 @@ def funnel(rows, f):
         ('l2_snort', 'L2', 'Snort 경계 탐지', tests['snort'], '경보 기준 건수, Snort 전송 중복 제거'),
         ('l3_suricata', 'L3', 'Suricata 내부 탐지', tests['suricata'], '경보 기준 건수'),
         ('l3_drop', 'L3', 'Suricata Drop 판정', tests['suricata_drop'], '로그의 Drop 표시. 실제 차단 여부는 Inline 설정 확인 필요'),
-        ('l4_web_error', 'L4', '웹 4xx·5xx', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그 기준'),
+        ('l4_web_error', 'L4', '웹 4xx·5xx (전체 출발지)', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그의 전체 출발지 기준. 공격 요청도 NAT 변환되면 공격자로 구분되지 않아 전체를 세고 출발지별로 나눠 표시'),
     )
     for key, layer, label, test, basis in layer_tests:
         step = [r for r in base if test(r)]
         item = dict(id=key, layer=layer, label=label, basis=basis, count=total(step if wanted is None else [r for r in step if r.get('attacker_id') in wanted]))
         if wanted is not None:
             item['unattributed'] = total(r for r in step if r.get('attacker_id') == NAT_UNKNOWN)
+        if key == 'l4_web_error':
+            scoped = step if wanted is None else [r for r in step if r.get('attacker_id') in wanted]
+            attacker = total(r for r in scoped if is_attacker_source(r))
+            hidden = total(r for r in scoped if r.get('attacker_id') == NAT_UNKNOWN)
+            item['by_source'] = dict(attacker=attacker, nat_unknown=hidden, other=item['count'] - attacker - hidden)
         layers.append(item)
     return dict(steps=steps, layers=layers, attacker=f.attacker or 'all',
                 targets=targets(base if wanted is None else [r for r in base if r.get('attacker_id') in wanted]), paths=path_map(base, wanted),
-                note='계층마다 기록 단위가 달라(이벤트·경보·요청) 단계 간 비율을 계산하지 않음. unattributed는 출발지 불명(NAT)으로 공격자를 구분할 수 없는 건수')
+                note='L0만 공격자·외부 출발지 기준이고 L1~L4는 표시한 기준대로 셈. 계층마다 기록 단위가 달라(이벤트·경보·요청) 단계 간 비율을 계산하지 않음.')
 
 
 def targets(rows):
@@ -277,6 +298,9 @@ def iface_label(name):
 
 
 def firewall(rows, f):
+    # A firewall line has no engine or threat type, so it cannot match a filter on either.
+    if f.engine or f.type:
+        rows = []
     selected = select(rows, f)
     interfaces, top_ips, ports, trackers = defaultdict(Counter), {}, Counter(), Counter()
     for row in selected:
@@ -300,6 +324,40 @@ def firewall(rows, f):
                 top_block_sources=sorted(top_ips.values(), key=lambda x: -x['count'])[:TOP],
                 top_ports=[dict(port=p, service=service_name(p), count=n) for p, n in ports.most_common(TOP)],
                 top_rules=[dict(tracker=t, count=n) for t, n in trackers.most_common(TOP)])
+
+
+STATUS_CLASSES = ('2xx', '3xx', '4xx', '5xx', 'unparsed')
+
+
+def web(rows, f):
+    """Apache access log only. A line the parser could not read stays visible as unparsed, never as a status."""
+    selected = select(rows, f)
+    table, uris, sources, attackers = Counter(), {}, {}, {}
+    for row in selected:
+        n = count(row)
+        status, method = real(row.get('http_status')) or 'unparsed', real(row.get('http_method')) or 'unknown'
+        table[(status, method)] += n
+        status_class = real(row.get('status_class')) or 'unparsed'
+        is_error = status_class in ('4xx', '5xx')
+        if real(row.get('http_path')):
+            uri = uris.setdefault(row['http_path'], dict(path=row['http_path'], count=0, errors=0))
+            uri['count'] += n
+            uri['errors'] += n if is_error else 0
+        if status_class == '4xx' and real(row.get('n_src')):
+            source = sources.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row.get('attacker_id'), row['n_src']), count=0, last_seen=0))
+            source['count'] += n
+            source['last_seen'] = max(source['last_seen'], float(row['last_seen']))
+        who = attacker_label(row.get('attacker_id'), None)
+        attackers.setdefault(who, Counter())[status_class] += n
+    methods = sorted({m for _, m in table})
+    statuses = sorted({s for s, _ in table}, key=lambda s: (s == 'unparsed', s))
+    return dict(total=total(selected), methods=methods,
+                status_method=[dict(status=s, counts={m: table[(s, m)] for m in methods}, total=sum(table[(s, m)] for m in methods)) for s in statuses],
+                top_uris=sorted(uris.values(), key=lambda x: (-x['count'], x['path']))[:TOP],
+                top_4xx_sources=sorted(sources.values(), key=lambda x: (-x['count'], x['ip']))[:TOP],
+                status_classes=list(STATUS_CLASSES),
+                by_attacker=[dict(label=k, counts={c: v[c] for c in STATUS_CLASSES}, total=sum(v.values())) for k, v in sorted(attackers.items(), key=lambda x: -sum(x[1].values()))],
+                basis='Apache 접근 로그 기준. 출발지는 Victim이 본 주소라 NAT 변환 시 공격자를 구분할 수 없음')
 
 
 MODE_LABELS = {'automated': '자동', 'manual': '수동'}
@@ -438,6 +496,14 @@ def decorate(row, estimates=None):
         head = f'웹 {out.get("http_method") or ""} {out.get("http_path") or ""} → {out.get("http_status") or "미파싱"}'
     port = f':{out["n_dport"]}' if out.get('n_dport') else ''
     out['summary'] = f'{head} · {out["src_label"]} {out.get("n_src") or "—"} → {target or "—"}{port}'
+    rule = next((r for r in RULES.system_traffic if r.id == out.get('system_rule')), None)
+    out['system_rule_label'] = rule.label if rule else None
+    out['actor'] = None
+    if out.get('index') == 'fiveeyes_ids' and is_response_direction(out.get('n_src'), out.get('n_dst'), out.get('n_sport'), out.get('signature'), attacker_id):
+        other_id = classify_source(out['n_dst'], float(out.get('_time') or 0))[0]
+        label = attacker_label(other_id, out['n_dst'])
+        out['actor'] = dict(ip=out['n_dst'], label=label, server=out.get('n_src'), port=out.get('n_sport'), service=service_name(out.get('n_sport')))
+        out['summary'] = f'{head} · 응답 방향 · 상대 {label} {out["n_dst"]} (기록 출발지 {out.get("n_src") or "—"})'
     return out
 
 

@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -61,6 +62,7 @@ async def lifespan(app):
 app = FastAPI(title='FIVE_EYES SOC', lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(','),
                    allow_credentials=True, allow_methods=['GET'], allow_headers=['Authorization'])
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 async def analyst(request: Request):
     import base64
@@ -142,6 +144,8 @@ class Window:
 def bucket_for(seconds):
     return 60 if seconds <= 7200 else 300 if seconds <= 43200 else 3600
 
+TIME_NAMES = {'earliest': '시작', 'latest': '종료'}
+
 def parse_time(value, name):
     """Only an integer epoch ever reaches Splunk. A time without an offset is read as KST."""
     text = value.strip()
@@ -150,19 +154,19 @@ def parse_time(value, name):
             return int(text)
         parsed = datetime.fromisoformat(text)
     except ValueError:
-        raise HTTPException(422, f'{name}: 시각 형식 오류 (epoch 또는 ISO 8601)')
+        raise HTTPException(422, f'{TIME_NAMES[name]} 시각 형식이 올바르지 않습니다')
     return int((parsed if parsed.tzinfo else parsed.replace(tzinfo=KST)).timestamp())
 
 def make_window(range, earliest, latest):
     now = int(time.time())
     if bool(earliest) != bool(latest):
-        raise HTTPException(422, 'earliest와 latest는 함께 지정해야 합니다')
+        raise HTTPException(422, '시작과 종료 시각은 함께 지정해야 합니다')
     if earliest:
         start, end = parse_time(earliest, 'earliest'), parse_time(latest, 'latest')
         if start >= end:
-            raise HTTPException(422, 'earliest는 latest보다 앞이어야 합니다')
+            raise HTTPException(422, '시작 시각은 종료 시각보다 앞이어야 합니다')
         if end > now + 300:
-            raise HTTPException(422, 'latest가 현재 시각보다 뒤입니다')
+            raise HTTPException(422, '종료 시각이 현재 시각보다 뒤입니다')
         if end - start > MAX_CUSTOM_SECONDS:
             raise HTTPException(422, '사용자 지정 기간은 최대 7일입니다')
         return Window(start, end, bucket_for(end - start), f'{start}-{end}')
@@ -170,20 +174,20 @@ def make_window(range, earliest, latest):
 
 def make_filters(attacker='', iface='', engine='', action='', type='', src='', dport=0, exclude_system=False):
     if attacker and attacker not in (*RULES.attacker_ids, OTHER):
-        raise HTTPException(422, 'attacker 값이 허용 목록에 없습니다')
+        raise HTTPException(422, '허용되지 않은 공격자 값입니다')
     if iface and iface not in RULES.interfaces:
-        raise HTTPException(422, 'iface 값이 허용 목록에 없습니다')
+        raise HTTPException(422, '허용되지 않은 인터페이스 값입니다')
     if engine and engine not in RULES.engine_interfaces:
-        raise HTTPException(422, 'engine 값이 허용 목록에 없습니다')
+        raise HTTPException(422, '허용되지 않은 엔진 값입니다')
     if action and action not in RULES.actions:
-        raise HTTPException(422, 'action 값이 허용 목록에 없습니다')
+        raise HTTPException(422, '허용되지 않은 동작 값입니다')
     if type and type not in RULES.threat_names:
-        raise HTTPException(422, 'type 값이 허용 목록에 없습니다')
+        raise HTTPException(422, '허용되지 않은 공격 유형 값입니다')
     if src:
         try:
             src = str(ipaddress.ip_address(src))
         except ValueError:
-            raise HTTPException(422, 'src는 IP 주소여야 합니다')
+            raise HTTPException(422, '출발지는 IP 주소여야 합니다')
     return Filters(attacker=attacker, iface=iface, engine=engine, action=action, type=type, src=src, dport=dport, exclude_system=exclude_system)
 
 @dataclass(frozen=True)
@@ -274,23 +278,24 @@ async def overview(range: Range = '24h'):
 async def events(range: Range = '24h', source: Source = 'all', q: str = Query('', max_length=200),
                  limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=4900),
                  earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
-                 view: Literal['raw', 'parsed'] = 'raw', exclude_system: bool = False, attacker: str = Query('', max_length=40),
+                 view: Literal['raw', 'parsed'] = 'raw', focus: Literal['', 'attack'] = '', exclude_system: bool = False, attacker: str = Query('', max_length=40),
                  iface: str = Query('', max_length=8), engine: str = Query('', max_length=16), action: str = Query('', max_length=16),
                  type: str = Query('', max_length=60), src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535)):
     now = int(time.time())
     window = make_window(range, earliest, latest)
     filters = make_filters(attacker, iface, engine, action, type, src, dport, exclude_system)
-    parsed = view == 'parsed' or filters.active()
+    attack_only = focus == 'attack'
+    parsed = view == 'parsed' or attack_only or filters.active()
     if settings.demo_mode:
         from .demo import demo_events, demo_parsed_events
         if parsed:
-            rows = [r for r in demo_parsed_events(window) if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower() and analytics.matches(r, filters)]
+            rows = [r for r in demo_parsed_events(window) if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower() and analytics.matches(r, filters) and (not attack_only or analytics.is_attack_related(r))]
         else:
             rows = demo_events(now, SECONDS[range])
             rows = [r for r in rows if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower()]
         selected = rows[offset:offset+limit+1]
     else:
-        selected = await search(event_query(source, q, limit, offset, filters, parsed), window.earliest, window.latest)
+        selected = await search(event_query(source, q, limit, offset, filters, parsed, attack_only), window.earliest, window.latest)
     page = selected[:limit]
     if parsed:
         estimates = await estimates_for(window)
@@ -334,6 +339,11 @@ async def timeseries(view: View = Depends(view_params)):
 async def firewall(view: View = Depends(view_params)):
     rows = await cube_data('fw_cube', view.window, view.filters.dport)
     return envelope(view, **analytics.firewall(rows, view.filters))
+
+@app.get('/api/web', dependencies=[Depends(analyst)])
+async def web(view: View = Depends(view_params)):
+    rows = await cube_data('web_cube', view.window, view.filters.dport)
+    return envelope(view, **analytics.web(rows, view.filters))
 
 @app.get('/api/attackers', dependencies=[Depends(analyst)])
 async def attackers(view: View = Depends(view_params)):
@@ -382,7 +392,8 @@ async def filters():
     return dict(attackers=[dict(id=a.id, name=a.name, label=a.label) for a in RULES.attackers], other_attacker=OTHER,
                 interfaces=[dict(id=k, label=analytics.iface_label(k)) for k in RULES.interfaces], engines=list(RULES.engine_interfaces),
                 actions=[dict(id=k, label=v.get('label') or k, hint=v.get('hint')) for k, v in RULES.actions.items()],
-                types=list(RULES.threat_names))
+                types=list(RULES.threat_names),
+                threat_groups=[dict(id=g.id, label=g.label, color=g.color, types=list(g.types)) for g in RULES.threat_groups])
 
 @app.get('/api/data-quality', dependencies=[Depends(analyst)])
 async def data_quality(view: View = Depends(view_params)):

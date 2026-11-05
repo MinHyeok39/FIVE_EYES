@@ -18,7 +18,7 @@ from app.settings_rules import (CONFIG_DIR, ConfigError, RULES, classify_source,
 
 PASSWORD = 'test-only-password-12345'
 AUTH = {'Authorization': 'Basic ' + base64.b64encode(('analyst:' + PASSWORD).encode()).decode()}
-NEW_APIS = ['/api/kpi', '/api/funnel', '/api/threat-types', '/api/timeseries', '/api/detections', '/api/firewall', '/api/attackers',
+NEW_APIS = ['/api/web', '/api/kpi', '/api/funnel', '/api/threat-types', '/api/timeseries', '/api/detections', '/api/firewall', '/api/attackers',
             '/api/attackers/kali/timeline', '/api/feed', '/api/data-quality']
 
 # Real lines from fiveeyes_fw (2026-11-04/05).
@@ -116,6 +116,8 @@ def test_service_names():
     ('192.168.20.10', '192.168.20.1', '123', 'udp', 'in', 'ntp'),
     ('192.168.30.130', '100.100.100.100', '53', 'udp', 'in', 'tailscale_dns'),
     ('192.168.30.130', '192.168.30.1', '53', 'udp', 'in', 'windows_gateway_dns'),
+    ('192.168.30.130', '192.168.30.255', '137', 'udp', 'in', 'windows_netbios'),
+    ('192.168.30.130', '192.168.23.163', '137', 'udp', 'in', 'windows_netbios'),
     ('192.168.20.10', '1.1.1.1', '53', 'udp', 'in', 'victim_update'),
     ('192.168.20.10', '91.189.91.83', '80', 'tcp', 'out', 'victim_update'),
 ])
@@ -311,7 +313,7 @@ def test_funnel_attacker_toggle_reports_unattributed_nat_rows():
             fw_row(count='30'), cube_row(index='fiveeyes_web', engine='-', status_class='2xx', n_src='192.168.20.1', count='9')]
     steps = {s['id']: s for s in analytics.funnel(rows, Filters(attacker='kali'))['steps']}
     assert steps['suricata']['count'] == 1 and steps['suricata']['unattributed'] == 68
-    assert steps['attack_attempts']['count'] == 30 and steps['web']['unattributed'] == 9 and steps['web']['count'] == 0
+    assert steps['attack_attempts']['count'] == 31 and steps['web']['unattributed'] == 9 and steps['web']['count'] == 0
     everyone = {s['id']: s for s in analytics.funnel(rows, Filters())['steps']}
     assert everyone['suricata']['count'] == 69 and 'unattributed' not in everyone['suricata'] and everyone['web']['status'] == {'2xx': 9}
 
@@ -337,7 +339,7 @@ def test_cube_keeps_null_groups_and_uses_allowed_indexes_only(name):
     by = CUBES[name]['by']
     assert f'fillnull value="-" {by} | stats count min(_time) as first_seen max(_time) as last_seen by {by}' in query
     assert set(re.findall(r'index=(\w+)', query)) <= {'fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web'}
-    assert SNORT_DEDUP in query or name == 'fw_cube'
+    assert SNORT_DEDUP in query or name in ('fw_cube', 'web_cube')
 
 
 def all_generated_spl():
@@ -770,3 +772,217 @@ def test_login_failure_does_not_trigger_a_browser_popup(demo_client):
         assert r.status_code == 401 and r.json() == {'detail': 'Dashboard authentication required'}
         assert not r.headers['www-authenticate'].lower().startswith('basic')
     assert demo_client.get('/api/health', headers=AUTH).status_code == 200
+
+
+@pytest.mark.parametrize('src,dst,dport,proto', [
+    ('192.168.30.130', '192.168.20.10', '137', 'udp'),   # aimed at the Victim
+    ('192.168.30.130', '10.10.10.128', '137', 'udp'),    # aimed at the WAN address
+    ('192.168.30.131', '192.168.30.255', '137', 'udp'),  # another source
+    ('192.168.30.130', '192.168.30.255', '137', 'tcp'),  # not the name service
+    ('192.168.30.130', '192.168.30.255', '138', 'udp'),  # another port
+    ('10.10.10.100', '192.168.30.255', '137', 'udp'),    # attacker address
+    ('192.168.30.130', '10.10.10.129', '137', 'udp'),    # artex's old address
+])
+def test_netbios_rule_stays_narrow(src, dst, dport, proto):
+    assert system_rule_of(src, dst, dport, proto, 'in') is None
+
+
+def test_responses_are_gzipped_when_large_enough(demo_client):
+    big = demo_client.get('/api/overview', headers={**AUTH, 'Accept-Encoding': 'gzip'})
+    assert big.headers.get('content-encoding') == 'gzip' and big.json()['mode'] == 'demo'
+    assert big.headers['cache-control'] == 'no-store'
+    small = demo_client.get('/assets/app-abc123.js', headers={'Accept-Encoding': 'gzip'})
+    assert 'content-encoding' not in small.headers and 'immutable' in small.headers['cache-control']
+
+
+def _web_row(status, method, path, src, attacker='other', n=1, last=100):
+    status_class = f'{status[0]}xx' if status != '-' else '-'
+    return dict(http_status=status, http_method=method, http_path=path, n_src=src, attacker_id=attacker, status_class=status_class,
+                engine='-', n_iface='-', n_action='-', threat_type='-', count=str(n), first_seen=str(last), last_seen=str(last))
+
+
+def test_web_view_counts_from_rows():
+    rows = [_web_row('200', 'GET', '/', '10.10.10.100', 'kali', 5), _web_row('404', 'GET', '/admin', '10.10.10.100', 'kali', 3, 200),
+            _web_row('404', 'POST', '/admin', '192.168.20.1', 'nat_unknown', 2, 150), _web_row('-', '-', '-', '-', 'other', 1)]
+    view = analytics.web(rows, Filters())
+    assert view['total'] == 11 and view['methods'] == ['GET', 'POST', 'unknown']
+    table = {r['status']: r for r in view['status_method']}
+    assert table['404']['counts'] == {'GET': 3, 'POST': 2, 'unknown': 0} and table['unparsed']['total'] == 1
+    assert view['top_uris'][0] == dict(path='/', count=5, errors=0) and view['top_uris'][1] == dict(path='/admin', count=5, errors=5)
+    assert [(s['ip'], s['count'], s['last_seen']) for s in view['top_4xx_sources']] == [('10.10.10.100', 3, 200.0), ('192.168.20.1', 2, 150.0)]
+    who = {r['label']: r['counts'] for r in view['by_attacker']}
+    assert who['Kali'] == {'2xx': 5, '3xx': 0, '4xx': 3, '5xx': 0, 'unparsed': 0} and who['출발지 불명(NAT 변환됨)']['4xx'] == 2
+
+
+def test_web_view_follows_filters():
+    rows = [_web_row('200', 'GET', '/', '10.10.10.100', 'kali', 5), _web_row('404', 'GET', '/x', '10.10.10.101', 'artex', 3)]
+    assert analytics.web(rows, Filters(attacker='kali'))['total'] == 5
+    assert analytics.web(rows, Filters(src='10.10.10.101'))['total'] == 3
+    assert analytics.web(rows, Filters(engine='snort'))['total'] == 0  # A web line has no engine, so it cannot match one.
+    assert analytics.web(rows, Filters(exclude_system=True))['total'] == 8
+
+
+def test_web_api_needs_auth_and_keeps_demo_label(demo_client):
+    assert demo_client.get('/api/web').status_code == 401
+    body = demo_client.get('/api/web?range=24h', headers=AUTH).json()
+    assert body['mode'] == 'DEMO' and body['total'] > 0 and body['top_uris'][0]['path'] == '/login'
+
+
+def test_filters_lists_every_threat_type_in_one_group(demo_client):
+    body = demo_client.get('/api/filters', headers=AUTH).json()
+    grouped = [t for g in body['threat_groups'] for t in g['types']]
+    assert sorted(grouped) == sorted(body['types'])
+
+
+def test_firewall_view_is_empty_under_filters_it_cannot_match():
+    rows = [dict(n_iface='em0', n_action='block', system_rule='-', n_src='10.10.10.1', src_class='known_host', attacker_id='other', n_dport='80', n_proto='tcp', fw_tracker='1', count='3', first_seen='1', last_seen='2')]
+    assert analytics.firewall(rows, Filters())['top_block_sources'][0]['count'] == 3
+    for filters in (Filters(type='XSS'), Filters(engine='snort')):
+        view = analytics.firewall(rows, filters)
+        assert view['top_block_sources'] == [] and view['interfaces'] == [] and view['action_ratio']['all'] == {}
+
+
+def _cube_row(index, src_class='attacker', attacker='kali', src='10.10.10.100', n=1, **extra):
+    return dict(dict(index=index, src_class=src_class, attacker_id=attacker, n_src=src, candidate='0', to_victim='0', fw_direction='-', engine='-', n_action='-',
+                     n_iface='-', threat_type='-', system_rule='-', status_class='-', target='-', count=str(n), first_seen='1', last_seen='2'), **extra)
+
+
+ATTACK_CUBE = [
+    _cube_row('fiveeyes_ids', n=24, engine='snort', n_action='alert', threat_type='XSS'),                         # Counts
+    _cube_row('fiveeyes_fw', n=3, to_victim='1', fw_direction='in', n_action='pass'),                             # Counts
+    _cube_row('fiveeyes_web', n=2, status_class='2xx'),                                                           # Counts
+    _cube_row('fiveeyes_fw', n=50, to_victim='0', fw_direction='in', n_action='block'),                           # Kali's own DNS: noise
+    _cube_row('fiveeyes_fw', n=9, src_class='known_host', attacker='other', src='192.168.30.130', to_victim='1', fw_direction='in', n_action='pass'),
+    _cube_row('fiveeyes_web', n=7, src_class='nat_unknown', attacker='nat_unknown', src='192.168.20.1', status_class='4xx'),
+    _cube_row('fiveeyes_web', n=5, src_class='known_host', attacker='other', src='192.168.30.130', status_class='4xx'),
+    _cube_row('fiveeyes_web', n=1, status_class='5xx'),                                                           # Counts
+    _cube_row('fiveeyes_ids', n=4, src_class='external', attacker='other', src='192.200.0.106', candidate='1', engine='snort', n_action='alert', threat_type='Protocol Anomaly'),
+]
+
+
+def test_attack_attempts_use_one_definition_everywhere():
+    estimates = analytics.nat_estimates([])
+    card = analytics.kpi(ATTACK_CUBE, [], Filters(), estimates)['cards']['attack_attempts']
+    assert card['value'] == 30 and card['by_layer'] == dict(fw=3, ids=24, web=3)
+    funnel = analytics.funnel(ATTACK_CUBE, Filters())
+    assert next(s for s in funnel['steps'] if s['id'] == 'attack_attempts')['count'] == 30
+    assert '방화벽' in card['basis'] and 'IDS' in card['basis'] and '웹' in card['basis']
+    top = analytics.attacker_ip_top(ATTACK_CUBE)['top']
+    assert [(t['ip'], t['count'], t['by_layer']) for t in top] == [('10.10.10.100', 30, dict(fw=3, ids=24, web=3))]
+
+
+def test_active_ip_needs_an_attack_event():
+    only_noise = [_cube_row('fiveeyes_fw', n=50, to_victim='0', fw_direction='in', n_action='block')]
+    assert analytics.active_ips(only_noise) == set()
+    assert analytics.active_ips(ATTACK_CUBE) == {'10.10.10.100'}
+
+
+def test_l4_counts_every_source_and_says_so():
+    layer = next(l for l in analytics.funnel(ATTACK_CUBE, Filters())['layers'] if l['id'] == 'l4_web_error')
+    assert layer['count'] == 13 and layer['by_source'] == dict(attacker=1, nat_unknown=7, other=5) and '전체 출발지' in layer['label']
+    scoped = next(l for l in analytics.funnel(ATTACK_CUBE, Filters(attacker='kali'))['layers'] if l['id'] == 'l4_web_error')
+    assert scoped['count'] == 1 and scoped['by_source'] == dict(attacker=1, nat_unknown=0, other=0)
+
+
+def test_attack_focus_rule_in_python_and_spl():
+    keep = [_cube_row('fiveeyes_ids', src_class='nat_unknown', attacker='nat_unknown', src='192.168.20.1'), ATTACK_CUBE[1], ATTACK_CUBE[2]]
+    drop = [ATTACK_CUBE[3], ATTACK_CUBE[4], ATTACK_CUBE[5], ATTACK_CUBE[6]]
+    assert all(analytics.is_attack_related(r) for r in keep) and not any(analytics.is_attack_related(r) for r in drop)
+    query = event_query('all', '', 20, 0, Filters(exclude_system=True), True, True)
+    assert 'index="fiveeyes_ids" OR ((src_class="attacker"' in query and 'to_victim=1' in query
+    assert query.index('index="fiveeyes_ids" OR ((src_class') < query.index('sort 0 -_time')
+    assert 'to_victim=1' not in event_query('all', '', 20, 0, Filters(exclude_system=True), True, False).split('NORMALIZE')[0].split('sort 0')[1]
+
+
+def test_events_focus_is_validated_and_keeps_only_attack_rows(demo_client):
+    assert demo_client.get('/api/events?focus=bad', headers=AUTH).status_code == 422
+    rows = demo_client.get('/api/events?focus=attack&limit=100', headers=AUTH).json()['rows']
+    assert rows and all(analytics.is_attack_related(r) for r in rows)
+
+
+def test_artex_old_address_counts_only_until_its_end():
+    until = RULES.attacker('artex').past_ips[0][1]
+    assert RULES.attacker('artex').past_ips[0][0] == '10.10.10.129'
+    assert classify_source('10.10.10.129', until) == ('artex', 'attacker')
+    assert classify_source('10.10.10.129', until + 1)[0] != 'artex'
+
+
+@pytest.mark.parametrize('dst,dport,proto,action,rule', [
+    ('23.214.168.124', '80', 'tcp', 'block', 'windows_web_external'),
+    ('23.55.179.14', '443', 'tcp', 'block', 'windows_web_external'),
+    ('23.214.168.124', '80', 'tcp', 'pass', None),      # Only blocks are hidden
+    ('23.214.168.124', '80', 'tcp', None, None),
+    ('192.168.20.10', '80', 'tcp', 'block', None),      # Demo traffic to the Victim
+    ('10.10.10.128', '80', 'tcp', 'block', None),       # The WAN address
+    ('23.214.168.124', '8080', 'tcp', 'block', None),
+    ('23.214.168.124', '80', 'udp', 'block', None),
+])
+def test_windows_external_web_rule_only_hides_external_blocks(dst, dport, proto, action, rule):
+    assert system_rule_of('192.168.30.130', dst, dport, proto, 'in', action) == rule
+
+
+def test_windows_external_web_rule_keeps_other_sources_and_attackers():
+    assert system_rule_of('192.168.30.131', '23.214.168.124', '80', 'tcp', 'in', 'block') is None
+    assert system_rule_of('192.168.30.130', '10.10.10.100', '80', 'tcp', 'in', 'block') is None
+    assert system_rule_of('10.10.10.100', '23.214.168.124', '80', 'tcp', 'in', 'block') is None
+
+
+def test_action_condition_reaches_the_spl_rule():
+    query = cube_query('fw_cube')
+    rule = query[query.index('"windows_web_external"') - 400:query.index('"windows_web_external"')]
+    assert 'n_action="block"' in rule
+    assert query.index('n_action=case(') < query.index('eval system_rule=')
+
+
+def _ids_event(src, dst, sport, dport, signature, attacker='other', epoch='1793757000', **extra):
+    return dict(dict(index='fiveeyes_ids', engine='snort', _time=epoch, n_src=src, n_dst=dst, n_sport=sport, n_dport=dport, signature=signature, attacker_id=attacker, n_action='alert', sid='3', threat_type='기타'), **extra)
+
+
+def test_reply_alert_shows_the_other_side_as_actor():
+    row = analytics.decorate(_ids_event('192.200.0.106', '10.10.10.101', '80', '58756', '(http_inspect) NO CONTENT-LENGTH'))
+    assert row['actor']['label'] == 'Artex' and row['actor']['ip'] == '10.10.10.101' and row['actor']['server'] == '192.200.0.106' and row['actor']['service'] == 'http'
+    assert '응답 방향' in row['summary'] and 'Artex 10.10.10.101' in row['summary'] and row['n_src'] == '192.200.0.106'
+
+
+def test_many_404_from_the_victim_counts_as_reply_whatever_the_port():
+    row = analytics.decorate(_ids_event('192.168.20.10', '10.10.10.100', '4444', '5555', 'CUSTOM WEB URL Enumeration - many 404 responses'))
+    assert row['actor']['label'] == 'Kali'
+    hidden = analytics.decorate(_ids_event('192.168.20.10', '192.168.20.1', '80', '40000', 'CUSTOM WEB URL Enumeration - many 404 responses'))
+    assert hidden['actor']['label'] == '출발지 불명(NAT 변환됨)'
+
+
+def test_reply_label_uses_an_old_address_only_inside_its_period():
+    until = RULES.attacker('artex').past_ips[0][1]
+    inside = analytics.decorate(_ids_event('192.200.0.106', '10.10.10.129', '80', '58756', 'x', epoch=str(until)))
+    after = analytics.decorate(_ids_event('192.200.0.106', '10.10.10.129', '80', '58756', 'x', epoch=str(until + 1)))
+    assert inside['actor']['label'] == 'Artex' and after['actor']['label'] != 'Artex'
+
+
+@pytest.mark.parametrize('event', [
+    _ids_event('10.10.10.100', '192.168.20.10', '80', '40000', 'CUSTOM WEB SQLi', attacker='kali'),   # An attacker's own source port
+    _ids_event('192.168.30.130', '192.168.20.10', '50000', '80', 'CUSTOM WEB SQLi'),                  # Normal request direction
+    _ids_event('192.200.0.106', '91.189.91.85', '80', '50000', 'x'),                                  # Destination outside the LAB
+    dict(_ids_event('192.200.0.106', '10.10.10.101', '80', '50000', 'x'), index='fiveeyes_fw'),       # Not an IDS alert
+])
+def test_ordinary_events_have_no_actor(event):
+    assert analytics.decorate(event)['actor'] is None
+
+
+def test_log4j_on_the_forwarder_path_is_flagged_false_positive():
+    fp = normalize(dict(index='fiveeyes_ids', _time='1793757000', engine='suricata', ids_action='alert', src_ip='192.168.20.10', dest_ip='192.168.10.10', src_port='50000', dest_port='9997', signature='ET EXPLOIT Apache log4j RCE Attempt', sid='2034649', gid='1'))
+    other = normalize(dict(index='fiveeyes_ids', _time='1793757000', engine='suricata', ids_action='alert', src_ip='10.10.10.100', dest_ip='192.168.20.10', src_port='50000', dest_port='80', signature='ET EXPLOIT Apache log4j RCE Attempt', sid='2034649', gid='1'))
+    assert fp['fp'] == 1 and other['fp'] == 0
+
+
+def test_no_internal_key_in_user_facing_text():
+    rows = [_web_row('200', 'GET', '/', '10.10.10.100', 'kali', 5)]
+    funnel = analytics.funnel(rows, Filters(attacker='kali'))
+    texts = [funnel['note']] + [x['basis'] for x in funnel['steps'] + funnel['layers']] + [x['label'] for x in funnel['steps'] + funnel['layers']] + list(analytics.KPI_BASIS.values())
+    for word in ('unattributed', 'nat_unknown', 'src_class', 'attacker_id', 'wan_vip', 'n_src', 'fw_tracker'):
+        assert not any(word in t for t in texts), word
+
+
+@pytest.mark.parametrize('query', ['src=abc', 'attacker=x', 'iface=x', 'engine=x', 'action=x', 'type=x', 'earliest=1', 'earliest=x&latest=y', 'earliest=200&latest=100'])
+def test_filter_errors_name_no_parameter(demo_client, query):
+    detail = demo_client.get('/api/kpi?' + query, headers=AUTH).json()['detail']
+    assert not re.search(r'\b(src|attacker|iface|engine|action|type|earliest|latest)\b', detail), detail

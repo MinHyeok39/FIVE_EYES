@@ -51,6 +51,11 @@ lab_cidrs:
   - 10.10.10.0/24
   - 192.168.0.0/16
 
+# IDS alerts raised on a server's reply: the recorded source is the server, the destination is the real other side.
+response_direction:
+  source_ports: [80, 443]
+  signatures: ["many 404"]
+
 # Firewall events hidden by default. Keys in one rule are ANDed. Attacker addresses are always exempt.
 system_traffic:
   - { id: ipv6_multicast_linklocal, label: IPv6 멀티캐스트·링크로컬, any: [ff02::/16, fe80::/10] }
@@ -61,6 +66,11 @@ system_traffic:
   - { id: ntp, label: NTP, proto: [udp], dport: [123] }
   - { id: tailscale_dns, label: Windows→Tailscale DNS, src: [192.168.30.130/32], dst: [100.100.100.100/32], dport: [53] }
   - { id: windows_gateway_dns, label: Windows→게이트웨이 DNS, src: [192.168.30.130/32], dst: [192.168.30.1/32], dport: [53], proto: [udp] }
+  # Windows NetBIOS name service, 99 of 37,780 FW events in 7d (2026-11-05 13:56 KST). dst_not keeps 137 aimed at the Victim visible.
+  # 137 aimed at an attacker address stays visible by the general exemption, including artex's old 10.10.10.129.
+  - { id: windows_netbios, label: Windows NetBIOS, src: [192.168.30.130/32], dport: [137], proto: [udp], dst_not: [192.168.20.10/32, 10.10.10.128/32] }
+  # Windows browser background requests, 78 blocks in 3 minutes (2026-11-05 09:15-09:18 KST), 4 destinations, no pass. Private destinations such as the Victim stay visible.
+  - { id: windows_web_external, label: Windows 외부 웹 차단, src: [192.168.30.130/32], dport: [80, 443], proto: [tcp], action: [block], dst_not: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16] }
   # filterlog records this traffic as "in" on em1 (0 "out" rows in 7d), so both directions are listed.
   # dst_not: Victim→WAN address is not a package update.
   - { id: victim_update, label: Victim 패키지 업데이트·DNS, src: [192.168.20.10/32], dport: [80, 443, 53], dir: [in, out], dst_not: [10.10.10.0/24] }

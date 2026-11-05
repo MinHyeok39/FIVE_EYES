@@ -44,6 +44,7 @@ class SystemRule:
     dport: tuple = ()
     proto: tuple = ()
     dir: tuple = ()
+    action: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,8 @@ class Rules:
     priority_severity: dict
     priority_other_severity: str
     world: dict = field(default_factory=dict)
+    response_ports: tuple = ()
+    response_signatures: tuple = ()
 
     @property
     def attacker_ids(self):
@@ -142,11 +145,11 @@ def _system_rule(raw):
         raise ConfigError(f'invalid port in system rule {raw.get("id")}')
     if not ID_RE.match(str(raw['id'])):
         raise ConfigError(f'invalid system rule id: {raw["id"]}')
-    words = tuple(str(p).lower() for p in raw.get('proto') or ()) , tuple(str(d).lower() for d in raw.get('dir') or ())
+    words = tuple(str(p).lower() for p in raw.get('proto') or ()) , tuple(str(d).lower() for d in raw.get('dir') or ()), tuple(str(a).lower() for a in raw.get('action') or ())
     if not all(w.isalpha() for group in words for w in group):
-        raise ConfigError(f'invalid proto or dir in system rule {raw["id"]}')
+        raise ConfigError(f'invalid proto, dir or action in system rule {raw["id"]}')
     return SystemRule(raw['id'], str(raw['label']), _cidrs(raw.get('src') or ()), _cidrs(raw.get('dst') or ()),
-                      _cidrs(raw.get('any') or ()), _cidrs(raw.get('dst_not') or ()), ports, words[0], words[1])
+                      _cidrs(raw.get('any') or ()), _cidrs(raw.get('dst_not') or ()), ports, words[0], words[1], words[2])
 
 
 def _threat_type(raw):
@@ -201,8 +204,10 @@ def load_rules(directory=CONFIG_DIR):
             threat_groups=_threat_groups(rules['threat_groups'], [t.name for t in threats] + [str(rules['other_threat_type'])]),
             other_threat_type=str(rules['other_threat_type']), other_default_severity=str(rules['other_default_severity']),
             priority_severity={str(k): str(v) for k, v in rules['priority_severity'].items()},
-            priority_other_severity=str(rules['priority_other_severity']), world=world)
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            priority_other_severity=str(rules['priority_other_severity']), world=world,
+            response_ports=tuple(str(int(p)) for p in rules['response_direction']['source_ports']),
+            response_signatures=tuple(re.compile(str(x)) for x in rules['response_direction']['signatures']))
+    except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]
     if len(set(ids)) != len(ids) or {NAT_UNKNOWN, UNVERIFIED, OTHER} & set(ids):
@@ -287,7 +292,7 @@ def all_attacker_ips():
     return tuple(a.ip for a in RULES.attackers) + tuple(p[0] for a in RULES.attackers for p in a.past_ips)
 
 
-def system_rule_of(src, dst, dport, proto, direction):
+def system_rule_of(src, dst, dport, proto, direction, action=None):
     """Id of the first matching system-traffic rule. A rule never hides an event that involves an attacker address."""
     attackers = all_attacker_ips()
     if src in attackers or dst in attackers:
@@ -307,8 +312,19 @@ def system_rule_of(src, dst, dport, proto, direction):
             continue
         if rule.dir and direction not in rule.dir:
             continue
+        if rule.action and action not in rule.action:
+            continue
         return rule.id
     return None
+
+
+def is_response_direction(src, dst, sport, signature, attacker_id):
+    """An IDS alert raised on a server's reply, so the recorded source is the server and the other side is the actor. Never for a known attacker's own address."""
+    if RULES.attacker(attacker_id) or not dst:
+        return False
+    if str(sport) in RULES.response_ports and _in_any(dst, RULES.lab_cidrs):
+        return True
+    return any(p.search(signature or '') for p in RULES.response_signatures)
 
 
 def normalize(row):
@@ -322,7 +338,7 @@ def normalize(row):
         src, dst, sport, dport, proto = fw.get('src'), fw.get('dst'), fw.get('sport'), fw.get('dport'), fw.get('proto')
         iface, action, direction = fw.get('iface'), (fw.get('action') or '').lower() or None, fw.get('direction')
         out.update(fw_tracker=fw.get('tracker'), fw_ipver=fw.get('ipver'), fw_direction=direction)
-        rule = system_rule_of(src, dst, dport, proto, direction)
+        rule = system_rule_of(src, dst, dport, proto, direction, action)
         parsed = 1 if src else 0
     elif index == 'fiveeyes_ids':
         src, dst, sport, dport = row.get('src_ip'), row.get('dest_ip'), row.get('src_port'), row.get('dest_port')

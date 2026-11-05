@@ -13,7 +13,7 @@ export function useApi(url, auth, tick = 0) {
     setState(s => ({url, data: s.url === url ? s.data : null, error: '', loading: true}));
     api(url, auth, c.signal)
       .then(data => { if (!c.signal.aborted) setState({url, data, error: '', loading: false}); })
-      .catch(e => { if (!c.signal.aborted) setState({url, data: null, error: e.message, loading: false}); });
+      .catch(e => { if (!c.signal.aborted) setState({url, data: null, error: e.message, errorStatus: e.status, loading: false}); });
     return () => c.abort();
   }, [url, auth, tick]);
   if (!url) return {data: null, error: '', loading: false};

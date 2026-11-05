@@ -14,7 +14,7 @@ const STATUS = {
   live: ['LIVE · SPLUNK', 'live'],
   demo: ['DEMO · SAMPLE DATA', 'demo'],
   error: ['SPLUNK ERROR', 'failed'],
-  idle: ['SPLUNK 조회 없음', ''],
+  input: ['입력값 오류', 'demo'],
   connecting: ['CONNECTING', ''],
 };
 

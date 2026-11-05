@@ -1,11 +1,222 @@
-import Kpis from '../components/Kpis';
-import {TrendPanel} from '../components/ChartPanels';
+import {Activity, Crosshair, Network, Shield, ShieldAlert} from 'lucide-react';
+import {Donut, Legend, StackedBars} from '../components/Charts';
+import {EventFlags} from '../components/Badges';
+import CrossPanel from '../components/CrossPanel';
+import EventTable from '../components/EventTable';
+import Link from '../components/Link';
+import Panel, {Load} from '../components/Panel';
+import PathMap from '../components/PathMap';
+import {useConsole, useData} from '../lib/console';
+import {ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
-export default function OverviewPage({data}) {
+const short = (type) => type.split(' / ')[0];
+
+function Kpis({state, excludeSystem}) {
+  const d = state.data, cards = d?.cards;
+  const suricata = d?.suricata_actions || [];
+  const action = id => suricata.find(a => a.action === id)?.count ?? 0;
+  const suricataTotal = suricata.reduce((a, x) => a + x.count, 0);
+  const items = [
+    [Crosshair, 'attack_attempts', '공격 시도', cards && `FW ${num(cards.attack_attempts.by_layer.fw)} · IDS ${num(cards.attack_attempts.by_layer.ids)} · 웹 ${num(cards.attack_attempts.by_layer.web)}`],
+    [Shield, 'ids_detections', 'IDS 탐지', cards && `Snort ${num(cards.ids_detections.value - suricataTotal)} · Suricata ${num(suricataTotal)}`],
+    [ShieldAlert, 'ips_drop_verdict', 'IPS Drop 판정', cards && `차단 룰(미차단) ${num(action('wDrop'))} · 경보 ${num(action('alert'))}`],
+    [Network, 'fw_block', excludeSystem ? 'FW 차단 · 잡음 제외' : 'FW 차단', d && (excludeSystem ? `제외된 시스템 이벤트 ${num(d.excluded_system_events)}건` : '시스템 트래픽 포함')],
+    [Activity, 'active_attacker_ips', '활성 공격자 IP', '공격 시도 출발지 · 선택 기간'],
+  ];
+  return (
+    <section className="kpis" aria-label="핵심 지표">
+      {items.map(([Icon, key, label, sub]) => {
+        const delta = deltaText(cards?.[key]);
+        return (
+          <article className="kpi" key={key} title={cards?.[key]?.basis}>
+            <span className="kpi-tile"><Icon size={22} strokeWidth={1.5} /></span>
+            <div className="kpi-body">
+              <strong>{state.error ? '—' : cards ? num(cards[key].value) : '—'}</strong>
+              <span>{label}</span>
+              <small>{sub}</small>
+              {cards && <small className={'delta ' + delta.tone}>{delta.text}</small>}
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+function Verdicts({state}) {
+  return (
+    <Panel title="Suricata 판정 분포" subtitle="경보 기준">
+      <Load state={state}>{d => {
+        const items = d.suricata_actions.map(a => ({...a, color: VERDICT_COLORS[a.action]}));
+        return (
+          <>
+            <div className="verdicts">
+              <Donut items={items} size={130} />
+              <div className="verdict-list">{items.map(a => <span key={a.action} title={a.hint || undefined}><i style={{background: a.color}} />{a.label}<b>{num(a.count)}</b></span>)}</div>
+            </div>
+            <small className="footnote">Drop 판정은 로그 표시 기준 · Inline 차단 여부 확인 전</small>
+          </>
+        );
+      }}</Load>
+    </Panel>
+  );
+}
+
+function AttackerStatus({state, quality, search}) {
+  return (
+    <Panel title="공격자 현황" action={<Link className="panel-link" to={'/console/attackers' + search}>전체 보기</Link>}>
+      <Load state={state}>{d => (
+        <div className="attacker-list">
+          {d.profiles.map((p, i) => (
+            <div className="attacker-row" key={p.id}>
+              <div className="attacker-name"><i className={p.active ? 'dot on' : 'dot'} title={p.active ? '최근 5분 내 활동' : '최근 5분 활동 없음'} /><b style={{color: ATTACKER_COLORS[i]}}>{p.name}</b><span className="muted">{p.label}</span><span className="mono muted">{p.ip}</span></div>
+              <div className="attacker-numbers"><span>웹 요청<b>{num(p.attack_events.web)}</b></span><span>IDS 탐지<b>{num(p.attack_events.ids)}</b></span><span>마지막<b>{stamp(p.last_seen)}</b></span></div>
+            </div>
+          ))}
+          <div className="attacker-nat" title="출발지가 NAT로 변환되어 공격자를 구분할 수 없는 Suricata 경보. 공격자 순위에 넣지 않음">출발지 불명(NAT 변환됨)<b>{quality.data ? `${num(quality.data.nat_unknown.suricata)} / ${num(quality.data.nat_unknown.suricata_total)}` : '—'}</b></div>
+        </div>
+      )}</Load>
+    </Panel>
+  );
+}
+
+function Center({funnel, feed}) {
+  const {eventsHref} = useConsole();
+  return (
+    <Panel title="LAB 공격 경로 맵" subtitle="공격자 → pfSense 방어 계층 → Victim · 선 색 = 공격 유형 묶음" className="center-panel">
+      <Load state={funnel}>{f => {
+        return (
+          <>
+            <div className="center-boxes">
+              <div className="inner-box">
+                <div className="inner-head"><b>{feed.data?.title || 'LAB 공격 피드'}</b></div>
+                <Load state={feed}>{d => (d.rows.length ? d.rows.slice(0, 4).map((r, i) => (
+                  <Link className="feed-row" key={i} to={eventsHref({}, {source: 'fiveeyes_ids', q: sidTerm(r)})} title={r.summary}>
+                    <i style={{background: typeColor(r.threat_type)}} />
+                    <span className="feed-text"><span className="ellipsis">{r.signature || r.summary}</span><span className="mono muted">{stamp(r._time)}</span></span>
+                    <EventFlags row={r} /><span className="muted nowrap">{r.actor?.label || r.estimate?.label || r.src_label} → {r.engine === 'snort' ? 'Snort' : 'Suricata'}</span>
+                  </Link>
+                )) : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
+              </div>
+              <div className="inner-box">
+                <div className="inner-head"><b>계층별 도달</b><span className="muted" title={f.note}>L0만 공격자 기준</span></div>
+                <Layers funnel={f} />
+              </div>
+            </div>
+            <PathMap funnel={f} />
+            <MapLegend />
+          </>
+        );
+      }}</Load>
+    </Panel>
+  );
+}
+
+function Layers({funnel}) {
+  const step = id => funnel.steps.find(s => s.id === id);
+  const layer = id => funnel.layers.find(l => l.id === id);
+  const web = layer('l4_web_error').by_source;
+  const rows = [
+    ['L0', '공격 시도', num(step('attack_attempts').count), step('attack_attempts').basis],
+    ['L2', 'Snort 경계 탐지', num(layer('l2_snort').count), layer('l2_snort').basis],
+    ['L1', 'FW 통과 (포트포워딩)', num(step('fw_pass').count), step('fw_pass').basis],
+    ['L3', 'Suricata 탐지 / Drop', `${num(layer('l3_suricata').count)} / ${num(layer('l3_drop').count)}`, layer('l3_drop').basis],
+    ['L4', 'Victim 웹 4xx·5xx (전체)', num(layer('l4_web_error').count), `${layer('l4_web_error').basis}. 공격자 ${num(web.attacker)} · 출발지 불명(NAT) ${num(web.nat_unknown)} · 기타 ${num(web.other)}`],
+  ];
+  const nat = id => { const n = (funnel.steps.find(s => s.id === id) || funnel.layers.find(l => l.id === id))?.unattributed; return n ? ` 출발지 불명(NAT) ${num(n)}건은 공격자를 구분할 수 없어 빠짐.` : ''; };
+  const keys = ['attack_attempts', 'l2_snort', 'fw_pass', 'l3_suricata', 'l4_web_error'];
+  return rows.map(([tag, label, value, basis], i) => <div className="layer-row" key={tag} title={basis + nat(keys[i])}><span className="mono muted">{tag}</span><span>{label}</span><b>{value}</b></div>);
+}
+
+function MapLegend() {
+  const {options} = useConsole();
+  const items = (options?.threat_groups || []).map(g => [g.label, g.color]);
+  return <div className="map-legend"><Legend items={items} /><span className="legend-extra"><i className="drop-dot" />Drop 판정 지점</span><span className="legend-extra"><i className="gray-line" />방화벽·웹(유형 없음)</span></div>;
+}
+
+function Right({threats, eventsHref}) {
   return (
     <>
-      <Kpis data={data} />
-      <TrendPanel data={data} />
+      <Panel title="위협 추이" subtitle="유형별 · 빈 구간 0">
+        <Load state={threats}>{d => (d.trend.series.length
+          ? <StackedBars trend={d.trend} series={d.trend.series.map(s => [s, s, typeColor(s)])} height={170} />
+          : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
+      </Panel>
+      <Panel title="유형별 분포" subtitle="경보 기준">
+        <Load state={threats}>{d => {
+          const max = Math.max(1, ...d.distribution.map(x => x.count));
+          return d.distribution.length ? d.distribution.map(x => (
+            <Link key={x.type} className="dist-row" to={eventsHref({type: x.type}, {source: 'fiveeyes_ids'})} title={`${x.type} ${num(x.count)}건 · 이벤트 탐색으로 이동`}>
+              <span className="ellipsis">{short(x.type)}</span>
+              <span className="dist-bar"><i style={{width: `${(x.count / max) * 100}%`, background: typeColor(x.type)}} /></span>
+              <b>{num(x.count)}</b>
+            </Link>
+          )) : <p className="empty">선택 기간에 경보가 없습니다.</p>;
+        }}</Load>
+      </Panel>
     </>
+  );
+}
+
+export function DataQuality({state}) {
+  return (
+    <Load state={state}>{d => (
+      <div className="quality" title={d.note}>
+        {d.sources.map(s => <span key={s.id}><b>{s.label}</b> {s.last_seen_label} <span className="mono">{stamp(s.last_seen)}</span> · 파싱 {pct(s.parse_rate)}</span>)}
+        <span><b>출발지 불명(NAT)</b> Suricata의 {pct(d.nat_unknown.suricata_rate)}</span>
+        <span title={d.excluded_system.rules.map(r => `${r.label} ${num(r.count)}`).join(' · ')}><b>제외된 시스템 이벤트</b> {num(d.excluded_system.total)}건</span>
+      </div>
+    )}</Load>
+  );
+}
+
+export default function OverviewPage({onDetail}) {
+  const {filters, eventsHref, search} = useConsole();
+  const kpi = useData('/api/kpi');
+  const funnel = useData('/api/funnel');
+  const threats = useData('/api/threat-types');
+  const attackers = useData('/api/attackers');
+  const feed = useData('/api/feed');
+  const quality = useData('/api/data-quality');
+  const firewall = useData('/api/firewall');
+  const detections = useData('/api/detections');
+  const events = useData('/api/events', 'focus=attack&limit=20&source=all');
+  return (
+    <>
+      <Kpis state={kpi} excludeSystem={filters.excludeSystem} />
+      <div className="three-col">
+        <div className="col"><Verdicts state={kpi} /><AttackerStatus state={attackers} quality={quality} search={search} /></div>
+        <Center funnel={funnel} feed={feed} />
+        <div className="col"><Right threats={threats} eventsHref={eventsHref} /></div>
+      </div>
+      <div className="bottom-row">
+        <Panel title="실시간 로그" subtitle="공격 관련(공격자 출발·IDS·Drop) · 최근 20건" action={<Link className="panel-link" to={eventsHref({})}>이벤트 탐색에서 전체 보기 →</Link>}>
+          <Load state={events}>{d => (d.rows.length ? <EventTable compact rows={d.rows} onDetail={onDetail} /> : <p className="empty">선택 기간에 공격 관련 이벤트가 없습니다. 전체 이벤트는 이벤트 탐색에서 볼 수 있습니다.</p>)}</Load>
+        </Panel>
+        <Panel title="Top 차단 출발지" subtitle={filters.excludeSystem ? 'FW · 잡음 제외' : 'FW'}>
+          <Load state={firewall}>{d => <TopBlocks rows={d.top_block_sources} />}</Load>
+          <small className="footnote">사설 IP라 국가·도시 정보 없음</small>
+        </Panel>
+      </div>
+      <CrossPanel state={detections} limit={5} />
+      <DataQuality state={quality} />
+    </>
+  );
+}
+
+export function TopBlocks({rows}) {
+  const {eventsHref} = useConsole();
+  if (!rows.length) return <p className="empty">차단 기록이 없습니다.</p>;
+  return (
+    <div className="table-wrap"><table className="compact">
+      <thead><tr><th>IP</th><th>라벨</th><th className="right">건수</th></tr></thead>
+      <tbody>{rows.map(r => (
+        <tr key={r.ip}>
+          <td className="mono"><Link to={eventsHref({src: r.ip}, {source: 'fiveeyes_fw'})}>{r.ip}</Link></td>
+          <td className="muted ellipsis-cell" title={r.label}>{r.label}</td>
+          <td className="mono num right">{num(r.count)}</td>
+        </tr>
+      ))}</tbody>
+    </table></div>
   );
 }
