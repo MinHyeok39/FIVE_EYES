@@ -728,3 +728,45 @@ def test_invalid_config_is_rejected_at_startup(tmp_path, breaker):
 def test_overview_cross_queries_are_untouched():
     query = overview_queries('1h')['ids_cross']
     assert 'by src_ip src_port' in query and 'n_src' not in query
+
+
+@pytest.mark.parametrize('path', ['/', '/intro', '/console', '/console/events', '/console/attackers/kali'])
+def test_client_routes_return_the_page_without_auth(demo_client, path):
+    r = demo_client.get(path)
+    assert r.status_code == 200 and 'spa-shell' in r.text
+
+
+@pytest.mark.parametrize('path', ['/api/none', '/assets/none.js', '/login2', '/consolex', '/intro/x', '/console/../etc/passwd', '/.env'])
+def test_other_paths_never_return_the_page(demo_client, path):
+    r = demo_client.get(path)
+    assert r.status_code == 404 and 'spa-shell' not in r.text
+
+
+def test_filters_lists_only_values_the_api_accepts(demo_client):
+    assert demo_client.get('/api/filters').status_code == 401
+    body = demo_client.get('/api/filters', headers=AUTH).json()
+    assert {a['id'] for a in body['attackers']} == set(RULES.attacker_ids)
+    params = [('attacker', body['other_attacker'])] + [('attacker', a['id']) for a in body['attackers']]
+    params += [('iface', i['id']) for i in body['interfaces']] + [('engine', e) for e in body['engines']]
+    params += [('action', a['id']) for a in body['actions']] + [('type', t) for t in body['types']]
+    for key, value in params:
+        assert demo_client.get('/api/kpi', params={key: value}, headers=AUTH).status_code == 200, (key, value)
+
+
+def test_only_assets_are_cached_long_term(demo_client):
+    immutable = 'public, max-age=31536000, immutable'
+    first = demo_client.get('/assets/app-abc123.js')
+    assert first.status_code == 200 and first.headers['cache-control'] == immutable
+    again = demo_client.get('/assets/app-abc123.js', headers={'If-None-Match': first.headers['etag']})
+    assert again.status_code == 304 and again.headers['cache-control'] == immutable
+    for path, headers in (('/', {}), ('/console/events', {}), ('/assets/none.js', {}), ('/api/filters', AUTH), ('/api/filters', {})):
+        assert demo_client.get(path, headers=headers).headers['cache-control'] == 'no-store', path
+
+
+def test_login_failure_does_not_trigger_a_browser_popup(demo_client):
+    wrong = {'Authorization': 'Basic ' + base64.b64encode(b'analyst:wrong-password').decode()}
+    for headers in ({}, wrong):
+        r = demo_client.get('/api/health', headers=headers)
+        assert r.status_code == 401 and r.json() == {'detail': 'Dashboard authentication required'}
+        assert not r.headers['www-authenticate'].lower().startswith('basic')
+    assert demo_client.get('/api/health', headers=AUTH).status_code == 200

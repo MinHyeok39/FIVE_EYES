@@ -1,0 +1,39 @@
+import {Globe, LogOut, Shield} from 'lucide-react';
+import Link from './Link';
+
+export const MENU = [
+  ['/console', 'Dashboard', '위협 관제 대시보드'],
+  ['/console/attackers', '공격자', '공격자'],
+  ['/console/detections', '탐지', '탐지'],
+  ['/console/firewall', '방화벽', '방화벽'],
+  ['/console/web', '웹', '웹'],
+  ['/console/events', '이벤트', '이벤트 탐색'],
+];
+
+const STATUS = {
+  live: ['LIVE · SPLUNK', 'live'],
+  demo: ['DEMO · SAMPLE DATA', 'demo'],
+  error: ['SPLUNK ERROR', 'failed'],
+  idle: ['SPLUNK 조회 없음', ''],
+  connecting: ['CONNECTING', ''],
+};
+
+export default function TopBar({pathname, query, status, username, onLogout}) {
+  const [label, tone] = STATUS[status];
+  const initials = username.slice(0, 2).toUpperCase();
+  return (
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark"><Shield size={18} strokeWidth={1.5} /></span><b>FIVE_EYES</b></div>
+      <nav aria-label="관제 메뉴">
+        {MENU.map(([path, label]) => <Link key={path} to={path + query} aria-current={pathname === path ? 'page' : undefined}>{label}</Link>)}
+      </nav>
+      <div className="topbar-right">
+        <Link className="world-link" to={'/intro' + query}><Globe size={15} strokeWidth={1.5} />World view</Link>
+        <span className={'status ' + tone}><i />{label}</span>
+        <span className="divider" />
+        <span className="user"><span className="avatar">{initials}</span>{username}</span>
+        <button className="icon-button" aria-label="로그아웃" title="로그아웃" onClick={onLogout}><LogOut size={15} strokeWidth={1.5} /></button>
+      </div>
+    </header>
+  );
+}

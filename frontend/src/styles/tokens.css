@@ -1,0 +1,17 @@
+/* Design tokens from FIVE_EYES_디자인지시_2026-11-05.md, section 2. */
+:root {
+  --bg: #000000;
+  --panel-bg: #03070bd9;
+  --panel-border: #1f5f73;
+  --radius: 3px;
+  --text-1: #f1f5f9;
+  --text-2: #94a3b8;
+  --text-3: #64748b;
+  --sep: #475569;
+  --num: #38bdf8;
+  --accent: #22d3ee;
+  --btn-bg: #06222b;
+  --danger: #f43f5e;
+  --font-body: 'Noto Sans KR', system-ui, sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, monospace;
+}

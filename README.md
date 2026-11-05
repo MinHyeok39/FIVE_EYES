@@ -24,21 +24,21 @@ React + FastAPI 애플리케이션. Splunk Web(8000)이나 Dashboard Studio에 �
 
 ## Ubuntu 설치 및 실행
 
-Python 3.11 이상, Node.js 22.12 이상, npm 또는 pnpm 필요. 프로젝트를 Ubuntu의 원하는 디렉터리에 복사합니다. 예시 작업 위치는 `/opt/five-eyes`입니다. Python 가상환경과 Windows node_modules는 복사하지 말고 Ubuntu에서 다시 설치하세요.
+Python 3.11 이상, Node.js 22.12 이상 필요. pnpm은 따로 설치하지 않고 `npx`로 버전을 고정해 실행합니다. 프로젝트를 Ubuntu의 원하는 디렉터리에 복사합니다. 예시 작업 위치는 `/opt/five-eyes`입니다. Python 가상환경과 Windows node_modules는 복사하지 말고 Ubuntu에서 다시 설치하세요.
 
 ```bash
 cd /opt/five-eyes
 python3 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt
 cd frontend
-npm install
-npm run build
+npx --yes pnpm@10.34.9 install --frozen-lockfile
+npx --yes pnpm@10.34.9 build
 cd ../backend
 cp .env.example .env
 chmod 600 .env
 ```
 
-pnpm 사용 시에는 제공된 lockfile로 `pnpm install --frozen-lockfile`, `pnpm run build`를 실행합니다. 실제 빌드에 사용한 Python 버전 고정 목록도 `backend/requirements.lock.txt`로 제공합니다. Ubuntu 설치에는 범위 지정 requirements.txt 또는 Linux에서 새로 고정한 목록을 사용하세요.
+의존성을 바꿀 때도 `npx --yes pnpm@10.34.9`로 실행해 `pnpm-lock.yaml`을 pnpm으로만 갱신합니다. 빌드 결과는 다시 시작하지 않아도 바로 화면에 제공되고, 백엔드 코드를 바꿨을 때만 서비스를 다시 시작합니다. 실제 빌드에 사용한 Python 버전 고정 목록도 `backend/requirements.lock.txt`로 제공합니다. Ubuntu 설치에는 범위 지정 requirements.txt 또는 Linux에서 새로 고정한 목록을 사용하세요.
 
 `.env`를 편집합니다. 비밀번호와 토큰을 명령줄 인수나 프런트엔드 환경변수에 넣지 마세요.
 

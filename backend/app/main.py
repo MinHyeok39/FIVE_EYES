@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     dashboard_username: str = 'analyst'
     dashboard_password: str = ''
     cors_origins: str = 'http://localhost:5173,http://127.0.0.1:5173'
+    frontend_dist: str = ''
 
 settings = Settings()
 gate = asyncio.Semaphore(3)
@@ -72,12 +73,16 @@ async def analyst(request: Request):
         if not valid:
             raise ValueError()
     except (ValueError, UnicodeError):
-        raise HTTPException(401, 'Dashboard authentication required', headers={'WWW-Authenticate': 'Basic realm="FIVE_EYES"'})
+        # Not the Basic scheme: a browser answers that challenge with its own login popup, on top of the app's form.
+        # Clients that send Basic credentials up front are unaffected.
+        raise HTTPException(401, 'Dashboard authentication required', headers={'WWW-Authenticate': 'FiveEyes-Login realm="FIVE_EYES"'})
 
 @app.middleware('http')
 async def security_headers(request, call_next):
     response = await call_next(request)
-    response.headers['Cache-Control'] = 'no-store'
+    # Vite puts a content hash in every /assets file name, so a new build always gets a new URL.
+    immutable = request.url.path.startswith('/assets/') and response.status_code in (200, 304)
+    response.headers['Cache-Control'] = 'public, max-age=31536000, immutable' if immutable else 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'no-referrer'
@@ -371,14 +376,26 @@ async def world(view: View = Depends(view_params)):
         return envelope(view, reason='센서 데이터 0건(인덱스 또는 soc_reader 권한 확인)', **offline)
     return envelope(view, status='online', sensor=RULES.world.get('sensor'), lab=lab, points=rows)
 
+@app.get('/api/filters', dependencies=[Depends(analyst)])
+async def filters():
+    """Allowed filter values for the filter bar, from the same rules make_filters validates against. No Splunk search."""
+    return dict(attackers=[dict(id=a.id, name=a.name, label=a.label) for a in RULES.attackers], other_attacker=OTHER,
+                interfaces=[dict(id=k, label=analytics.iface_label(k)) for k in RULES.interfaces], engines=list(RULES.engine_interfaces),
+                actions=[dict(id=k, label=v.get('label') or k, hint=v.get('hint')) for k, v in RULES.actions.items()],
+                types=list(RULES.threat_names))
+
 @app.get('/api/data-quality', dependencies=[Depends(analyst)])
 async def data_quality(view: View = Depends(view_params)):
     rows = await cube_data('cube', view.window)
     return envelope(view, **analytics.data_quality(rows, missing_from(rows)))
 
-DIST = Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
+DIST = Path(settings.frontend_dist) if settings.frontend_dist else Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if DIST.exists():
     app.mount('/assets', StaticFiles(directory=DIST/'assets'), name='assets')
+    # Client routes only. An unknown /api or /assets path stays a 404 instead of returning the page.
     @app.get('/')
+    @app.get('/intro')
+    @app.get('/console')
+    @app.get('/console/{rest:path}')
     async def index():
         return FileResponse(DIST/'index.html')
