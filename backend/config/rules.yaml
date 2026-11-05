@@ -60,6 +60,7 @@ system_traffic:
   - { id: uf, label: Victim→SIEM UF, src: [192.168.20.10/32], dst: [192.168.10.10/32], dport: [9997] }
   - { id: ntp, label: NTP, proto: [udp], dport: [123] }
   - { id: tailscale_dns, label: Windows→Tailscale DNS, src: [192.168.30.130/32], dst: [100.100.100.100/32], dport: [53] }
+  - { id: windows_gateway_dns, label: Windows→게이트웨이 DNS, src: [192.168.30.130/32], dst: [192.168.30.1/32], dport: [53], proto: [udp] }
   # filterlog records this traffic as "in" on em1 (0 "out" rows in 7d), so both directions are listed.
   # dst_not: Victim→WAN address is not a package update.
   - { id: victim_update, label: Victim 패키지 업데이트·DNS, src: [192.168.20.10/32], dport: [80, 443, 53], dir: [in, out], dst_not: [10.10.10.0/24] }
@@ -74,6 +75,13 @@ threat_types:
   - { name: Brute Force, patterns: ["Brute Force", "\\bLogin\\b"], default_severity: High }
   - { name: RFI / Command Injection, patterns: ["\\bRFI\\b", "PHP Injection", "cmd=", "Command Injection", "Webshell"], default_severity: High }
   - { name: Scan / Recon, patterns: ["\\bSCAN", "URL Enumeration", "many 404"], default_severity: Medium }
+
+# Four colours shared by the path map and the World arcs. Every threat type belongs to exactly one group.
+threat_groups:
+  - { id: recon, label: 정찰·스캔, color: "#F8FAFC", types: [Scan / Recon, Protocol Anomaly] }
+  - { id: web, label: 웹 공격, color: "#FACC15", types: [SQL Injection, XSS, Path Traversal / 민감 파일, 기타] }
+  - { id: auth, label: 로그인·무차별 대입, color: "#4ADE80", types: [Brute Force] }
+  - { id: exploit, label: 익스플로잇·명령 실행, color: "#F43F5E", types: [Exploit (CVE), RFI / Command Injection] }
 
 other_threat_type: 기타
 other_default_severity: Low
@@ -90,3 +98,4 @@ world:
   index: fiveeyes_honeypot
   src_field: src_ip
   sensor: { label: World 센서, lat: null, lon: null }
+  lab: { label: FIVE_EYES LAB, lat: 37.5665, lon: 126.978 }

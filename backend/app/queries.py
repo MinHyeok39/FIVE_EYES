@@ -153,6 +153,7 @@ def _normalize_spl():
         + f''' | eval threat_type=if(index="fiveeyes_ids",{_threat_spl()},null()) | eval severity=if(index="fiveeyes_ids",{_severity_spl()},null())'''
         + f''' | eval system_rule={_system_rule_spl()}'''
         + f''' | eval to_victim=if({_any_value('n_dst', (RULES.victim, RULES.wan_vip))},1,0)'''
+        + f''', target=case(n_dst={_q(RULES.victim)},"victim",n_dst={_q(RULES.wan_vip)},"wan_vip")'''
         + f''', fp=if(index="fiveeyes_ids" AND threat_type="Exploit (CVE)" AND {uf_path},1,0)'''
         + f''', candidate=if(index="fiveeyes_ids" AND gid="120" AND sid="3" AND src_class="external" AND (n_sport="80" OR n_sport="443") AND ({_any_cidr('n_dst', RULES.lab_cidrs)}),1,0)'''
         + ''', parsed=case(index="fiveeyes_fw" AND isnotnull(fw_src),1,index="fiveeyes_ids" AND isnotnull(sid) AND isnotnull(src_ip),1,index="fiveeyes_web" AND isnotnull(http_status),1,true(),0)'''
@@ -166,7 +167,8 @@ PARSED_FW = 'search index=fiveeyes_fw' + EXTRACT + FW_FIELDS + NORMALIZE
 # One stats search answers several panels, so a screen needs far fewer searches than panels.
 # Every "by" field is null-filled first: stats silently drops rows with a null group field.
 CUBES = {
-    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim'),
+    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim target'),
+    'event_ts': dict(base=PARSED_FULL, by='bucket index engine n_iface n_action system_rule attacker_id threat_type n_src', bucketed=True),
     'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
     'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate'),
     'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker'),
@@ -236,7 +238,7 @@ def filter_where(filters):
     return ' | where ' + ' AND '.join(tests) if tests else ''
 
 EVENT_TABLE = 'epoch index host sourcetype _raw interface fw_action fw_direction engine ids_action gid sid rev signature classification priority proto src_ip src_port dest_ip dest_port http_method http_path http_status'
-PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver'
+PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver target'
 
 def event_query(source, term, limit, offset, filters=None, parsed=False):
     base = BASE if source == 'all' else 'search index=' + source

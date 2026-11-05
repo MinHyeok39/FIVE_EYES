@@ -54,6 +54,14 @@ class ThreatType:
 
 
 @dataclass(frozen=True)
+class ThreatGroup:
+    id: str
+    label: str
+    color: str
+    types: tuple
+
+
+@dataclass(frozen=True)
 class Rules:
     attackers: tuple
     known_hosts: dict
@@ -69,6 +77,7 @@ class Rules:
     lab_cidrs: tuple
     system_traffic: tuple
     threat_types: tuple
+    threat_groups: tuple
     other_threat_type: str
     other_default_severity: str
     priority_severity: dict
@@ -85,6 +94,9 @@ class Rules:
 
     def attacker(self, attacker_id):
         return next((a for a in self.attackers if a.id == attacker_id), None)
+
+    def group_of(self, threat_type):
+        return next((g for g in self.threat_groups if threat_type in g.types), None)
 
 
 def _ip(value):
@@ -146,6 +158,25 @@ def _threat_type(raw):
     return ThreatType(str(raw['name']), regex, str(raw['default_severity']))
 
 
+def _threat_groups(raw, names):
+    groups = []
+    for item in raw:
+        if not ID_RE.match(str(item['id'])) or not re.match(r'^#[0-9A-Fa-f]{6}$', str(item['color'])):
+            raise ConfigError(f'invalid threat group: {item.get("id")}')
+        groups.append(ThreatGroup(item['id'], str(item['label']), item['color'], tuple(str(t) for t in item['types'])))
+    assigned = [t for g in groups for t in g.types]
+    if sorted(assigned) != sorted(names):
+        raise ConfigError('every threat type must belong to exactly one threat group')
+    return tuple(groups)
+
+
+def _lab(world):
+    lab = world.get('lab') or {}
+    if not (-90 <= float(lab['lat']) <= 90 and -180 <= float(lab['lon']) <= 180):
+        raise ConfigError('invalid lab coordinates')
+    return world
+
+
 def load_rules(directory=CONFIG_DIR):
     people, rules = _read(directory, 'attackers.yaml'), _read(directory, 'rules.yaml')
     try:
@@ -153,7 +184,8 @@ def load_rules(directory=CONFIG_DIR):
         hosts = {_ip(h['ip']): str(h['label']) for h in people.get('known_hosts') or ()}
         nat = tuple(_ip(h['ip']) for h in people.get('known_hosts') or () if h.get('nat_unknown'))
         net = people['network']
-        world = dict(rules.get('world') or {})
+        world = _lab(dict(rules.get('world') or {}))
+        threats = tuple(_threat_type(t) for t in rules['threat_types'])
         if not INDEX_RE.match(str(world.get('index', ''))) or not INDEX_RE.match(str(world.get('src_field', ''))):
             raise ConfigError('invalid world index or src_field')
         parsed = Rules(
@@ -165,7 +197,8 @@ def load_rules(directory=CONFIG_DIR):
             actions={str(k): dict(v) for k, v in rules['actions'].items()},
             reserved_cidrs=_cidrs(rules['reserved_cidrs']), lab_cidrs=_cidrs(rules['lab_cidrs']),
             system_traffic=tuple(_system_rule(r) for r in rules['system_traffic']),
-            threat_types=tuple(_threat_type(t) for t in rules['threat_types']),
+            threat_types=threats,
+            threat_groups=_threat_groups(rules['threat_groups'], [t.name for t in threats] + [str(rules['other_threat_type'])]),
             other_threat_type=str(rules['other_threat_type']), other_default_severity=str(rules['other_default_severity']),
             priority_severity={str(k): str(v) for k, v in rules['priority_severity'].items()},
             priority_other_severity=str(rules['priority_other_severity']), world=world)
@@ -308,6 +341,7 @@ def normalize(row):
     out.update(n_src=src, n_dst=dst, n_sport=sport, n_dport=dport, n_proto=proto, n_iface=iface, n_action=action,
                attacker_id=attacker_id, src_class=src_class, threat_type=threat, severity=severity, system_rule=rule, parsed=parsed,
                to_victim=1 if dst in (RULES.victim, RULES.wan_vip) else 0,
+               target='victim' if dst == RULES.victim else 'wan_vip' if dst == RULES.wan_vip else None,
                fp=1 if index == 'fiveeyes_ids' and threat == 'Exploit (CVE)' and uf_path else 0,
                candidate=1 if (index == 'fiveeyes_ids' and row.get('gid') == '120' and row.get('sid') == '3' and src_class == 'external'
                                and str(sport) in ('80', '443') and _in_any(dst, RULES.lab_cidrs)) else 0,

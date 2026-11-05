@@ -48,6 +48,10 @@ def active_ips(rows):
     return {r['n_src'] for r in rows if r.get('src_class') in ATTACK_CLASSES and str(r.get('candidate')) != '1' and real(r.get('n_src'))}
 
 
+def percent(delta, previous):
+    return round(delta / previous * 100, 1) if previous else None
+
+
 def _counts(rows):
     return dict(
         attack_attempts=total(r for r in rows if is_attack_attempt(r)),
@@ -73,9 +77,18 @@ def kpi(current, previous, f, estimates):
     cards = {}
     for key, value in now_counts.items():
         before = old_counts[key]
-        cards[key] = dict(value=value, previous=before, delta=value - before, basis=KPI_BASIS[key])
+        cards[key] = dict(value=value, previous=before, delta=value - before, delta_pct=percent(value - before, before), basis=KPI_BASIS[key])
+    cards['fw_block']['victim_targeted'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and str(r.get('to_victim')) == '1')
+    events_now, events_before = total(now_rows), total(old_rows)
+    suricata = Counter()
+    for row in now_rows:
+        if row.get('engine') == 'suricata':
+            suricata[row.get('n_action')] += count(row)
     excluded = sum(count(r) for r in select(current, Filters(attacker=f.attacker, iface=f.iface, action=f.action, src=f.src)) if real(r.get('system_rule')))
     return dict(cards=cards, excluded_system_events=excluded, estimated=estimate_summary(estimates),
+                total_events=dict(value=events_now, previous=events_before, delta=events_now - events_before,
+                                  delta_pct=percent(events_now - events_before, events_before), basis='세 인덱스 이벤트 합계. Snort 전송 중복 제거'),
+                suricata_actions=[dict(action=a, label=action_label(a), hint=RULES.actions[a].get('hint'), count=suricata[a]) for a in ('Drop', 'wDrop', 'alert')],
                 nat_unknown_events=total(r for r in current if r.get('index') == 'fiveeyes_ids' and r.get('src_class') == NAT_UNKNOWN))
 
 
@@ -111,17 +124,83 @@ def funnel(rows, f):
                 statuses[real(row.get('status_class')) or 'unparsed'] += count(row)
             item['status'] = dict(statuses)
         steps.append(item)
-    return dict(steps=steps, attacker=f.attacker or 'all',
+    layers = []
+    layer_tests = (
+        ('l1_block', 'L1', '방화벽 차단', lambda r: r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block', '로깅된 방화벽 block 이벤트 기준'),
+        ('l2_snort', 'L2', 'Snort 경계 탐지', tests['snort'], '경보 기준 건수, Snort 전송 중복 제거'),
+        ('l3_suricata', 'L3', 'Suricata 내부 탐지', tests['suricata'], '경보 기준 건수'),
+        ('l3_drop', 'L3', 'Suricata Drop 판정', tests['suricata_drop'], '로그의 Drop 표시. 실제 차단 여부는 Inline 설정 확인 필요'),
+        ('l4_web_error', 'L4', '웹 4xx·5xx', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그 기준'),
+    )
+    for key, layer, label, test, basis in layer_tests:
+        step = [r for r in base if test(r)]
+        item = dict(id=key, layer=layer, label=label, basis=basis, count=total(step if wanted is None else [r for r in step if r.get('attacker_id') in wanted]))
+        if wanted is not None:
+            item['unattributed'] = total(r for r in step if r.get('attacker_id') == NAT_UNKNOWN)
+        layers.append(item)
+    return dict(steps=steps, layers=layers, attacker=f.attacker or 'all',
+                targets=targets(base if wanted is None else [r for r in base if r.get('attacker_id') in wanted]), paths=path_map(base, wanted),
                 note='계층마다 기록 단위가 달라(이벤트·경보·요청) 단계 간 비율을 계산하지 않음. unattributed는 출발지 불명(NAT)으로 공격자를 구분할 수 없는 건수')
 
 
-def fill_buckets(rows, earliest, latest, span, series_key):
+def targets(rows):
+    """Events per destination, Victim after NAT and the WAN address before NAT. System traffic follows the filter."""
+    result = []
+    for key, ip, label in (('victim', RULES.victim, 'Victim 웹(NAT 이후)'), ('wan_vip', RULES.wan_vip, 'pfSense WAN(NAT 이전)')):
+        step = [r for r in rows if r.get('target') == key]
+        by_layer = {name: total(r for r in step if r.get('index') == index)
+                    for name, index in (('fw', 'fiveeyes_fw'), ('ids', 'fiveeyes_ids'), ('web', 'fiveeyes_web'))}
+        result.append(dict(id=key, ip=ip, label=label, count=total(step), by_layer=by_layer))
+    return result
+
+
+def path_map(rows, wanted=None):
+    """Only paths with real counts. Hidden sources stay on their own line; other sources are counted, not drawn."""
+    shown = set(wanted if wanted is not None else RULES.attacker_ids)
+    ids, hops, not_shown = {}, {}, 0
+    for row in rows:
+        source, n = row.get('attacker_id'), count(row)
+        if source not in shown and source != NAT_UNKNOWN:
+            not_shown += n if row.get('index') == 'fiveeyes_ids' else 0
+            continue
+        if row.get('index') == 'fiveeyes_ids':
+            group = RULES.group_of(row.get('threat_type'))
+            key = (source, row.get('engine'), group.id if group else NONE)
+            item = ids.setdefault(key, dict(source=source, label=attacker_label(source), layer=row.get('engine'), group=key[2],
+                                            color=group.color if group else None, count=0, drop_verdict=0))
+            item['count'] += n
+            item['drop_verdict'] += n if row.get('n_action') == 'Drop' else 0
+        elif is_attack_attempt(row):
+            hop = (source, 'fw_' + str(row.get('n_action')))
+            hops[hop] = hops.get(hop, 0) + n
+        elif row.get('index') == 'fiveeyes_web':
+            hop = (source, 'web')
+            hops[hop] = hops.get(hop, 0) + n
+    return dict(ids=sorted(ids.values(), key=lambda x: (x['source'], x['layer'], -x['count'])),
+                hops=[dict(source=s, label=attacker_label(s), layer=l, count=n) for (s, l), n in sorted(hops.items()) if n],
+                not_shown_ids_events=not_shown, attributed=sorted(shown))
+
+
+def timeseries(rows, f, win):
+    """Per-sensor and firewall session trends. Fixed series, so an empty sensor stays visible as 0."""
+    detection, firewall_rows = [], []
+    for row in select(rows, f):
+        if row.get('index') == 'fiveeyes_fw':
+            firewall_rows.append(dict(row, series=row.get('n_action')))
+        else:
+            detection.append(dict(row, series='apache' if row.get('index') == 'fiveeyes_web' else row.get('engine')))
+    return dict(detection=fill_buckets(detection, win.earliest, win.latest, win.span, 'series', ('snort', 'suricata', 'apache')),
+                firewall=fill_buckets(firewall_rows, win.earliest, win.latest, win.span, 'series', ('pass', 'block')),
+                basis='고정 버킷, 빈 구간 0. Snort 전송 중복 제거. 방화벽은 로깅된 이벤트 기준')
+
+
+def fill_buckets(rows, earliest, latest, span, series_key, names=()):
     """One entry per fixed bucket across the whole window; empty buckets are 0, so gaps are never interpolated."""
     start, end = int(earliest) // span * span, int(latest) // span * span
     table = defaultdict(Counter)
     for row in rows:
         table[int(float(row['bucket']))][row.get(series_key, NONE)] += count(row)
-    names = sorted({name for series in table.values() for name in series})
+    names = list(names) + sorted({name for series in table.values() for name in series} - set(names))
     return dict(span=span, series=names, buckets=[
         dict(t=t, total=sum(table[t].values()) if t in table else 0, values={n: table[t][n] if t in table else 0 for n in names})
         for t in range(start, end + 1, span)])
@@ -132,7 +211,15 @@ def threat_types(cube, ids_ts, f, win):
     distribution = Counter()
     for row in rows:
         distribution[row.get('threat_type', RULES.other_threat_type)] += count(row)
-    return dict(distribution=[dict(type=k, count=v) for k, v in distribution.most_common()],
+    groups = Counter()
+    for name, n in distribution.items():
+        group = RULES.group_of(name)
+        groups[group.id if group else NONE] += n
+    def with_group(name, n):
+        group = RULES.group_of(name)
+        return dict(type=name, count=n, group=group.id if group else None, color=group.color if group else None)
+    return dict(distribution=[with_group(k, v) for k, v in distribution.most_common()],
+                groups=[dict(id=g.id, label=g.label, color=g.color, count=groups[g.id]) for g in RULES.threat_groups],
                 trend=fill_buckets(select(ids_ts, f), win.earliest, win.latest, win.span, 'threat_type'))
 
 
@@ -215,6 +302,36 @@ def firewall(rows, f):
                 top_rules=[dict(tracker=t, count=n) for t, n in trackers.most_common(TOP)])
 
 
+MODE_LABELS = {'automated': '자동', 'manual': '수동'}
+
+
+def attack_breakdown(rows):
+    """Attack evidence for one source: Victim-bound firewall events, IDS alerts, web requests. DNS and other noise stay out."""
+    return dict(fw=total(r for r in rows if is_attack_attempt(r)), ids=total(r for r in rows if r.get('index') == 'fiveeyes_ids'),
+                web=total(r for r in rows if r.get('index') == 'fiveeyes_web'))
+
+
+def attacker_ip_top(cube):
+    by_ip = defaultdict(list)
+    for row in cube:
+        if row.get('src_class') in ATTACK_CLASSES and str(row.get('candidate')) != '1' and real(row.get('n_src')):
+            by_ip[row['n_src']].append(row)
+    ranked = []
+    for ip, rows in by_ip.items():
+        parts = attack_breakdown(rows)
+        attacker = RULES.attacker(rows[0].get('attacker_id'))
+        label = f'{attacker.name} · {MODE_LABELS.get(attacker.mode, attacker.mode)}' if attacker else '외부'
+        if attacker and ip != attacker.ip:
+            label += ' · 옛 주소'
+        if sum(parts.values()):
+            ranked.append(dict(ip=ip, label=label, count=sum(parts.values()), by_layer=parts))
+    nat_rows = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
+    nat_parts = attack_breakdown(nat_rows)
+    return dict(top=sorted(ranked, key=lambda x: (-x['count'], x['ip']))[:5],
+                nat_row=dict(ips=sorted({r['n_src'] for r in nat_rows}), label='출발지 불명(NAT)', count=sum(nat_parts.values()), by_layer=nat_parts, ranked=False),
+                basis='Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청')
+
+
 def attackers_view(profile, minutes, cube, estimates, now):
     cards = []
     for attacker in RULES.attackers:
@@ -233,6 +350,7 @@ def attackers_view(profile, minutes, cube, estimates, now):
             id=attacker.id, name=attacker.name, ip=attacker.ip, mode=attacker.mode, label=attacker.label,
             past_ips=[dict(ip=ip, until=until, note=note) for ip, until, note in attacker.past_ips],
             source_ips=sorted({r['n_src'] for r in own}), events=total(own),
+            attack_events=attack_breakdown([r for r in cube if r.get('attacker_id') == attacker.id]),
             first_seen=min((float(r['first_seen']) for r in own), default=None), last_seen=last,
             active=bool(last and now - last <= ACTIVE_SECONDS),
             per_minute=dict(max=max(rate.values(), default=0), avg=round(sum(rate.values()) / len(rate), 2) if rate else 0, basis='이벤트가 있는 분 기준'),
@@ -246,7 +364,7 @@ def attackers_view(profile, minutes, cube, estimates, now):
             item['count'] += count(row)
             item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
     nat = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
-    return dict(profiles=cards, other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
+    return dict(profiles=cards, attacker_ips=attacker_ip_top(cube), other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
                 nat_unknown=dict(label='출발지 불명(NAT 변환됨)', events=total(nat), ips=sorted({r['n_src'] for r in nat}),
                                  by_layer={i: total(r for r in nat if r.get('index') == i) for i in sorted({r.get('index') for r in nat})}),
                 estimated=estimate_summary(estimates), active_count=sum(1 for c in cards if c['active']),
@@ -295,6 +413,8 @@ def decorate(row, estimates=None):
     attacker_id = out.get('attacker_id')
     out['iface_label'] = iface_label(out.get('n_iface')) if out.get('n_iface') else None
     out['service'] = service_name(out.get('n_dport'))
+    group = RULES.group_of(out.get('threat_type'))
+    out['threat_group'] = group.id if group else None
     out['action_label'] = action_label(out.get('n_action')) if out.get('n_action') else None
     action_hint = RULES.actions.get(out.get('n_action'), {}).get('hint')
     if action_hint:

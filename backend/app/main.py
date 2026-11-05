@@ -320,6 +320,11 @@ async def detections(view: View = Depends(view_params)):
         dataset('ids_cross', view.window, queries['ids_cross']), dataset('ids_cross_summary', view.window, queries['ids_cross_summary']))
     return envelope(view, **analytics.detections(table, ids_ts, cross, summary, view.filters, view.window))
 
+@app.get('/api/timeseries', dependencies=[Depends(analyst)])
+async def timeseries(view: View = Depends(view_params)):
+    rows = await cube_data('event_ts', view.window, view.filters.dport)
+    return envelope(view, **analytics.timeseries(rows, view.filters, view.window))
+
 @app.get('/api/firewall', dependencies=[Depends(analyst)])
 async def firewall(view: View = Depends(view_params)):
     rows = await cube_data('fw_cube', view.window, view.filters.dport)
@@ -356,14 +361,15 @@ async def feed(view: View = Depends(view_params)):
 
 @app.get('/api/world', dependencies=[Depends(analyst)])
 async def world(view: View = Depends(view_params)):
-    offline = dict(status='sensor_offline', sensor=RULES.world.get('sensor'), points=[])
+    lab = RULES.world.get('lab')
+    offline = dict(status='sensor_offline', sensor=RULES.world.get('sensor'), lab=lab, points=[])
     if settings.demo_mode or not RULES.world.get('enabled'):
         return envelope(view, reason='센서 비활성' if not settings.demo_mode else 'DEMO 모드에는 World 데이터 없음', **offline)
     rows = await cached(('world', view.window.key), lambda: search(world_query(), view.window.earliest, view.window.latest))
     if not rows:
         # A role without this index also returns 0 rows without an error.
         return envelope(view, reason='센서 데이터 0건(인덱스 또는 soc_reader 권한 확인)', **offline)
-    return envelope(view, status='online', sensor=RULES.world.get('sensor'), points=rows)
+    return envelope(view, status='online', sensor=RULES.world.get('sensor'), lab=lab, points=rows)
 
 @app.get('/api/data-quality', dependencies=[Depends(analyst)])
 async def data_quality(view: View = Depends(view_params)):

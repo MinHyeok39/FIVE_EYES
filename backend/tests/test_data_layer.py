@@ -18,7 +18,7 @@ from app.settings_rules import (CONFIG_DIR, ConfigError, RULES, classify_source,
 
 PASSWORD = 'test-only-password-12345'
 AUTH = {'Authorization': 'Basic ' + base64.b64encode(('analyst:' + PASSWORD).encode()).decode()}
-NEW_APIS = ['/api/kpi', '/api/funnel', '/api/threat-types', '/api/detections', '/api/firewall', '/api/attackers',
+NEW_APIS = ['/api/kpi', '/api/funnel', '/api/threat-types', '/api/timeseries', '/api/detections', '/api/firewall', '/api/attackers',
             '/api/attackers/kali/timeline', '/api/feed', '/api/data-quality']
 
 # Real lines from fiveeyes_fw (2026-11-04/05).
@@ -115,6 +115,7 @@ def test_service_names():
     ('192.168.20.10', '192.168.10.10', '9997', 'tcp', 'in', 'uf'),
     ('192.168.20.10', '192.168.20.1', '123', 'udp', 'in', 'ntp'),
     ('192.168.30.130', '100.100.100.100', '53', 'udp', 'in', 'tailscale_dns'),
+    ('192.168.30.130', '192.168.30.1', '53', 'udp', 'in', 'windows_gateway_dns'),
     ('192.168.20.10', '1.1.1.1', '53', 'udp', 'in', 'victim_update'),
     ('192.168.20.10', '91.189.91.83', '80', 'tcp', 'out', 'victim_update'),
 ])
@@ -129,6 +130,9 @@ def test_system_rule_matches(src, dst, dport, proto, direction, rule):
     ('192.168.20.10', '10.10.10.128', '443', 'tcp', 'in'),     # Victim to the WAN address is no package update
     ('192.168.10.100', '224.0.0.251', '5353', 'udp', 'in'),    # Attacker past address
     ('10.10.10.1', '10.10.10.128', '80', 'tcp', 'in'),
+    ('192.168.30.130', '192.168.30.1', '53', 'tcp', 'in'),     # The Windows DNS rule is udp only
+    ('192.168.30.130', '192.168.30.1', '80', 'tcp', 'in'),
+    ('192.168.30.130', '192.168.20.10', '80', 'tcp', 'in'),    # The demo browser reaching the Victim stays visible
 ])
 def test_system_rule_never_hides(src, dst, dport, proto, direction):
     assert system_rule_of(src, dst, dport, proto, direction) is None
@@ -576,6 +580,110 @@ def test_events_parsed_view_keeps_the_live_rows(live_client):
     assert row['summary'] == '방화벽 block · Windows 시연 브라우저(LAN) 192.168.30.130 → 100.100.100.100:53'
 
 
+# P1 additions: values the approved screen design needs.
+def test_total_events_and_percent_change():
+    rows, before = [fw_row(count='30'), cube_row(count='10')], [fw_row(count='8')]
+    result = analytics.kpi(rows, before, Filters(), analytics.nat_estimates([]))
+    assert result['total_events']['value'] == 40 and result['total_events']['previous'] == 8 and result['total_events']['delta_pct'] == 400.0
+    assert analytics.kpi(rows, [], Filters(), analytics.nat_estimates([]))['total_events']['delta_pct'] is None
+
+
+def test_fw_block_card_shows_victim_targeted_share():
+    rows = [fw_row(to_victim='0', count='7687'), fw_row(to_victim='1', count='30'), fw_row(to_victim='1', n_action='pass', count='5')]
+    card = analytics.kpi(rows, [], Filters(), analytics.nat_estimates([]))['cards']['fw_block']
+    assert card['value'] == 7717 and card['victim_targeted'] == 30
+
+
+def test_suricata_action_split_keeps_every_action_and_never_says_blocked():
+    rows = [cube_row(n_action='Drop', count='47'), cube_row(n_action='alert', count='34')]
+    split = analytics.kpi(rows, [], Filters(), analytics.nat_estimates([]))['suricata_actions']
+    assert [(s['action'], s['label'], s['count']) for s in split] == [('Drop', 'Drop 판정', 47), ('wDrop', '차단 룰(미차단)', 0), ('alert', '경보', 34)]
+
+
+def test_layers_l1_to_l4_and_attacker_scope():
+    rows = [fw_row(count='9'), cube_row(n_action='Drop', count='68'), cube_row(engine='snort', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='4'),
+            cube_row(index='fiveeyes_web', engine='-', status_class='4xx', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='3'),
+            cube_row(index='fiveeyes_web', engine='-', status_class='2xx', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='50')]
+    layers = {x['id']: x for x in analytics.funnel(rows, Filters())['layers']}
+    assert [layers[k]['count'] for k in ('l1_block', 'l2_snort', 'l3_suricata', 'l3_drop', 'l4_web_error')] == [9, 4, 68, 68, 3]
+    assert [x['layer'] for x in analytics.funnel(rows, Filters())['layers']] == ['L1', 'L2', 'L3', 'L3', 'L4']
+    kali = {x['id']: x for x in analytics.funnel(rows, Filters(attacker='kali'))['layers']}
+    assert kali['l3_suricata']['count'] == 0 and kali['l3_suricata']['unattributed'] == 68 and kali['l4_web_error']['count'] == 3
+
+
+def test_targets_split_victim_and_wan_address():
+    assert normalize(dict(index='fiveeyes_fw', _time='1', _raw=V4_TCP_PASS))['target'] is None
+    rows = [fw_row(target='wan_vip', count='98'), cube_row(target='victim', count='132'), cube_row(index='fiveeyes_web', engine='-', target='victim', count='496'), fw_row(target='-', to_victim='0', count='7')]
+    result = {t['id']: t for t in analytics.funnel(rows, Filters())['targets']}
+    assert result['victim']['ip'] == '192.168.20.10' and result['victim']['count'] == 628 and result['victim']['by_layer'] == {'fw': 0, 'ids': 132, 'web': 496}
+    assert result['wan_vip']['ip'] == '10.10.10.128' and result['wan_vip']['count'] == 98 and result['wan_vip']['by_layer']['fw'] == 98
+    scoped = {t['id']: t for t in analytics.funnel(rows, Filters(attacker='kali'))['targets']}
+    assert scoped['wan_vip']['count'] == 98 and scoped['victim']['count'] == 0
+
+
+@pytest.mark.parametrize('name,group,color', [
+    ('Scan / Recon', 'recon', '#F8FAFC'), ('Protocol Anomaly', 'recon', '#F8FAFC'),
+    ('SQL Injection', 'web', '#FACC15'), ('XSS', 'web', '#FACC15'), ('Path Traversal / 민감 파일', 'web', '#FACC15'), ('기타', 'web', '#FACC15'),
+    ('Brute Force', 'auth', '#4ADE80'), ('Exploit (CVE)', 'exploit', '#F43F5E'), ('RFI / Command Injection', 'exploit', '#F43F5E'),
+])
+def test_threat_type_group_mapping(name, group, color):
+    assert RULES.group_of(name).id == group and RULES.group_of(name).color == color
+
+
+def test_threat_groups_are_exactly_four_and_cover_every_type():
+    assert len(RULES.threat_groups) == 4
+    assert sorted(t for g in RULES.threat_groups for t in g.types) == sorted(RULES.threat_names)
+
+
+def test_threat_type_payload_has_group_and_color():
+    win = main.Window(0, 3600, 3600, 'x')
+    result = analytics.threat_types([cube_row(count='5'), cube_row(threat_type='Brute Force', count='2')], [], Filters(), win)
+    assert result['distribution'][0] == dict(type='SQL Injection', count=5, group='web', color='#FACC15')
+    assert {g['id']: g['count'] for g in result['groups']} == {'recon': 0, 'web': 5, 'auth': 2, 'exploit': 0}
+
+
+def test_path_map_has_only_real_paths_and_keeps_nat_apart():
+    rows = [cube_row(n_action='Drop', count='68'),
+            cube_row(engine='snort', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='40'),
+            cube_row(engine='snort', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', threat_type='Brute Force', count='0'),
+            cube_row(engine='suricata', n_src='192.168.30.130', src_class='known_host', attacker_id='other', count='50'),
+            fw_row(n_action='pass', count='5'), fw_row(n_action='block', to_victim='0', count='7687')]
+    paths = analytics.funnel(rows, Filters())['paths']
+    assert {(p['source'], p['layer'], p['group'], p['count']) for p in paths['ids'] if p['count']} == {('nat_unknown', 'suricata', 'web', 68), ('kali', 'snort', 'web', 40)}
+    assert paths['hops'] == [dict(source='kali', label='Kali', layer='fw_pass', count=5)]
+    assert paths['not_shown_ids_events'] == 50 and not any(p['source'] == 'artex' for p in paths['ids'])
+    assert next(p for p in paths['ids'] if p['source'] == 'nat_unknown')['drop_verdict'] == 68
+
+
+def test_attacker_top5_uses_attack_evidence_and_keeps_nat_unranked():
+    rows = [fw_row(to_victim='0', count='7687'), fw_row(to_victim='1', count='30'), cube_row(engine='snort', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='40'),
+            fw_row(n_src='192.168.10.100', to_victim='1', count='93'), fw_row(n_src='10.10.10.101', attacker_id='artex', to_victim='1', count='7'),
+            cube_row(count='68'), cube_row(index='fiveeyes_web', engine='-', count='239')]
+    view = analytics.attackers_view([], [], rows, analytics.nat_estimates([]), 100)['attacker_ips']
+    assert [(t['ip'], t['label'], t['count']) for t in view['top']] == [('192.168.10.100', 'Kali · 수동 · 옛 주소', 93), ('10.10.10.100', 'Kali · 수동', 70), ('10.10.10.101', 'Artex · 자동', 7)]
+    assert view['top'][1]['by_layer'] == {'fw': 30, 'ids': 40, 'web': 0}
+    assert view['nat_row']['ranked'] is False and view['nat_row']['count'] == 307 and view['nat_row']['ips'] == ['192.168.20.1']
+    assert '192.168.20.1' not in [t['ip'] for t in view['top']]
+
+
+def test_timeseries_has_fixed_series_and_zero_buckets():
+    win = main.Window(3600, 10800, 3600, 'x')
+    rows = [dict(bucket='3600', index='fiveeyes_ids', engine='snort', n_iface='em0', n_action='alert', system_rule='-', attacker_id='kali', threat_type='XSS', n_src='10.10.10.100', count='2'),
+            dict(bucket='10800', index='fiveeyes_web', engine='-', n_iface='-', n_action='-', system_rule='-', attacker_id='other', threat_type='-', n_src='192.168.30.130', count='4'),
+            dict(bucket='3600', index='fiveeyes_fw', engine='-', n_iface='em0', n_action='block', system_rule='-', attacker_id='kali', threat_type='-', n_src='10.10.10.100', count='6'),
+            dict(bucket='3600', index='fiveeyes_fw', engine='-', n_iface='em1', n_action='pass', system_rule='uf', attacker_id='other', threat_type='-', n_src='192.168.20.10', count='9')]
+    result = analytics.timeseries(rows, Filters(exclude_system=True), win)
+    assert result['detection']['series'] == ['snort', 'suricata', 'apache'] and result['firewall']['series'] == ['pass', 'block']
+    assert [b['values'] for b in result['detection']['buckets']] == [dict(snort=2, suricata=0, apache=0), dict(snort=0, suricata=0, apache=0), dict(snort=0, suricata=0, apache=4)]
+    assert result['firewall']['buckets'][0]['values'] == {'pass': 0, 'block': 6} and result['firewall']['buckets'][1]['total'] == 0
+    assert analytics.timeseries(rows, Filters(exclude_system=False), win)['firewall']['buckets'][0]['values']['pass'] == 9
+
+
+def test_world_returns_lab_location_only_as_a_marker(live_client):
+    body = live_client.get('/api/world', headers=AUTH).json()
+    assert body['lab'] == dict(label='FIVE_EYES LAB', lat=37.5665, lon=126.978) and body['points'] == [] and body['status'] == 'sensor_offline'
+
+
 # Config validation
 def write_config(tmp_path, attackers=None, rules=None):
     people = yaml.safe_load((CONFIG_DIR / 'attackers.yaml').read_text(encoding='utf-8'))
@@ -606,6 +714,11 @@ def test_config_loads_decision_values():
     dict(rules=lambda d: d['threat_types'][0].update(patterns=['('])),
     dict(rules=lambda d: d['world'].update(index='x" | delete')),
     dict(rules=lambda d: d.pop('interfaces')),
+    dict(rules=lambda d: d['threat_groups'][0]['types'].remove('Scan / Recon')),
+    dict(rules=lambda d: d['threat_groups'][1]['types'].append('Scan / Recon')),
+    dict(rules=lambda d: d['threat_groups'][0].update(color='white')),
+    dict(rules=lambda d: d['world']['lab'].update(lat=200)),
+    dict(rules=lambda d: d['world'].pop('lab')),
 ])
 def test_invalid_config_is_rejected_at_startup(tmp_path, breaker):
     with pytest.raises(ConfigError):
