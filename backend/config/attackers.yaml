@@ -1,0 +1,29 @@
+# FIVE_EYES attacker profiles. Same list as the pfSense alias FEV_ATTACKERS (Kali, artex).
+attackers:
+  - id: artex
+    name: Artex
+    ip: 10.10.10.101
+    mode: automated
+    label: 자동 공격
+  - id: kali
+    name: Kali
+    ip: 10.10.10.100
+    mode: manual
+    label: 수동 공격
+    past_ips:
+      # until: last event of this address in Splunk (fw/ids/web, earliest=-7d, checked 2026-11-05 11:36 KST).
+      # A later event from this address is shown as unverified internal, never as Kali.
+      - { ip: 192.168.10.100, until: "2026-10-30T17:05:48+09:00", note: "11/03 WAN 이전 전 OPT2 주소" }
+
+known_hosts:
+  - { ip: 192.168.30.130, label: Windows 시연 브라우저(LAN) }
+  - { ip: 10.10.10.1, label: Windows WAN 시도 }
+  - { ip: 192.168.20.10, label: Victim }
+  - { ip: 192.168.10.10, label: SIEM }
+  # nat_unknown: the real source was lost to NAT; never ranked as an attacker.
+  - { ip: 192.168.20.1, label: "pfSense DMZ 주소(출발지 불명 · NAT 변환 의심)", nat_unknown: true }
+
+network:
+  wan_vip: 10.10.10.128   # NAT before (Snort destination)
+  victim: 192.168.20.10   # NAT after (Suricata destination)
+  siem: 192.168.10.10

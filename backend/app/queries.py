@@ -1,4 +1,7 @@
 import json
+from dataclasses import dataclass
+
+from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, all_attacker_ips
 
 INDEXES = ('fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web')
 BASE = 'search (' + ' OR '.join('index=' + x for x in INDEXES) + ')'
@@ -57,12 +60,212 @@ def overview_queries(span):
         'http': 'search index=fiveeyes_web' + EXTRACT + ' | eval http_status=coalesce(http_status,"unparsed"), http_method=coalesce(http_method,"unknown") | stats count by http_status http_method | sort -count',
     }
 
-def event_query(source, term, limit, offset):
+def _q(value):
+    return json.dumps(str(value), ensure_ascii=False)
+
+def _any_cidr(field, cidrs):
+    return ' OR '.join(f'cidrmatch({_q(c)},{field})' for c in cidrs)
+
+def _any_value(field, values):
+    return '(' + ' OR '.join(f'{field}={_q(v)}' for v in values) + ')'
+
+def _case(pairs, default=None):
+    parts = [f'{test},{value}' for test, value in pairs]
+    if default is not None:
+        parts.append(f'true(),{default}')
+    return 'case(' + ','.join(parts) + ')'
+
+def _system_rule_spl():
+    pairs = []
+    for rule in RULES.system_traffic:
+        tests = []
+        if rule.src:
+            tests.append('(' + _any_cidr('n_src', rule.src) + ')')
+        if rule.dst:
+            tests.append('(' + _any_cidr('n_dst', rule.dst) + ')')
+        if rule.any:
+            tests.append('(' + _any_cidr('n_src', rule.any) + ' OR ' + _any_cidr('n_dst', rule.any) + ')')
+        if rule.dst_not:
+            tests.append('NOT (' + _any_cidr('n_dst', rule.dst_not) + ')')
+        if rule.dport:
+            tests.append(_any_value('n_dport', rule.dport))
+        if rule.proto:
+            tests.append(_any_value('n_proto', rule.proto))
+        if rule.dir:
+            tests.append(_any_value('fw_direction', rule.dir))
+        pairs.append((' AND '.join(tests), _q(rule.id)))
+    ips = all_attacker_ips()
+    exempt = _any_value('n_src', ips) + ' OR ' + _any_value('n_dst', ips)
+    return f'if(index="fiveeyes_fw" AND NOT ({exempt}),{_case(pairs)},null())'
+
+def _attacker_spl():
+    pairs = []
+    for attacker in RULES.attackers:
+        pairs.append((f'n_src={_q(attacker.ip)}', _q(attacker.id)))
+        for ip, until, _ in attacker.past_ips:
+            pairs.append((f'n_src={_q(ip)} AND _time<={until}', _q(attacker.id)))
+            pairs.append((f'n_src={_q(ip)}', _q(UNVERIFIED)))
+    pairs.append((_any_value('n_src', RULES.nat_unknown_ips), _q(NAT_UNKNOWN)))
+    return _case(pairs, _q(OTHER))
+
+def _threat_spl():
+    return _case([(f'match(signature,{_q(t.regex)})', _q(t.name)) for t in RULES.threat_types], _q(RULES.other_threat_type))
+
+def _severity_spl():
+    by_priority = [(f'priority={_q(p)}', _q(s)) for p, s in RULES.priority_severity.items()]
+    by_priority.append(('isnotnull(priority)', _q(RULES.priority_other_severity)))
+    by_type = [(f'threat_type={_q(t.name)}', _q(t.default_severity)) for t in RULES.threat_types]
+    return _case(by_priority + by_type, _q(RULES.other_default_severity))
+
+def _engine_iface_spl():
+    return _case([(f'engine={_q(e)}', _q(i)) for e, i in RULES.engine_interfaces.items()])
+
+# filterlog CSV, 0-based. The header is shared; address and port columns depend on the IP version.
+# Ports exist only for tcp/udp: icmp and IPv6 Options put other values in those columns.
+# A rare event holds two log lines (seen once in 7 days): read the first line, as the header rex in EXTRACT does.
+FW_FIELDS = r""" | rex field=_raw "filterlog(?:\[\d+\])?:\s*(?<fw_csv>[^\r\n\x00]*)"
+| eval fw_p=if(index="fiveeyes_fw",split(fw_csv,","),null()), fw_tracker=mvindex(fw_p,3), fw_ipver=mvindex(fw_p,8)
+| eval fw_proto=lower(case(fw_ipver="4",mvindex(fw_p,16),fw_ipver="6",mvindex(fw_p,12))), fw_src=case(fw_ipver="4",mvindex(fw_p,18),fw_ipver="6",mvindex(fw_p,15)), fw_dst=case(fw_ipver="4",mvindex(fw_p,19),fw_ipver="6",mvindex(fw_p,16))
+| eval fw_sport=if(fw_proto="tcp" OR fw_proto="udp",case(fw_ipver="4",mvindex(fw_p,20),fw_ipver="6",mvindex(fw_p,17)),null()), fw_dport=if(fw_proto="tcp" OR fw_proto="udp",case(fw_ipver="4",mvindex(fw_p,21),fw_ipver="6",mvindex(fw_p,18)),null())
+| eval fw_sport=if(match(fw_sport,"^\d+$"),fw_sport,null()), fw_dport=if(match(fw_dport,"^\d+$"),fw_dport,null())
+| fields - fw_p fw_csv
+"""
+
+def _normalize_spl():
+    source_class = _case([
+        (_any_value('attacker_id', RULES.attacker_ids), '"attacker"'),
+        (f'attacker_id={_q(NAT_UNKNOWN)}', _q(NAT_UNKNOWN)),
+        (f'attacker_id={_q(UNVERIFIED)}', _q(UNVERIFIED)),
+        ('isnull(n_src)', '"unknown"'),
+        (_any_value('n_src', RULES.known_hosts), '"known_host"'),
+        ('NOT match(n_src,"^[0-9a-fA-F:.]+$")', '"unknown"'),
+        (_any_cidr('n_src', RULES.reserved_cidrs), '"internal"'),
+    ], '"external"')
+    uf_path = (f'((n_src={_q(RULES.victim)} AND n_dst={_q(RULES.siem)}) OR (n_src={_q(RULES.siem)} AND n_dst={_q(RULES.victim)}))'
+               ' AND (n_sport="9997" OR n_dport="9997")')
+    return (r''' | rex field=_raw "^(?<web_src>\S+)\s"'''
+        + f''' | eval n_src=case(index="fiveeyes_fw",fw_src,index="fiveeyes_ids",src_ip,index="fiveeyes_web",web_src), n_dst=case(index="fiveeyes_fw",fw_dst,index="fiveeyes_ids",dest_ip,index="fiveeyes_web",{_q(RULES.victim)})'''
+        + ''', n_sport=case(index="fiveeyes_fw",fw_sport,index="fiveeyes_ids",src_port), n_dport=case(index="fiveeyes_fw",fw_dport,index="fiveeyes_ids",dest_port)'''
+        + ''', n_proto=case(index="fiveeyes_fw",fw_proto,index="fiveeyes_ids",lower(proto))'''
+        + f''', n_iface=case(index="fiveeyes_fw",interface,index="fiveeyes_ids",{_engine_iface_spl()})'''
+        + ''', n_action=case(index="fiveeyes_fw",fw_action,index="fiveeyes_ids",ids_action)'''
+        + f''' | eval attacker_id={_attacker_spl()} | eval src_class={source_class}'''
+        + f''' | eval threat_type=if(index="fiveeyes_ids",{_threat_spl()},null()) | eval severity=if(index="fiveeyes_ids",{_severity_spl()},null())'''
+        + f''' | eval system_rule={_system_rule_spl()}'''
+        + f''' | eval to_victim=if({_any_value('n_dst', (RULES.victim, RULES.wan_vip))},1,0)'''
+        + f''', fp=if(index="fiveeyes_ids" AND threat_type="Exploit (CVE)" AND {uf_path},1,0)'''
+        + f''', candidate=if(index="fiveeyes_ids" AND gid="120" AND sid="3" AND src_class="external" AND (n_sport="80" OR n_sport="443") AND ({_any_cidr('n_dst', RULES.lab_cidrs)}),1,0)'''
+        + ''', parsed=case(index="fiveeyes_fw" AND isnotnull(fw_src),1,index="fiveeyes_ids" AND isnotnull(sid) AND isnotnull(src_ip),1,index="fiveeyes_web" AND isnotnull(http_status),1,true(),0)'''
+        + ''', status_class=if(index="fiveeyes_web" AND isnotnull(http_status),substr(http_status,1,1)."xx",null())''')
+
+NORMALIZE = _normalize_spl()
+PARSED_FULL = BASE + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
+PARSED_IDS = 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
+PARSED_FW = 'search index=fiveeyes_fw' + EXTRACT + FW_FIELDS + NORMALIZE
+
+# One stats search answers several panels, so a screen needs far fewer searches than panels.
+# Every "by" field is null-filled first: stats silently drops rows with a null group field.
+CUBES = {
+    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim'),
+    'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
+    'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate'),
+    'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker'),
+    'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',
+                             where='src_class="attacker"', python=lambda r: r.get('src_class') == 'attacker'),
+    'attacker_minutes': dict(base=PARSED_FULL, by='bucket attacker_id threat_type index', bucketed=True,
+                             where=f'src_class="attacker" OR src_class={_q(UNVERIFIED)} OR (index="fiveeyes_ids" AND attacker_id!={_q(NAT_UNKNOWN)})',
+                             python=lambda r: r.get('src_class') in ('attacker', UNVERIFIED) or (r.get('index') == 'fiveeyes_ids' and r.get('attacker_id') != NAT_UNKNOWN)),
+}
+AGGREGATE = 'stats count min(_time) as first_seen max(_time) as last_seen by '
+
+@dataclass(frozen=True)
+class Filters:
+    """Validated by main.py against allow lists before it reaches here."""
+    attacker: str = ''
+    iface: str = ''
+    engine: str = ''
+    action: str = ''
+    type: str = ''
+    src: str = ''
+    dport: int = 0
+    exclude_system: bool = False
+
+    def active(self):
+        return any((self.attacker, self.iface, self.engine, self.action, self.type, self.src, self.dport, self.exclude_system))
+
+def cube_query(name, span=0, dport=0):
+    spec = CUBES[name]
+    spl = spec['base']
+    if dport:
+        spl += f' | where n_dport={_q(int(dport))}'
+    if spec.get('where'):
+        spl += f' | where {spec["where"]}'
+    if spec.get('bucketed'):
+        spl += f' | eval bucket=floor(_time/{int(span)})*{int(span)}'
+    return f'{spl} | fillnull value="-" {spec["by"]} | {AGGREGATE}{spec["by"]}'
+
+def group_rows(name, rows, span=0):
+    """Python equivalent of cube_query for already normalized rows. Used for DEMO data and for parity checks."""
+    spec, groups = CUBES[name], {}
+    keep = spec.get('python') or (lambda r: True)
+    wanted = {'sid_table': 'fiveeyes_ids', 'ids_ts': 'fiveeyes_ids', 'fw_cube': 'fiveeyes_fw'}.get(name)
+    fields = spec['by'].split()
+    for row in rows:
+        if (wanted and row.get('index') != wanted) or not keep(row):
+            continue
+        epoch = float(row['_time'])
+        values = dict(row, bucket=str(int(epoch // span * span)) if span else None)
+        key = tuple('-' if values.get(f) in (None, '') else str(values[f]) for f in fields)
+        group = groups.setdefault(key, dict(zip(fields, key), count=0, first_seen=epoch, last_seen=epoch))
+        group['count'] += 1
+        group['first_seen'], group['last_seen'] = min(group['first_seen'], epoch), max(group['last_seen'], epoch)
+    return list(groups.values())
+
+def filter_where(filters):
+    tests = []
+    if filters.attacker:
+        tests.append(_any_value('attacker_id', (OTHER, UNVERIFIED)) if filters.attacker == OTHER else f'attacker_id={_q(filters.attacker)}')
+    for field, value in (('n_iface', filters.iface), ('engine', filters.engine), ('n_action', filters.action),
+                         ('threat_type', filters.type), ('n_src', filters.src)):
+        if value:
+            tests.append(f'{field}={_q(value)}')
+    if filters.dport:
+        tests.append(f'n_dport={_q(int(filters.dport))}')
+    if filters.exclude_system:
+        tests.append('isnull(system_rule)')
+    return ' | where ' + ' AND '.join(tests) if tests else ''
+
+EVENT_TABLE = 'epoch index host sourcetype _raw interface fw_action fw_direction engine ids_action gid sid rev signature classification priority proto src_ip src_port dest_ip dest_port http_method http_path http_status'
+PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver'
+
+def event_query(source, term, limit, offset, filters=None, parsed=False):
     base = BASE if source == 'all' else 'search index=' + source
     # Literal match: split() takes a plain delimiter, so a JSON-quoted term cannot add SPL commands, wildcards or regex.
     # Splunk has no strpos(); it evaluates to null and silently matches nothing.
     if term:
         base += ' | where mvcount(split(lower(_raw),lower(' + json.dumps(term, ensure_ascii=False) + ')))>1'
-    return (base + SNORT_DEDUP + EXTRACT + f' | sort 0 -_time | head {offset + limit + 1}'
+    extra = table = ''
+    if parsed or (filters and filters.active()):
+        extra, table = FW_FIELDS + NORMALIZE + (filter_where(filters) if filters else ''), PARSED_TABLE
+    return (base + SNORT_DEDUP + EXTRACT + extra + f' | sort 0 -_time | head {offset + limit + 1}'
             + f' | streamstats count as row | where row>{offset}'
-            + ' | eval epoch=_time | table epoch index host sourcetype _raw interface fw_action fw_direction engine ids_action gid sid rev signature classification priority proto src_ip src_port dest_ip dest_port http_method http_path http_status')
+            + ' | eval epoch=_time | table ' + EVENT_TABLE + table)
+
+FEED_LIMIT = 20
+
+def feed_query(filters):
+    return (PARSED_IDS + filter_where(filters) + f' | sort 0 -_time | head {FEED_LIMIT}'
+            + ' | eval epoch=_time | table ' + EVENT_TABLE + PARSED_TABLE)
+
+NAT_ROW_LIMIT = 5000
+
+def nat_rows_query():
+    """Alert rows for the NAT estimate; dedup first so a duplicate Snort line cannot look like a second candidate."""
+    return ('search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT
+            + f' | sort 0 -_time | head {NAT_ROW_LIMIT + 1} | eval epoch=_time | table epoch engine gid sid src_ip src_port dest_ip dest_port')
+
+def world_query():
+    world, cidrs = RULES.world, RULES.reserved_cidrs
+    ip = world['src_field']
+    return (f'search index={world["index"]} | eval geo_ip={ip} | where match(geo_ip,"^[0-9a-fA-F:.]+$") AND NOT ({_any_cidr("geo_ip", cidrs)})'
+            ' | iplocation geo_ip | where isnotnull(lat) AND isnotnull(lon) | stats count max(_time) as last_seen by geo_ip Country lat lon | sort 0 -count | head 200')

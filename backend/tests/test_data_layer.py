@@ -1,0 +1,617 @@
+import base64
+import json
+import re
+import time
+from pathlib import Path
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from app import analytics, main
+from app.queries import (BASE, CUBES, EXTRACT, FW_FIELDS, NORMALIZE, SNORT_DEDUP, Filters, cube_query, event_query, feed_query, filter_where,
+                         group_rows, nat_rows_query, overview_queries, world_query)
+from app.settings_rules import (CONFIG_DIR, ConfigError, RULES, classify_source, classify_threat, load_rules, normalize, parse_filterlog,
+                                service_name, severity_of, system_rule_of)
+
+PASSWORD = 'test-only-password-12345'
+AUTH = {'Authorization': 'Basic ' + base64.b64encode(('analyst:' + PASSWORD).encode()).decode()}
+NEW_APIS = ['/api/kpi', '/api/funnel', '/api/threat-types', '/api/detections', '/api/firewall', '/api/attackers',
+            '/api/attackers/kali/timeline', '/api/feed', '/api/data-quality']
+
+# Real lines from fiveeyes_fw (2026-11-04/05).
+V4_TCP_PASS = '2026-11-05T11:35:08+09:00 192.168.10.1 filterlog[38458]: 1,105,,1793692188,em1,match,pass,in,4,0x0,,64,35595,0,DF,6,tcp,60,192.168.20.10,192.168.10.10,47238,9997,0,S,4017015916,,64240,,mss;sackOK;TS;nop;wscale'
+V4_UDP_BLOCK = '2026-11-05T11:28:02+09:00 192.168.10.1 filterlog[38458]: 1,6,,1000000103,em2,match,block,in,4,0x0,,128,24735,0,none,17,udp,68,192.168.30.130,100.100.100.100,56524,53,48'
+V6_UDP_BLOCK = '2026-11-05T11:23:18+09:00 192.168.10.1 filterlog[38458]: 1,64,,11002,em0,match,block,in,6,0x00,0x6e86a,255,UDP,17,53,fe80::20c:29ff:febc:bf61,ff02::fb,5353,5353,53'
+V6_OPTIONS = '2026-11-05T11:20:48+09:00 192.168.10.1 filterlog[38458]: 1,64,,11002,em0,match,block,in,6,0x00,0x00000,1,Options,0,36,fe80::bd8d:6b6:cf73:3a26,ff02::16,HBH,PADN,RTALERT,0x0000,'
+V4_ICMP = '2026-11-04T14:19:18+09:00 192.168.10.1 filterlog[37058]: 1,6,,1000000103,em1,match,block,in,4,0x0,,64,29982,0,DF,1,icmp,84,192.168.20.10,8.8.8.8,request,4451,164'
+V4_IGMP = '2026-11-04T13:41:41+09:00 192.168.10.1 filterlog[37058]: 1,6,,1000000103,em0,match,block,in,4,0x0,,1,55611,0,none,2,igmp,40,10.10.10.1,224.0.0.22,datalength=16 '
+
+
+@pytest.fixture(autouse=True)
+def clean_cache():
+    main.result_cache.clear()
+    main.inflight.clear()
+    yield
+    main.result_cache.clear()
+    main.inflight.clear()
+
+
+@pytest.fixture
+def demo_client(monkeypatch):
+    monkeypatch.setattr(main.settings, 'demo_mode', True)
+    monkeypatch.setattr(main.settings, 'dashboard_password', PASSWORD)
+    with TestClient(main.app) as c:
+        yield c
+
+
+@pytest.fixture
+def live_client(monkeypatch):
+    # Booted in DEMO so the lifespan needs no Splunk credentials, then switched to LIVE with a mocked Splunk.
+    monkeypatch.setattr(main.settings, 'demo_mode', True)
+    monkeypatch.setattr(main.settings, 'dashboard_password', PASSWORD)
+    with TestClient(main.app) as c:
+        monkeypatch.setattr(main.settings, 'demo_mode', False)
+        yield c
+
+
+def splunk(handler):
+    main.app.state.splunk = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url='https://splunk.test')
+
+
+def sent_search(request):
+    return parse_qs(request.content.decode())
+
+
+def jsonl(rows):
+    return '\n'.join(json.dumps({'preview': False, 'result': r}) for r in rows) + '\n'
+
+
+# filterlog
+@pytest.mark.parametrize('raw,expected', [
+    (V4_TCP_PASS, dict(iface='em1', action='pass', direction='in', ipver='4', proto='tcp', src='192.168.20.10', dst='192.168.10.10', sport='47238', dport='9997', tracker='1793692188')),
+    (V4_UDP_BLOCK, dict(iface='em2', action='block', ipver='4', proto='udp', src='192.168.30.130', dst='100.100.100.100', sport='56524', dport='53', tracker='1000000103')),
+    (V6_UDP_BLOCK, dict(iface='em0', action='block', ipver='6', proto='udp', src='fe80::20c:29ff:febc:bf61', dst='ff02::fb', sport='5353', dport='5353')),
+    (V6_OPTIONS, dict(iface='em0', ipver='6', proto='options', src='fe80::bd8d:6b6:cf73:3a26', dst='ff02::16', sport=None, dport=None)),
+    (V4_ICMP, dict(ipver='4', proto='icmp', src='192.168.20.10', dst='8.8.8.8', sport=None, dport=None)),
+    (V4_IGMP, dict(ipver='4', proto='igmp', src='10.10.10.1', dst='224.0.0.22', sport=None, dport=None)),
+])
+def test_filterlog_real_lines(raw, expected):
+    parsed = parse_filterlog(raw)
+    assert {k: parsed[k] for k in expected} == expected
+
+
+def test_filterlog_reads_the_first_line_of_a_joined_event():
+    # Real shape, 2026-11-04 09:22:09: two log lines in one _raw, with padding between them.
+    other = '2026-11-04T09:22:10+09:00 192.168.10.1 filterlog[39696]: 1,6,,1000000103,em0,match,block,in,4,0x0,,1,1,0,none,17,udp,100,10.10.10.129,239.255.255.250,1900,1900,80'
+    first = '2026-11-04T09:22:09+09:00 192.168.10.1 filterlog[39696]: 1,6,,1000000103,em0,match,block,in,4,0x0,,64,47484,0,DF,17,udp,67,10.10.10.100,1.1.1.1,33645,53,47'
+    for padding in ('\\x00' * 40, '\x00' * 40):
+        parsed = parse_filterlog(first + '\n' + padding + other)
+        assert (parsed['src'], parsed['dst'], parsed['dport']) == ('10.10.10.100', '1.1.1.1', '53')
+    assert '[^\\r\\n\\x00]*' in FW_FIELDS and '.*)$' not in FW_FIELDS
+
+
+def test_filterlog_rejects_other_lines():
+    assert parse_filterlog('192.168.20.1 - - "GET / HTTP/1.1" 200') is None
+
+
+def test_web_log_cannot_forge_firewall_fields():
+    assert 'if(index="fiveeyes_fw",split(fw_csv,","),null())' in FW_FIELDS
+    row = normalize(dict(index='fiveeyes_web', _time='1', http_status='200', _raw='10.10.10.100 - - "GET /filterlog[1]:1,2,3,4,em0,x,block,in,4 HTTP/1.1" 200'))
+    assert row['n_iface'] is None and row['n_action'] is None and row['n_src'] == '10.10.10.100'
+
+
+def test_service_names():
+    assert (service_name('80'), service_name(443), service_name('9997'), service_name('12345'), service_name(None)) == ('http', 'https', 'splunk-uf', None, None)
+
+
+# System traffic
+@pytest.mark.parametrize('src,dst,dport,proto,direction,rule', [
+    ('fe80::1', 'ff02::16', None, 'options', 'in', 'ipv6_multicast_linklocal'),
+    ('10.10.10.1', '224.0.0.252', '5355', 'udp', 'in', 'ipv4_multicast'),
+    ('192.168.30.130', '192.168.30.1', '5353', 'udp', 'in', 'mdns'),
+    ('192.168.20.10', '192.168.10.10', '9997', 'tcp', 'in', 'uf'),
+    ('192.168.20.10', '192.168.20.1', '123', 'udp', 'in', 'ntp'),
+    ('192.168.30.130', '100.100.100.100', '53', 'udp', 'in', 'tailscale_dns'),
+    ('192.168.20.10', '1.1.1.1', '53', 'udp', 'in', 'victim_update'),
+    ('192.168.20.10', '91.189.91.83', '80', 'tcp', 'out', 'victim_update'),
+])
+def test_system_rule_matches(src, dst, dport, proto, direction, rule):
+    assert system_rule_of(src, dst, dport, proto, direction) == rule
+
+
+@pytest.mark.parametrize('src,dst,dport,proto,direction', [
+    ('10.10.10.100', '224.0.0.251', '5353', 'udp', 'in'),      # Attacker multicast
+    ('10.10.10.100', '1.1.1.1', '53', 'udp', 'in'),            # Attacker DNS
+    ('192.168.20.10', '10.10.10.100', '443', 'tcp', 'in'),     # Victim to attacker
+    ('192.168.20.10', '10.10.10.128', '443', 'tcp', 'in'),     # Victim to the WAN address is no package update
+    ('192.168.10.100', '224.0.0.251', '5353', 'udp', 'in'),    # Attacker past address
+    ('10.10.10.1', '10.10.10.128', '80', 'tcp', 'in'),
+])
+def test_system_rule_never_hides(src, dst, dport, proto, direction):
+    assert system_rule_of(src, dst, dport, proto, direction) is None
+
+
+def test_http_inspect_candidate_is_classified_but_never_excluded():
+    row = normalize(dict(index='fiveeyes_ids', _time='1', engine='snort', gid='120', sid='3', ids_action='alert', signature='(http_inspect) X', priority='3',
+                         src_ip='192.200.0.106', src_port='80', dest_ip='10.10.10.101', dest_port='58756', proto='TCP', _raw='x'))
+    assert row['candidate'] == 1 and row['system_rule'] is None and row['threat_type'] == 'Protocol Anomaly'
+    assert 'candidate' in CUBES['sid_table']['by'] and 'candidate' not in filter_where(Filters(exclude_system=True))
+
+
+# Threat types: every signature seen in 7 days, by expected group.
+@pytest.mark.parametrize('name,signature', [
+    ('SQL Injection', 'CUSTOM WEB SQLi - OR/AND tautology'), ('SQL Injection', 'ET WEB_SERVER Possible DROP SQL Injection Attempt'),
+    ('SQL Injection', 'ET WEB_SERVER Possible MySQL SQLi Attempt Information Schema Access'), ('SQL Injection', 'TEST HTTP union raw'),
+    ('XSS', 'CUSTOM WEB XSS - script tag'), ('XSS', 'ET WEB_SERVER Script tag in URI Possible Cross Site Scripting Attempt'),
+    ('XSS', 'CUSTOM WEB XSS - iframe/object with javascript or data scheme'),
+    ('Path Traversal / 민감 파일', 'CUSTOM WEB Directory Traversal'), ('Path Traversal / 민감 파일', 'CUSTOM WEB Sensitive File Access - /etc/passwd|shadow'),
+    ('Path Traversal / 민감 파일', 'ET WEB_SERVER /etc/hosts Detected in URI'), ('Path Traversal / 민감 파일', 'CUSTOM WEB LFI - PHP wrapper (POST)'),
+    ('Path Traversal / 민감 파일', 'ET WEB_SERVER Double Encoded Characters in URI (../)'),
+    ('Brute Force', 'CUSTOM WEB Login Brute Force (10 POST/60s)'),
+    ('Scan / Recon', 'CUSTOM SCAN SYN scan'), ('Scan / Recon', 'CUSTOM WEB URL Enumeration - many 404 responses'), ('Scan / Recon', 'CUSTOM WEB Scanner User-Agent'),
+    ('RFI / Command Injection', 'CUSTOM WEB RFI - remote script in parameter (low confidence)'), ('RFI / Command Injection', 'ET WEB_SERVER Exploit Suspected PHP Injection Attack (cmd=)'),
+    ('RFI / Command Injection', 'CUSTOM WEB Command Injection'), ('RFI / Command Injection', 'CUSTOM WEB Webshell Execution - cmd param to uploaded script'),
+    ('Exploit (CVE)', 'ET EXPLOIT Apache log4j RCE Attempt (http ldap) (CVE-2021-44228)'), ('Exploit (CVE)', 'CUSTOM WEB Log4Shell - jndi lookup'),
+    ('Protocol Anomaly', '(http_inspect) NO CONTENT-LENGTH OR TRANSFER-ENCODING IN HTTP RESPONSE'),
+    ('기타', 'CUSTOM WEB SSRF - cloud metadata address'), ('기타', None),
+])
+def test_threat_classification(name, signature):
+    assert classify_threat(signature) == name
+
+
+def test_severity_priority_first_then_type_default():
+    assert [severity_of(p, 'XSS') for p in ('1', '2', '3', '4')] == ['Critical', 'High', 'Medium', 'Low']
+    assert severity_of(None, 'Exploit (CVE)') == 'Critical' and severity_of(None, '기타') == 'Low'
+
+
+def test_log4j_on_uf_path_is_flagged_as_suspected_false_positive():
+    base = dict(index='fiveeyes_ids', _time='1', engine='suricata', ids_action='alert', gid='1', sid='2034649', proto='TCP', _raw='x',
+                signature='ET EXPLOIT Apache log4j RCE Attempt (tcp ldap) (CVE-2021-44228)', priority='1')
+    uf = normalize(dict(base, src_ip='192.168.20.10', src_port='50000', dest_ip='192.168.10.10', dest_port='9997'))
+    back = normalize(dict(base, src_ip='192.168.10.10', src_port='9997', dest_ip='192.168.20.10', dest_port='50000'))
+    attack = normalize(dict(base, src_ip='10.10.10.100', src_port='50000', dest_ip='192.168.20.10', dest_port='80'))
+    assert (uf['fp'], back['fp'], attack['fp']) == (1, 1, 0)
+
+
+# Attacker labels
+def test_past_address_is_kali_only_until_its_end():
+    until = RULES.attacker('kali').past_ips[0][1]
+    assert classify_source('192.168.10.100', until) == ('kali', 'attacker')
+    assert classify_source('192.168.10.100', until + 1) == ('unverified_internal', 'unverified_internal')
+
+
+def test_source_classes():
+    assert classify_source('10.10.10.100', 1) == ('kali', 'attacker')
+    assert classify_source('10.10.10.101', 1) == ('artex', 'attacker')
+    assert classify_source('192.168.20.1', 1) == ('nat_unknown', 'nat_unknown')
+    assert classify_source('192.168.30.130', 1) == ('other', 'known_host')
+    assert classify_source('192.168.20.20', 1) == ('other', 'internal')
+    assert classify_source('8.8.8.8', 1) == ('other', 'external')
+    assert classify_source('0.0.0.0', 1)[1] == 'internal'
+    assert classify_source('::', 1)[1] == 'internal'
+    assert classify_source(None, 1)[1] == 'unknown'
+
+
+def test_attacker_config_has_no_hardcoded_duplicate():
+    source = Path(main.__file__).with_name('queries.py').read_text(encoding='utf-8') + Path(main.__file__).with_name('analytics.py').read_text(encoding='utf-8')
+    assert '10.10.10.100' not in source and '10.10.10.101' not in source
+    assert '10.10.10.100' in NORMALIZE and '10.10.10.101' in NORMALIZE
+
+
+# NAT estimate (all four conditions)
+def alert(engine, when, src, dst, dport='80', sid='1000101', gid='1', sport='40000'):
+    return dict(engine=engine, _time=str(when), src_ip=src, dest_ip=dst, dest_port=dport, sid=sid, gid=gid, src_port=sport)
+
+
+HIDDEN = alert('suricata', 1000, '192.168.20.1', '192.168.20.10')
+
+
+def test_nat_estimate_needs_every_condition():
+    good = alert('snort', 1100, '10.10.10.100', '10.10.10.128')
+    result = analytics.nat_estimates([HIDDEN, good])
+    assert len(result['rows']) == 1
+    assert result['rows'][0]['attacker_id'] == 'kali' and result['rows'][0]['label'] == '추정: Kali (교차 매칭)'
+    assert '10.10.10.128:80' in result['rows'][0]['basis'] and '192.168.20.10:80' in result['rows'][0]['basis']
+
+
+@pytest.mark.parametrize('snort', [
+    alert('snort', 1000, '10.10.10.100', '192.168.20.10'),                # Destination is not the WAN address
+    alert('snort', 1000, '10.10.10.100', '10.10.10.128', dport='443'),    # Different port
+    alert('snort', 1000, '10.10.10.100', '10.10.10.128', sid='1000102'),  # Different SID
+    alert('snort', 1000, '10.10.10.100', '10.10.10.128', gid='120'),      # Same SID number from another generator
+    alert('snort', 1181, '10.10.10.100', '10.10.10.128'),                 # Outside the window
+    alert('snort', 819, '10.10.10.100', '10.10.10.128'),
+])
+def test_nat_estimate_rejects(snort):
+    result = analytics.nat_estimates([HIDDEN, snort])
+    assert result['rows'] == [] and result['unmatched'] == 1
+
+
+@pytest.mark.parametrize('delta', [180, -180])
+def test_nat_estimate_window_boundary_is_inclusive(delta):
+    assert len(analytics.nat_estimates([HIDDEN, alert('snort', 1000 + delta, '10.10.10.100', '10.10.10.128')])['rows']) == 1
+
+
+def test_nat_estimate_two_snort_sources_stay_unknown():
+    result = analytics.nat_estimates([HIDDEN, alert('snort', 1000, '10.10.10.100', '10.10.10.128'), alert('snort', 1000, '10.10.10.101', '10.10.10.128')])
+    assert result['rows'] == [] and result['ambiguous'] == 1
+
+
+def test_nat_estimate_hidden_alert_to_other_destination_is_not_matched():
+    other = alert('suricata', 1000, '192.168.20.1', '192.168.20.99')
+    assert analytics.nat_estimates([other, alert('snort', 1000, '10.10.10.100', '10.10.10.128')])['rows'] == []
+
+
+def cube_row(**kw):
+    row = dict(index='fiveeyes_ids', engine='suricata', n_iface='em1', n_action='alert', fw_direction='-', n_src='192.168.20.1', src_class='nat_unknown',
+               attacker_id='nat_unknown', threat_type='SQL Injection', severity='Critical', system_rule='-', candidate='0', fp='0', status_class='-', parsed='1',
+               to_victim='1', count='5', first_seen='10', last_seen='20')
+    return {**row, **kw}
+
+
+def fw_row(**kw):
+    return cube_row(**{**dict(index='fiveeyes_fw', engine='-', n_iface='em0', n_action='block', fw_direction='in', n_src='10.10.10.100', src_class='attacker',
+                              attacker_id='kali', threat_type='-', severity='-'), **kw})
+
+
+def test_estimated_rows_are_not_added_to_active_attackers():
+    rows = [cube_row(), fw_row(n_src='10.10.10.100', count='1')]
+    estimate = analytics.nat_estimates([HIDDEN, alert('snort', 1000, '10.10.10.101', '10.10.10.128')])
+    result = analytics.kpi(rows, [], Filters(exclude_system=True), estimate)
+    assert result['cards']['active_attacker_ips']['value'] == 1
+    assert result['estimated']['total'] == 1 and result['estimated']['by_attacker'] == {'artex': 1} and result['estimated']['estimated_ips'] == ['10.10.10.101']
+
+
+def test_nat_unknown_is_never_an_attacker_or_other_source():
+    rows = [cube_row(count='68'), fw_row(n_src='192.168.30.130', src_class='known_host', attacker_id='other', to_victim='1', count='3')]
+    empty = analytics.nat_estimates([])
+    kpi = analytics.kpi(rows, [], Filters(), empty)
+    assert kpi['cards']['active_attacker_ips']['value'] == 0 and kpi['nat_unknown_events'] == 68
+    view = analytics.attackers_view([], [], rows, empty, 100)
+    assert [o['ip'] for o in view['other_sources']] == ['192.168.30.130']
+    assert view['nat_unknown']['events'] == 68 and view['nat_unknown']['ips'] == ['192.168.20.1']
+
+
+# KPI and funnel
+def test_attack_attempt_means_aimed_at_the_victim():
+    dns = fw_row(to_victim='0', count='7687')
+    web = fw_row(count='30')
+    passed = fw_row(n_action='pass', count='5')
+    card = analytics.kpi([dns, web, passed], [web], Filters(), analytics.nat_estimates([]))['cards']
+    assert card['attack_attempts']['value'] == 35 and card['attack_attempts']['previous'] == 30 and card['attack_attempts']['delta'] == 5
+    assert card['fw_block']['value'] == 7717
+
+
+def test_exclude_system_hides_but_still_counts_excluded():
+    noise = fw_row(n_src='192.168.20.10', src_class='known_host', attacker_id='other', system_rule='uf', n_action='block', count='100', to_victim='0')
+    attack = fw_row(count='7')
+    excluded = analytics.kpi([noise, attack], [], Filters(exclude_system=True), analytics.nat_estimates([]))
+    shown = analytics.kpi([noise, attack], [], Filters(exclude_system=False), analytics.nat_estimates([]))
+    assert excluded['cards']['fw_block']['value'] == 7 and excluded['excluded_system_events'] == 100
+    assert shown['cards']['fw_block']['value'] == 107 and shown['excluded_system_events'] == 100
+
+
+def test_ips_card_is_a_drop_verdict_and_never_claims_a_block():
+    rows = [cube_row(n_action='Drop', count='47'), cube_row(n_action='wDrop', count='51')]
+    card = analytics.kpi(rows, [], Filters(), analytics.nat_estimates([]))['cards']['ips_drop_verdict']
+    assert card['value'] == 47 and 'Inline' in card['basis']
+    assert RULES.actions['Drop']['label'] == 'Drop 판정' and RULES.actions['wDrop']['label'] == '차단 룰(미차단)' and RULES.actions['alert']['label'] == '경보'
+    assert 'Inline' in RULES.actions['Drop']['hint']
+
+
+def test_funnel_attacker_toggle_reports_unattributed_nat_rows():
+    rows = [cube_row(count='68'), cube_row(n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='1'),
+            fw_row(count='30'), cube_row(index='fiveeyes_web', engine='-', status_class='2xx', n_src='192.168.20.1', count='9')]
+    steps = {s['id']: s for s in analytics.funnel(rows, Filters(attacker='kali'))['steps']}
+    assert steps['suricata']['count'] == 1 and steps['suricata']['unattributed'] == 68
+    assert steps['attack_attempts']['count'] == 30 and steps['web']['unattributed'] == 9 and steps['web']['count'] == 0
+    everyone = {s['id']: s for s in analytics.funnel(rows, Filters())['steps']}
+    assert everyone['suricata']['count'] == 69 and 'unattributed' not in everyone['suricata'] and everyone['web']['status'] == {'2xx': 9}
+
+
+def test_funnel_has_no_pass_rate():
+    assert not any('rate' in key or 'ratio' in key for s in analytics.funnel([], Filters())['steps'] for key in s)
+
+
+# Time buckets
+def test_empty_buckets_are_zero_across_the_whole_window():
+    rows = [dict(bucket='3600', threat_type='XSS', count='2'), dict(bucket='10800', threat_type='SQL Injection', count='3')]
+    trend = analytics.fill_buckets(rows, 3700, 18000, 3600, 'threat_type')
+    assert [b['t'] for b in trend['buckets']] == [3600, 7200, 10800, 14400, 18000]
+    assert [b['total'] for b in trend['buckets']] == [2, 0, 3, 0, 0]
+    assert trend['buckets'][1]['values'] == {'SQL Injection': 0, 'XSS': 0}
+    assert analytics.fill_buckets([], 0, 120, 60, 'x')['buckets'][1] == dict(t=60, total=0, values={})
+
+
+# Search layer
+@pytest.mark.parametrize('name', sorted(CUBES))
+def test_cube_keeps_null_groups_and_uses_allowed_indexes_only(name):
+    query = cube_query(name, 300)
+    by = CUBES[name]['by']
+    assert f'fillnull value="-" {by} | stats count min(_time) as first_seen max(_time) as last_seen by {by}' in query
+    assert set(re.findall(r'index=(\w+)', query)) <= {'fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web'}
+    assert SNORT_DEDUP in query or name == 'fw_cube'
+
+
+def all_generated_spl():
+    filters = Filters(attacker='kali', iface='em0', engine='snort', action='Drop', type='XSS', src='10.10.10.100', dport=80, exclude_system=True)
+    return [cube_query(n, 60, 80) for n in CUBES] + [event_query('all', 'x', 50, 0, filters), feed_query(filters), nat_rows_query(), world_query()]
+
+
+def test_no_search_needs_more_than_the_search_capability():
+    for query in all_generated_spl():
+        for forbidden in ('index=_internal', 'index=_audit', 'index=fiveeyes_audit', '| rest', '| tstats', '| metadata', '| collect', '| outputlookup', '| delete', '| map '):
+            assert forbidden not in query
+
+
+def test_event_query_without_filters_is_unchanged():
+    query = event_query('fiveeyes_ids', 'http_inspect', 50, 0)
+    assert FW_FIELDS not in query and 'attacker_id' not in query
+    assert query == event_query('fiveeyes_ids', 'http_inspect', 50, 0, Filters(), False)
+
+
+def test_event_query_filters_run_after_parsing_and_keep_the_term_first():
+    filters = Filters(attacker='kali', iface='em0', dport=80, exclude_system=True)
+    query = event_query('all', '[120:3:', 50, 0, filters)
+    where = ' | where mvcount(split(lower(_raw),lower("[120:3:")))>1'
+    assert query.startswith(BASE + where + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE + ' | where attacker_id="kali" AND n_iface="em0" AND n_dport="80" AND isnull(system_rule)')
+    for column in ('n_src', 'n_dport', 'attacker_id', 'threat_type', 'fw_tracker'):
+        assert column in query.split('| table ')[1].split()
+
+
+def test_other_attacker_filter_includes_unverified_internal():
+    assert 'attacker_id="other" OR attacker_id="unverified_internal"' in filter_where(Filters(attacker='other'))
+
+
+def test_world_query_only_maps_public_addresses():
+    query = world_query()
+    for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4'):
+        assert f'cidrmatch("{cidr}",geo_ip)' in query
+    assert query.index('NOT (') < query.index('iplocation') and 'fiveeyes_honeypot' in query
+    assert 'fiveeyes_honeypot' not in ''.join(cube_query(n, 60) for n in CUBES)
+
+
+def test_group_rows_matches_stats_shape():
+    rows = [normalize(dict(index='fiveeyes_fw', _time=str(t), _raw=V4_UDP_BLOCK, interface='em2', fw_action='block', fw_direction='in')) for t in (100, 160)]
+    grouped = group_rows('fw_cube', rows)
+    assert len(grouped) == 1 and grouped[0]['count'] == 2 and grouped[0]['first_seen'] == 100 and grouped[0]['last_seen'] == 160
+    assert grouped[0]['system_rule'] == 'tailscale_dns' and grouped[0]['n_dport'] == '53'
+
+
+# Input validation: nothing reaches SPL unchecked.
+@pytest.mark.parametrize('params', [
+    dict(attacker='kali" | delete'), dict(attacker='nat_unknown'), dict(iface='em9'), dict(engine='zeek'), dict(action='drop"'), dict(type='XSS" OR 1=1'),
+    dict(src='10.10.10.100" | delete'), dict(src='10.10.10.0/24'), dict(dport='70000'), dict(dport='80 | delete'), dict(range='1y'),
+    dict(earliest='-7d', latest='now'), dict(earliest='1000'), dict(latest='1000'), dict(earliest='2000', latest='1000'),
+    dict(earliest='1000', latest=str(1000 + 604801)), dict(earliest='0', latest=str(int(time.time()) + 4000)),
+    dict(earliest='1000" | delete', latest='2000'),
+])
+@pytest.mark.parametrize('path', ['/api/kpi', '/api/events'])
+def test_invalid_parameters_are_rejected_before_any_search(live_client, path, params):
+    called = []
+    splunk(lambda request: called.append(1) or httpx.Response(200, text=''))
+    assert live_client.get(path, params=params, headers=AUTH).status_code == 422
+    assert not called
+
+
+def test_custom_range_reaches_splunk_as_integer_epochs(live_client):
+    seen = []
+    def handler(request):
+        seen.append(sent_search(request))
+        return httpx.Response(200, text='')
+    splunk(handler)
+    now = int(time.time())
+    start, end = now - 7200, now - 3600
+    body = live_client.get('/api/funnel', params=dict(earliest=str(start), latest=str(end)), headers=AUTH).json()
+    assert body['earliest'] == start and body['latest'] == end
+    assert seen and all(s['earliest_time'] == [str(start)] and s['latest_time'] == [str(end)] for s in seen)
+    iso = live_client.get('/api/funnel', params=dict(earliest='2026-11-04T10:00:00', latest='2026-11-04T11:00:00+09:00'), headers=AUTH).json()
+    assert iso['latest'] - iso['earliest'] == 3600
+
+
+def test_bucket_size_follows_the_period():
+    assert (main.BUCKETS['1h'], main.BUCKETS['6h'], main.BUCKETS['24h'], main.BUCKETS['7d']) == (60, 300, 3600, 3600)
+    assert (main.bucket_for(3600), main.bucket_for(21600), main.bucket_for(604800)) == (60, 300, 3600)
+
+
+@pytest.mark.parametrize('path', NEW_APIS + ['/api/world'])
+def test_new_apis_need_dashboard_auth(live_client, path):
+    assert live_client.get(path).status_code == 401
+
+
+# Condition 1: DEMO only under DEMO_MODE, a live failure is an error.
+@pytest.mark.parametrize('path', NEW_APIS + ['/api/world'])
+def test_demo_mode_responses_are_labelled_demo(demo_client, path):
+    response = demo_client.get(path, headers=AUTH)
+    assert response.status_code == 200 and response.json()['mode'] == 'DEMO'
+
+
+@pytest.mark.parametrize('path', NEW_APIS)
+@pytest.mark.parametrize('failure', [
+    lambda r: httpx.Response(500, text='SECRET'), lambda r: httpx.Response(401, text='SECRET'), lambda r: httpx.Response(503, text='SECRET'),
+    lambda r: httpx.Response(200, json={'messages': [{'type': 'ERROR', 'text': 'SECRET'}]}),
+    lambda r: httpx.Response(200, json={'messages': [{'type': 'WARN', 'text': 'SECRET'}]}),
+])
+def test_live_failure_returns_error_and_never_demo(live_client, monkeypatch, path, failure):
+    from app import demo
+    def forbidden(*args, **kwargs):
+        raise AssertionError('DEMO data used in LIVE mode')
+    monkeypatch.setattr(demo, 'demo_dataset', forbidden)
+    monkeypatch.setattr(demo, 'demo_parsed_events', forbidden)
+    splunk(failure)
+    response = live_client.get(path, headers=AUTH)
+    assert response.status_code == 502
+    assert 'SECRET' not in response.text and 'DEMO' not in response.text and 'demo' not in response.text
+
+
+def test_live_network_failure_returns_error_and_never_demo(live_client):
+    def broken(request):
+        raise httpx.ConnectError('down')
+    splunk(broken)
+    response = live_client.get('/api/kpi', headers=AUTH)
+    assert response.status_code == 502 and 'DEMO' not in response.text
+
+
+@pytest.mark.parametrize('path', NEW_APIS)
+def test_live_with_no_data_stays_live_and_empty(live_client, monkeypatch, path):
+    from app import demo
+    monkeypatch.setattr(demo, 'demo_dataset', lambda *a, **k: pytest.fail('DEMO data used'))
+    splunk(lambda request: httpx.Response(200, text=''))
+    body = live_client.get(path, headers=AUTH).json()
+    assert body['mode'] == 'LIVE'
+    assert '198.51.100.24' not in json.dumps(body)
+
+
+def test_live_no_data_reports_missing_indexes(live_client):
+    splunk(lambda request: httpx.Response(200, text=''))
+    assert live_client.get('/api/kpi', headers=AUTH).json()['missing_indexes'] == ['fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web']
+
+
+def test_live_search_failure_is_not_cached(live_client):
+    state = {'fail': True}
+    def handler(request):
+        return httpx.Response(500) if state['fail'] else httpx.Response(200, text='')
+    splunk(handler)
+    assert live_client.get('/api/funnel', headers=AUTH).status_code == 502
+    state['fail'] = False
+    assert live_client.get('/api/funnel', headers=AUTH).status_code == 200
+
+
+# World
+def test_world_is_sensor_offline_without_any_search(live_client):
+    called = []
+    splunk(lambda request: called.append(1) or httpx.Response(500))
+    body = live_client.get('/api/world', headers=AUTH).json()
+    assert body['status'] == 'sensor_offline' and body['points'] == [] and body['mode'] == 'LIVE' and not called
+
+
+def test_world_with_zero_rows_stays_offline(live_client, monkeypatch):
+    monkeypatch.setitem(RULES.world, 'enabled', True)
+    splunk(lambda request: httpx.Response(200, text=''))
+    assert live_client.get('/api/world', headers=AUTH).json()['status'] == 'sensor_offline'
+
+
+# Condition 3: cache and shared searches
+def test_cache_lasts_at_least_the_refresh_interval():
+    assert main.CACHE_TTL_SECONDS >= 60
+
+
+def test_screen_apis_share_one_cube_search(live_client):
+    calls = []
+    def handler(request):
+        calls.append(sent_search(request)['search'][0])
+        return httpx.Response(200, text='')
+    splunk(handler)
+    for path in ('/api/funnel', '/api/data-quality', '/api/funnel?exclude_system=false', '/api/funnel?attacker=kali&iface=em0&engine=snort&type=XSS&src=10.10.10.100'):
+        assert live_client.get(path, headers=AUTH).status_code == 200
+    assert len(calls) == 1
+
+
+def test_every_search_sends_a_time_range(live_client):
+    seen = []
+    def handler(request):
+        seen.append(sent_search(request))
+        return httpx.Response(200, text='')
+    splunk(handler)
+    for path in NEW_APIS:
+        live_client.get(path, headers=AUTH)
+    assert seen and all(s.get('earliest_time') and s.get('latest_time') for s in seen)
+
+
+def test_cache_is_bounded():
+    assert main.CACHE_MAX_ENTRIES <= 256
+    async def run():
+        async def load():
+            return []
+        for i in range(main.CACHE_MAX_ENTRIES + 20):
+            await main.cached(('k', i), load)
+    import asyncio
+    asyncio.run(run())
+    assert len(main.result_cache) == main.CACHE_MAX_ENTRIES
+
+
+def test_concurrent_requests_share_one_inflight_search():
+    import asyncio
+    calls = []
+    async def run():
+        async def load():
+            calls.append(1)
+            await asyncio.sleep(0.01)
+            return ['row']
+        return await asyncio.gather(*(main.cached(('same',), load) for _ in range(5)))
+    assert asyncio.run(run()) == [['row']] * 5 and len(calls) == 1
+
+
+# Decoration
+def test_decorate_writes_a_readable_summary_without_changing_raw():
+    row = normalize(dict(index='fiveeyes_ids', _time='1', engine='suricata', ids_action='Drop', gid='1', sid='1000101', proto='TCP', priority='1', _raw='RAW',
+                         signature='CUSTOM WEB SQLi - OR/AND tautology', src_ip='10.10.10.100', src_port='5', dest_ip='192.168.20.10', dest_port='80'))
+    shown = analytics.decorate(row)
+    assert shown['_raw'] == 'RAW' and shown['action_label'] == 'Drop 판정' and 'Inline' in shown['action_hint'] and shown['service'] == 'http'
+    assert shown['iface_label'] == 'DMZ(OPT1) · em1' and shown['src_label'] == 'Kali'
+    assert shown['summary'] == 'Suricata 내부 IPS Drop 판정 · CUSTOM WEB SQLi - OR/AND tautology · Kali 10.10.10.100 → Victim:80'
+
+
+def test_decorate_marks_nat_rows_and_attaches_estimate_only_when_matched():
+    row = normalize(dict(index='fiveeyes_ids', _time='1000', engine='suricata', ids_action='alert', gid='1', sid='1000101', proto='TCP', _raw='x', signature='s',
+                         src_ip='192.168.20.1', src_port='40000', dest_ip='192.168.20.10', dest_port='80'))
+    assert analytics.decorate(row)['src_label'] == '출발지 불명(NAT 변환됨)' and analytics.decorate(row)['estimate'] is None
+    estimate = analytics.nat_estimates([HIDDEN, alert('snort', 1000, '10.10.10.100', '10.10.10.128')])
+    assert analytics.decorate(row, estimate)['estimate']['label'] == '추정: Kali (교차 매칭)'
+    assert analytics.decorate(dict(row, sid='9'), estimate)['estimate'] is None
+
+
+def test_events_parsed_view_keeps_the_live_rows(live_client):
+    def handler(request):
+        spl = sent_search(request)['search'][0]
+        rows = [] if 'head 5001' in spl else [dict(epoch='5', index='fiveeyes_fw', _raw=V4_UDP_BLOCK, n_src='192.168.30.130', n_dst='100.100.100.100', n_dport='53', n_action='block', n_iface='em2', attacker_id='other')]
+        return httpx.Response(200, text=jsonl(rows))
+    splunk(handler)
+    body = live_client.get('/api/events', params=dict(view='parsed', source='fiveeyes_fw'), headers=AUTH).json()
+    row = body['rows'][0]
+    assert body['mode'] == 'live' and row['service'] == 'dns' and row['iface_label'] == 'LAN(관리) · em2' and row['_time'] == '5'
+    assert row['summary'] == '방화벽 block · Windows 시연 브라우저(LAN) 192.168.30.130 → 100.100.100.100:53'
+
+
+# Config validation
+def write_config(tmp_path, attackers=None, rules=None):
+    people = yaml.safe_load((CONFIG_DIR / 'attackers.yaml').read_text(encoding='utf-8'))
+    data = yaml.safe_load((CONFIG_DIR / 'rules.yaml').read_text(encoding='utf-8'))
+    (attackers or (lambda d: None))(people)
+    (rules or (lambda d: None))(data)
+    (tmp_path / 'attackers.yaml').write_text(yaml.safe_dump(people, allow_unicode=True), encoding='utf-8')
+    (tmp_path / 'rules.yaml').write_text(yaml.safe_dump(data, allow_unicode=True), encoding='utf-8')
+    return tmp_path
+
+
+def test_config_loads_decision_values():
+    kali = RULES.attacker('kali')
+    assert kali.past_ips[0][0] == '192.168.10.100' and RULES.attacker('artex').mode == 'automated' and kali.mode == 'manual'
+    assert RULES.nat_unknown_ips == ('192.168.20.1',)
+    assert RULES.interfaces == {'em0': 'WAN', 'em1': 'DMZ(OPT1)', 'em2': 'LAN(관리)', 'em3': 'SIEM(OPT2)'}
+    assert load_rules() == RULES
+
+
+@pytest.mark.parametrize('breaker', [
+    dict(attackers=lambda d: d['attackers'][0].update(ip='not-an-ip')),
+    dict(attackers=lambda d: d['attackers'][0].update(id='Bad Id"')),
+    dict(attackers=lambda d: d['attackers'][1].update(id='artex')),
+    dict(attackers=lambda d: d['attackers'][0].update(id='nat_unknown')),
+    dict(attackers=lambda d: d['attackers'][1]['past_ips'][0].update(until='2026-10-30T17:05:48')),
+    dict(rules=lambda d: d['system_traffic'][0].update(any=['ff02::/999'])),
+    dict(rules=lambda d: d['system_traffic'][2].update(dport=[70000])),
+    dict(rules=lambda d: d['threat_types'][0].update(patterns=['('])),
+    dict(rules=lambda d: d['world'].update(index='x" | delete')),
+    dict(rules=lambda d: d.pop('interfaces')),
+])
+def test_invalid_config_is_rejected_at_startup(tmp_path, breaker):
+    with pytest.raises(ConfigError):
+        load_rules(write_config(tmp_path, **breaker))
+
+
+def test_overview_cross_queries_are_untouched():
+    query = overview_queries('1h')['ids_cross']
+    assert 'by src_ip src_port' in query and 'n_src' not in query

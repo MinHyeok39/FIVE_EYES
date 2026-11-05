@@ -1,0 +1,315 @@
+"""Loads backend/config/*.yaml, validates it, and applies the rules to one event in Python.
+
+queries.py compiles the same rules to SPL. The Python side is used for DEMO data and to check SPL parity in tests.
+"""
+import ipaddress
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+
+KST = timezone(timedelta(hours=9))
+CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
+ID_RE = re.compile(r'^[a-z][a-z0-9_-]*$')
+INDEX_RE = re.compile(r'^[a-z][a-z0-9_]*$')
+IP_LIKE = re.compile(r'^[0-9a-fA-F:.]+$')
+FILTERLOG = re.compile(r'filterlog(?:\[\d+\])?:\s*([^\r\n\x00]*)')
+NAT_UNKNOWN, UNVERIFIED, OTHER = 'nat_unknown', 'unverified_internal', 'other'
+
+
+class ConfigError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Attacker:
+    id: str
+    name: str
+    ip: str
+    mode: str
+    label: str
+    past_ips: tuple = ()  # ((ip, until_epoch, note), ...)
+
+
+@dataclass(frozen=True)
+class SystemRule:
+    id: str
+    label: str
+    src: tuple = ()
+    dst: tuple = ()
+    any: tuple = ()
+    dst_not: tuple = ()
+    dport: tuple = ()
+    proto: tuple = ()
+    dir: tuple = ()
+
+
+@dataclass(frozen=True)
+class ThreatType:
+    name: str
+    regex: str
+    default_severity: str
+
+
+@dataclass(frozen=True)
+class Rules:
+    attackers: tuple
+    known_hosts: dict
+    nat_unknown_ips: tuple
+    wan_vip: str
+    victim: str
+    siem: str
+    interfaces: dict
+    engine_interfaces: dict
+    services: dict
+    actions: dict
+    reserved_cidrs: tuple
+    lab_cidrs: tuple
+    system_traffic: tuple
+    threat_types: tuple
+    other_threat_type: str
+    other_default_severity: str
+    priority_severity: dict
+    priority_other_severity: str
+    world: dict = field(default_factory=dict)
+
+    @property
+    def attacker_ids(self):
+        return tuple(a.id for a in self.attackers)
+
+    @property
+    def threat_names(self):
+        return tuple(t.name for t in self.threat_types) + (self.other_threat_type,)
+
+    def attacker(self, attacker_id):
+        return next((a for a in self.attackers if a.id == attacker_id), None)
+
+
+def _ip(value):
+    try:
+        return str(ipaddress.ip_address(str(value)))
+    except ValueError as exc:
+        raise ConfigError(f'invalid IP in config: {value}') from exc
+
+
+def _cidrs(values):
+    try:
+        return tuple(str(ipaddress.ip_network(str(v), strict=True)) for v in values)
+    except ValueError as exc:
+        raise ConfigError(f'invalid CIDR in config: {values}') from exc
+
+
+def _read(directory, name):
+    try:
+        with open(directory / name, encoding='utf-8') as handle:
+            data = yaml.safe_load(handle)
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(f'cannot read config {name}: {type(exc).__name__}') from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f'config {name} must be a mapping')
+    return data
+
+
+def _attacker(raw):
+    if not ID_RE.match(str(raw['id'])):
+        raise ConfigError(f'invalid attacker id: {raw["id"]}')
+    past = []
+    for item in raw.get('past_ips') or ():
+        until = datetime.fromisoformat(item['until'])
+        if until.tzinfo is None:
+            raise ConfigError('past_ips.until needs a UTC offset')
+        past.append((_ip(item['ip']), int(until.timestamp()), str(item.get('note', ''))))
+    return Attacker(raw['id'], str(raw['name']), _ip(raw['ip']), str(raw['mode']), str(raw['label']), tuple(past))
+
+
+def _system_rule(raw):
+    ports = tuple(int(p) for p in raw.get('dport') or ())
+    if not all(0 < p < 65536 for p in ports):
+        raise ConfigError(f'invalid port in system rule {raw.get("id")}')
+    if not ID_RE.match(str(raw['id'])):
+        raise ConfigError(f'invalid system rule id: {raw["id"]}')
+    words = tuple(str(p).lower() for p in raw.get('proto') or ()) , tuple(str(d).lower() for d in raw.get('dir') or ())
+    if not all(w.isalpha() for group in words for w in group):
+        raise ConfigError(f'invalid proto or dir in system rule {raw["id"]}')
+    return SystemRule(raw['id'], str(raw['label']), _cidrs(raw.get('src') or ()), _cidrs(raw.get('dst') or ()),
+                      _cidrs(raw.get('any') or ()), _cidrs(raw.get('dst_not') or ()), ports, words[0], words[1])
+
+
+def _threat_type(raw):
+    regex = '(?i)' + '|'.join(f'(?:{p})' for p in raw['patterns'])
+    try:
+        re.compile(regex)
+    except re.error as exc:
+        raise ConfigError(f'invalid threat pattern in {raw.get("name")}') from exc
+    return ThreatType(str(raw['name']), regex, str(raw['default_severity']))
+
+
+def load_rules(directory=CONFIG_DIR):
+    people, rules = _read(directory, 'attackers.yaml'), _read(directory, 'rules.yaml')
+    try:
+        attackers = tuple(_attacker(a) for a in people['attackers'])
+        hosts = {_ip(h['ip']): str(h['label']) for h in people.get('known_hosts') or ()}
+        nat = tuple(_ip(h['ip']) for h in people.get('known_hosts') or () if h.get('nat_unknown'))
+        net = people['network']
+        world = dict(rules.get('world') or {})
+        if not INDEX_RE.match(str(world.get('index', ''))) or not INDEX_RE.match(str(world.get('src_field', ''))):
+            raise ConfigError('invalid world index or src_field')
+        parsed = Rules(
+            attackers=attackers, known_hosts=hosts, nat_unknown_ips=nat,
+            wan_vip=_ip(net['wan_vip']), victim=_ip(net['victim']), siem=_ip(net['siem']),
+            interfaces={str(k): str(v) for k, v in rules['interfaces'].items()},
+            engine_interfaces={str(k): str(v) for k, v in rules['engine_interfaces'].items()},
+            services={int(k): str(v) for k, v in rules['services'].items()},
+            actions={str(k): dict(v) for k, v in rules['actions'].items()},
+            reserved_cidrs=_cidrs(rules['reserved_cidrs']), lab_cidrs=_cidrs(rules['lab_cidrs']),
+            system_traffic=tuple(_system_rule(r) for r in rules['system_traffic']),
+            threat_types=tuple(_threat_type(t) for t in rules['threat_types']),
+            other_threat_type=str(rules['other_threat_type']), other_default_severity=str(rules['other_default_severity']),
+            priority_severity={str(k): str(v) for k, v in rules['priority_severity'].items()},
+            priority_other_severity=str(rules['priority_other_severity']), world=world)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
+    ids = [a.id for a in attackers]
+    if len(set(ids)) != len(ids) or {NAT_UNKNOWN, UNVERIFIED, OTHER} & set(ids):
+        raise ConfigError('attacker ids must be unique and not reserved')
+    return parsed
+
+
+RULES = load_rules()
+
+
+def _in_any(ip, cidrs):
+    try:
+        address = ipaddress.ip_address(ip)
+    except (TypeError, ValueError):
+        return False
+    return any(address in ipaddress.ip_network(c) for c in cidrs)
+
+
+def parse_filterlog(raw):
+    """Fields of one filterlog line by its documented CSV position. None when the line is not filterlog."""
+    match = FILTERLOG.search(raw or '')
+    if not match:
+        return None
+    p = match.group(1).split(',')
+    at = lambda i: p[i] if i < len(p) else None
+    ver = at(8)
+    offsets = {'4': (16, 18, 19, 20, 21), '6': (12, 15, 16, 17, 18)}.get(ver)
+    proto = src = dst = sport = dport = None
+    if offsets:
+        proto = (at(offsets[0]) or '').lower() or None
+        src, dst = at(offsets[1]), at(offsets[2])
+        if proto in ('tcp', 'udp'):
+            sport, dport = at(offsets[3]), at(offsets[4])
+            sport = sport if sport and sport.isdigit() else None
+            dport = dport if dport and dport.isdigit() else None
+    return dict(tracker=at(3), iface=at(4), action=at(6), direction=at(7), ipver=ver, proto=proto, src=src, dst=dst, sport=sport, dport=dport)
+
+
+def service_name(port):
+    try:
+        return RULES.services.get(int(port))
+    except (TypeError, ValueError):
+        return None
+
+
+def classify_threat(signature):
+    for threat in RULES.threat_types:
+        if re.search(threat.regex, signature or ''):
+            return threat.name
+    return RULES.other_threat_type
+
+
+def severity_of(priority, threat_type):
+    if priority not in (None, ''):
+        return RULES.priority_severity.get(str(priority), RULES.priority_other_severity)
+    for threat in RULES.threat_types:
+        if threat.name == threat_type:
+            return threat.default_severity
+    return RULES.other_default_severity
+
+
+def classify_source(ip, epoch):
+    """(attacker_id, src_class) for a source address at a point in time. A past address counts only until its end."""
+    for attacker in RULES.attackers:
+        if ip == attacker.ip:
+            return attacker.id, 'attacker'
+        for past_ip, until, _ in attacker.past_ips:
+            if ip == past_ip:
+                return (attacker.id, 'attacker') if float(epoch) <= until else (UNVERIFIED, UNVERIFIED)
+    if ip in RULES.nat_unknown_ips:
+        return NAT_UNKNOWN, NAT_UNKNOWN
+    if not ip:
+        return OTHER, 'unknown'
+    if ip in RULES.known_hosts:
+        return OTHER, 'known_host'
+    if not IP_LIKE.match(ip):
+        return OTHER, 'unknown'
+    return OTHER, 'internal' if _in_any(ip, RULES.reserved_cidrs) else 'external'
+
+
+def all_attacker_ips():
+    return tuple(a.ip for a in RULES.attackers) + tuple(p[0] for a in RULES.attackers for p in a.past_ips)
+
+
+def system_rule_of(src, dst, dport, proto, direction):
+    """Id of the first matching system-traffic rule. A rule never hides an event that involves an attacker address."""
+    attackers = all_attacker_ips()
+    if src in attackers or dst in attackers:
+        return None
+    for rule in RULES.system_traffic:
+        if rule.src and not _in_any(src, rule.src):
+            continue
+        if rule.dst and not _in_any(dst, rule.dst):
+            continue
+        if rule.any and not (_in_any(src, rule.any) or _in_any(dst, rule.any)):
+            continue
+        if rule.dst_not and _in_any(dst, rule.dst_not):
+            continue
+        if rule.dport and str(dport) not in {str(p) for p in rule.dport}:
+            continue
+        if rule.proto and proto not in rule.proto:
+            continue
+        if rule.dir and direction not in rule.dir:
+            continue
+        return rule.id
+    return None
+
+
+def normalize(row):
+    """Python equivalent of queries.NORMALIZE for one event that already has the EXTRACT fields."""
+    index, epoch = row.get('index'), float(row.get('_time') or 0)
+    out = dict(row)
+    src = dst = sport = dport = proto = iface = action = direction = rule = threat = severity = None
+    parsed = 0
+    if index == 'fiveeyes_fw':
+        fw = parse_filterlog(row.get('_raw')) or {}
+        src, dst, sport, dport, proto = fw.get('src'), fw.get('dst'), fw.get('sport'), fw.get('dport'), fw.get('proto')
+        iface, action, direction = fw.get('iface'), (fw.get('action') or '').lower() or None, fw.get('direction')
+        out.update(fw_tracker=fw.get('tracker'), fw_ipver=fw.get('ipver'), fw_direction=direction)
+        rule = system_rule_of(src, dst, dport, proto, direction)
+        parsed = 1 if src else 0
+    elif index == 'fiveeyes_ids':
+        src, dst, sport, dport = row.get('src_ip'), row.get('dest_ip'), row.get('src_port'), row.get('dest_port')
+        proto = (row.get('proto') or '').lower() or None
+        iface = RULES.engine_interfaces.get(row.get('engine'))
+        action = row.get('ids_action')
+        threat = classify_threat(row.get('signature'))
+        severity = severity_of(row.get('priority'), threat)
+        parsed = 1 if row.get('sid') and src else 0
+    elif index == 'fiveeyes_web':
+        first = (row.get('_raw') or '').split(' ', 1)[0]
+        src, dst = first or None, RULES.victim
+        parsed = 1 if row.get('http_status') else 0
+    attacker_id, src_class = classify_source(src, epoch)
+    uf_path = {src, dst} == {RULES.victim, RULES.siem} and '9997' in (str(sport), str(dport))
+    out.update(n_src=src, n_dst=dst, n_sport=sport, n_dport=dport, n_proto=proto, n_iface=iface, n_action=action,
+               attacker_id=attacker_id, src_class=src_class, threat_type=threat, severity=severity, system_rule=rule, parsed=parsed,
+               to_victim=1 if dst in (RULES.victim, RULES.wan_vip) else 0,
+               fp=1 if index == 'fiveeyes_ids' and threat == 'Exploit (CVE)' and uf_path else 0,
+               candidate=1 if (index == 'fiveeyes_ids' and row.get('gid') == '120' and row.get('sid') == '3' and src_class == 'external'
+                               and str(sport) in ('80', '443') and _in_any(dst, RULES.lab_cidrs)) else 0,
+               status_class=(str(row['http_status'])[0] + 'xx') if index == 'fiveeyes_web' and row.get('http_status') else None)
+    return out

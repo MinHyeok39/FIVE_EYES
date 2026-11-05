@@ -1,9 +1,13 @@
 import asyncio
+import ipaddress
 import json
 import secrets
 import ssl
 import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -15,7 +19,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .queries import INDEXES, event_query, overview_queries
+from . import analytics
+from .queries import (FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, feed_query, nat_rows_query,
+                      overview_queries, world_query)
+from .settings_rules import KST, OTHER, RULES
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -112,6 +119,127 @@ Range = Literal['1h', '6h', '24h', '7d']
 Source = Literal['all', 'fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web']
 SECONDS = {'1h':3600, '6h':21600, '24h':86400, '7d':604800}
 SPANS = {'1h':'5m', '6h':'15m', '24h':'1h', '7d':'6h'}
+BUCKETS = {'1h':60, '6h':300, '24h':3600, '7d':3600}
+MAX_CUSTOM_SECONDS = SECONDS['7d']
+# Never shorter than the 60 s auto refresh, so a refresh cycle cannot add Splunk load beyond one search per key.
+CACHE_TTL_SECONDS = 60
+CACHE_MAX_ENTRIES = 128
+result_cache = OrderedDict()
+inflight = {}
+
+@dataclass(frozen=True)
+class Window:
+    earliest: int
+    latest: int
+    span: int
+    key: str
+
+def bucket_for(seconds):
+    return 60 if seconds <= 7200 else 300 if seconds <= 43200 else 3600
+
+def parse_time(value, name):
+    """Only an integer epoch ever reaches Splunk. A time without an offset is read as KST."""
+    text = value.strip()
+    try:
+        if text.isdigit():
+            return int(text)
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise HTTPException(422, f'{name}: 시각 형식 오류 (epoch 또는 ISO 8601)')
+    return int((parsed if parsed.tzinfo else parsed.replace(tzinfo=KST)).timestamp())
+
+def make_window(range, earliest, latest):
+    now = int(time.time())
+    if bool(earliest) != bool(latest):
+        raise HTTPException(422, 'earliest와 latest는 함께 지정해야 합니다')
+    if earliest:
+        start, end = parse_time(earliest, 'earliest'), parse_time(latest, 'latest')
+        if start >= end:
+            raise HTTPException(422, 'earliest는 latest보다 앞이어야 합니다')
+        if end > now + 300:
+            raise HTTPException(422, 'latest가 현재 시각보다 뒤입니다')
+        if end - start > MAX_CUSTOM_SECONDS:
+            raise HTTPException(422, '사용자 지정 기간은 최대 7일입니다')
+        return Window(start, end, bucket_for(end - start), f'{start}-{end}')
+    return Window(now - SECONDS[range], now, BUCKETS[range], range)
+
+def make_filters(attacker='', iface='', engine='', action='', type='', src='', dport=0, exclude_system=False):
+    if attacker and attacker not in (*RULES.attacker_ids, OTHER):
+        raise HTTPException(422, 'attacker 값이 허용 목록에 없습니다')
+    if iface and iface not in RULES.interfaces:
+        raise HTTPException(422, 'iface 값이 허용 목록에 없습니다')
+    if engine and engine not in RULES.engine_interfaces:
+        raise HTTPException(422, 'engine 값이 허용 목록에 없습니다')
+    if action and action not in RULES.actions:
+        raise HTTPException(422, 'action 값이 허용 목록에 없습니다')
+    if type and type not in RULES.threat_names:
+        raise HTTPException(422, 'type 값이 허용 목록에 없습니다')
+    if src:
+        try:
+            src = str(ipaddress.ip_address(src))
+        except ValueError:
+            raise HTTPException(422, 'src는 IP 주소여야 합니다')
+    return Filters(attacker=attacker, iface=iface, engine=engine, action=action, type=type, src=src, dport=dport, exclude_system=exclude_system)
+
+@dataclass(frozen=True)
+class View:
+    window: Window
+    filters: Filters
+
+def view_params(range: Range = '24h', earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
+                exclude_system: bool = True, attacker: str = Query('', max_length=40), iface: str = Query('', max_length=8),
+                engine: str = Query('', max_length=16), action: str = Query('', max_length=16), type: str = Query('', max_length=60),
+                src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535)):
+    return View(make_window(range, earliest, latest), make_filters(attacker, iface, engine, action, type, src, dport, exclude_system))
+
+async def cached(key, load):
+    """One search per key across concurrent requests. Results stay in memory only; failures are never cached."""
+    entry = result_cache.get(key)
+    if entry and time.monotonic() - entry[0] < CACHE_TTL_SECONDS:
+        result_cache.move_to_end(key)
+        return entry[1]
+    task = inflight.get(key)
+    if task is None or task.done():
+        task = asyncio.ensure_future(load())
+        inflight[key] = task
+        def finished(done, key=key):
+            if inflight.get(key) is done:
+                inflight.pop(key, None)
+        task.add_done_callback(finished)
+    rows = await asyncio.shield(task)
+    result_cache[key] = (time.monotonic(), rows)
+    result_cache.move_to_end(key)
+    while len(result_cache) > CACHE_MAX_ENTRIES:
+        result_cache.popitem(last=False)
+    return rows
+
+async def dataset(name, window, spl, dport=0):
+    """DEMO rows only when DEMO_MODE is on. A live failure raises and never falls back to DEMO data."""
+    if settings.demo_mode:
+        from .demo import demo_dataset
+        return demo_dataset(name, window)
+    return await cached((name, window.key, dport), lambda: search(spl, window.earliest, window.latest))
+
+def cube_data(name, window, dport=0):
+    return dataset(name, window, cube_query(name, window.span if name != 'attacker_minutes' else 60, dport), dport)
+
+def previous_window(window):
+    length = window.latest - window.earliest
+    return Window(window.earliest - length, window.earliest, window.span, 'prev:' + window.key)
+
+async def estimates_for(window):
+    rows = await dataset('nat_rows', window, nat_rows_query())
+    result = analytics.nat_estimates(rows[:NAT_ROW_LIMIT])
+    result['truncated'] = len(rows) > NAT_ROW_LIMIT
+    return result
+
+def envelope(view, **payload):
+    """mode is DEMO only under DEMO_MODE. It is never derived from a search result."""
+    return dict(mode='DEMO' if settings.demo_mode else 'LIVE', generated_at=int(time.time()), earliest=view.window.earliest,
+                latest=view.window.latest, **payload)
+
+def missing_from(rows):
+    return [i for i in INDEXES if i not in {r.get('index') for r in rows}]
 
 @app.get('/api/health', dependencies=[Depends(analyst)])
 async def health():
@@ -127,7 +255,7 @@ async def overview(range: Range = '24h'):
         from .demo import overview_demo
         return overview_demo(range, now)
     entry = cache.get(range)
-    if entry and time.monotonic()-entry[0] < 25:
+    if entry and time.monotonic()-entry[0] < CACHE_TTL_SECONDS:
         return entry[1]
     queries = overview_queries(SPANS[range])
     results = await asyncio.gather(*(search(q, now-SECONDS[range], now) for q in queries.values()))
@@ -139,18 +267,108 @@ async def overview(range: Range = '24h'):
 
 @app.get('/api/events', dependencies=[Depends(analyst)])
 async def events(range: Range = '24h', source: Source = 'all', q: str = Query('', max_length=200),
-                 limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=4900)):
+                 limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=4900),
+                 earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
+                 view: Literal['raw', 'parsed'] = 'raw', exclude_system: bool = False, attacker: str = Query('', max_length=40),
+                 iface: str = Query('', max_length=8), engine: str = Query('', max_length=16), action: str = Query('', max_length=16),
+                 type: str = Query('', max_length=60), src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535)):
     now = int(time.time())
+    window = make_window(range, earliest, latest)
+    filters = make_filters(attacker, iface, engine, action, type, src, dport, exclude_system)
+    parsed = view == 'parsed' or filters.active()
     if settings.demo_mode:
-        from .demo import demo_events
-        rows = demo_events(now, SECONDS[range])
-        rows = [r for r in rows if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower()]
+        from .demo import demo_events, demo_parsed_events
+        if parsed:
+            rows = [r for r in demo_parsed_events(window) if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower() and analytics.matches(r, filters)]
+        else:
+            rows = demo_events(now, SECONDS[range])
+            rows = [r for r in rows if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower()]
         selected = rows[offset:offset+limit+1]
     else:
-        selected = await search(event_query(source, q, limit, offset), now-SECONDS[range], now)
-    return {'mode':'demo' if settings.demo_mode else 'live', 'rows':selected[:limit],
+        selected = await search(event_query(source, q, limit, offset, filters, parsed), window.earliest, window.latest)
+    page = selected[:limit]
+    if parsed:
+        estimates = await estimates_for(window)
+        page = [analytics.decorate(r, estimates) for r in page]
+    return {'mode':'demo' if settings.demo_mode else 'live', 'rows':page,
             'has_more':len(selected)>limit and offset+limit<=4900, 'offset':offset, 'generated_at':now,
             'window_note':'최신 5,000건까지 탐색 가능. 집계는 전체 선택 기간 기준.'}
+
+@app.get('/api/kpi', dependencies=[Depends(analyst)])
+async def kpi(view: View = Depends(view_params)):
+    dport = view.filters.dport
+    previous = previous_window(view.window)
+    current, before, estimates = await asyncio.gather(cube_data('cube', view.window, dport), cube_data('cube', previous, dport), estimates_for(view.window))
+    return envelope(view, previous_earliest=previous.earliest, missing_indexes=missing_from(current),
+                    **analytics.kpi(current, before, view.filters, estimates))
+
+@app.get('/api/funnel', dependencies=[Depends(analyst)])
+async def funnel(view: View = Depends(view_params)):
+    rows = await cube_data('cube', view.window, view.filters.dport)
+    return envelope(view, missing_indexes=missing_from(rows), **analytics.funnel(rows, view.filters))
+
+@app.get('/api/threat-types', dependencies=[Depends(analyst)])
+async def threat_types(view: View = Depends(view_params)):
+    cube, ids_ts = await asyncio.gather(cube_data('cube', view.window, view.filters.dport), cube_data('ids_ts', view.window, view.filters.dport))
+    return envelope(view, **analytics.threat_types(cube, ids_ts, view.filters, view.window))
+
+@app.get('/api/detections', dependencies=[Depends(analyst)])
+async def detections(view: View = Depends(view_params)):
+    queries = overview_queries(SPANS['24h'])
+    table, ids_ts, cross, summary = await asyncio.gather(
+        cube_data('sid_table', view.window, view.filters.dport), cube_data('ids_ts', view.window, view.filters.dport),
+        dataset('ids_cross', view.window, queries['ids_cross']), dataset('ids_cross_summary', view.window, queries['ids_cross_summary']))
+    return envelope(view, **analytics.detections(table, ids_ts, cross, summary, view.filters, view.window))
+
+@app.get('/api/firewall', dependencies=[Depends(analyst)])
+async def firewall(view: View = Depends(view_params)):
+    rows = await cube_data('fw_cube', view.window, view.filters.dport)
+    return envelope(view, **analytics.firewall(rows, view.filters))
+
+@app.get('/api/attackers', dependencies=[Depends(analyst)])
+async def attackers(view: View = Depends(view_params)):
+    profile, minutes, cube, estimates = await asyncio.gather(
+        cube_data('attacker_profile', view.window), cube_data('attacker_minutes', view.window),
+        cube_data('cube', view.window), estimates_for(view.window))
+    return envelope(view, **analytics.attackers_view(profile, minutes, cube, estimates, int(time.time())))
+
+@app.get('/api/attackers/{attacker_id}/timeline', dependencies=[Depends(analyst)])
+async def attacker_timeline(attacker_id: str, view: View = Depends(view_params)):
+    if attacker_id not in (*RULES.attacker_ids, OTHER):
+        raise HTTPException(404, '알 수 없는 공격자')
+    rows = await cube_data('attacker_minutes', view.window)
+    allowed = (OTHER, analytics.UNVERIFIED) if attacker_id == OTHER else (attacker_id,)
+    points = sorted((dict(t=int(float(r['bucket'])), type=analytics.real(r['threat_type']), index=r['index'], count=analytics.count(r))
+                     for r in rows if r['attacker_id'] in allowed), key=lambda p: p['t'])
+    return envelope(view, attacker=attacker_id, span=60, points=points)
+
+@app.get('/api/feed', dependencies=[Depends(analyst)])
+async def feed(view: View = Depends(view_params)):
+    filters = view.filters
+    estimates = await estimates_for(view.window)
+    if settings.demo_mode:
+        from .demo import demo_parsed_events
+        rows = [r for r in demo_parsed_events(view.window) if r['index'] == 'fiveeyes_ids' and analytics.matches(r, filters)][:FEED_LIMIT]
+    else:
+        key = ('feed', view.window.key, filters)
+        rows = await cached(key, lambda: search(feed_query(filters), view.window.earliest, view.window.latest))
+    return envelope(view, title='LAB 공격 피드', rows=[analytics.decorate(r, estimates) for r in rows])
+
+@app.get('/api/world', dependencies=[Depends(analyst)])
+async def world(view: View = Depends(view_params)):
+    offline = dict(status='sensor_offline', sensor=RULES.world.get('sensor'), points=[])
+    if settings.demo_mode or not RULES.world.get('enabled'):
+        return envelope(view, reason='센서 비활성' if not settings.demo_mode else 'DEMO 모드에는 World 데이터 없음', **offline)
+    rows = await cached(('world', view.window.key), lambda: search(world_query(), view.window.earliest, view.window.latest))
+    if not rows:
+        # A role without this index also returns 0 rows without an error.
+        return envelope(view, reason='센서 데이터 0건(인덱스 또는 soc_reader 권한 확인)', **offline)
+    return envelope(view, status='online', sensor=RULES.world.get('sensor'), points=rows)
+
+@app.get('/api/data-quality', dependencies=[Depends(analyst)])
+async def data_quality(view: View = Depends(view_params)):
+    rows = await cube_data('cube', view.window)
+    return envelope(view, **analytics.data_quality(rows, missing_from(rows)))
 
 DIST = Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if DIST.exists():

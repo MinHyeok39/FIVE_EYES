@@ -1,0 +1,354 @@
+"""Turns search result rows into API payloads. No I/O: live and demo rows go through the same functions."""
+from collections import Counter, defaultdict
+
+from .queries import CROSS_WINDOW_SECONDS, Filters
+from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source, service_name
+
+ATTACK_CLASSES = ('attacker', 'external')
+NONE = '-'
+ACTIVE_SECONDS = 300
+TOP = 10
+
+
+def count(row):
+    return int(float(row.get('count') or 0))
+
+
+def real(value):
+    return None if value in (None, '', NONE) else value
+
+
+def matches(row, f, ignore_attacker=False):
+    """Cube rows are filtered in Python, so changing a filter needs no new search. A row without the value is dropped."""
+    for key, field in (('iface', 'n_iface'), ('engine', 'engine'), ('action', 'n_action'), ('type', 'threat_type'), ('src', 'n_src')):
+        wanted = getattr(f, key)
+        if wanted and field in row and row[field] != wanted:
+            return False
+    if f.attacker and not ignore_attacker and 'attacker_id' in row:
+        allowed = (OTHER, UNVERIFIED) if f.attacker == OTHER else (f.attacker,)
+        if row['attacker_id'] not in allowed:
+            return False
+    return not (f.exclude_system and real(row.get('system_rule')))
+
+
+def select(rows, f, **kw):
+    return [r for r in rows if matches(r, f, **kw)]
+
+
+def total(rows):
+    return sum(count(r) for r in rows)
+
+
+def is_attack_attempt(row):
+    # Kali's blocked DNS and multicast stay visible as firewall events, but only traffic aimed at the Victim is an attempt.
+    return row.get('index') == 'fiveeyes_fw' and row.get('src_class') in ATTACK_CLASSES and str(row.get('to_victim')) == '1' and row.get('fw_direction') == 'in'
+
+
+def active_ips(rows):
+    return {r['n_src'] for r in rows if r.get('src_class') in ATTACK_CLASSES and str(r.get('candidate')) != '1' and real(r.get('n_src'))}
+
+
+def _counts(rows):
+    return dict(
+        attack_attempts=total(r for r in rows if is_attack_attempt(r)),
+        active_attacker_ips=len(active_ips(rows)),
+        fw_block=total(r for r in rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block'),
+        ids_detections=total(r for r in rows if r.get('index') == 'fiveeyes_ids'),
+        ips_drop_verdict=total(r for r in rows if r.get('engine') == 'suricata' and r.get('n_action') == 'Drop'),
+    )
+
+
+KPI_BASIS = dict(
+    attack_attempts='공격자 또는 외부 출발지가 Victim(WAN 주소 포함)을 향한 방화벽 이벤트. 로깅된 이벤트 기준',
+    active_attacker_ips='선택 기간에 이벤트가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
+    fw_block='로깅된 방화벽 block 이벤트 기준',
+    ids_detections='Snort + Suricata 경보 기준 건수, 패킷 수 아님. Snort 전송 중복 제거',
+    ips_drop_verdict='Suricata 로그의 Drop 표시 건수. 실제 차단 여부는 Inline 설정 확인 필요',
+)
+
+
+def kpi(current, previous, f, estimates):
+    now_rows, old_rows = select(current, f), select(previous, f)
+    now_counts, old_counts = _counts(now_rows), _counts(old_rows)
+    cards = {}
+    for key, value in now_counts.items():
+        before = old_counts[key]
+        cards[key] = dict(value=value, previous=before, delta=value - before, basis=KPI_BASIS[key])
+    excluded = sum(count(r) for r in select(current, Filters(attacker=f.attacker, iface=f.iface, action=f.action, src=f.src)) if real(r.get('system_rule')))
+    return dict(cards=cards, excluded_system_events=excluded, estimated=estimate_summary(estimates),
+                nat_unknown_events=total(r for r in current if r.get('index') == 'fiveeyes_ids' and r.get('src_class') == NAT_UNKNOWN))
+
+
+FUNNEL_STEPS = (
+    ('attack_attempts', '공격 시도', '공격자·외부 출발지가 Victim(WAN 주소 포함)을 향한 방화벽 이벤트'),
+    ('snort', 'Snort 경계 탐지', 'Snort 경보 건수(전송 중복 제거), NAT 이전'),
+    ('fw_pass', 'FW 통과(포트포워딩)', '위 공격 시도 중 방화벽 pass 이벤트. 상태 유지 연결은 첫 패킷만 기록될 수 있음'),
+    ('suricata', 'Suricata 탐지', 'Suricata 경보 건수, NAT 이후'),
+    ('suricata_drop', 'Suricata Drop 판정', 'Suricata 로그의 Drop 표시 건수. 실제 차단 여부는 Inline 설정 확인 필요'),
+    ('web', '웹 응답', 'Apache 접근 로그 건수와 상태 코드'),
+)
+
+
+def funnel(rows, f):
+    """Layers log different things (events, alerts, requests), so only counts are given, never a pass rate."""
+    base = select(rows, f, ignore_attacker=True)
+    wanted = None if not f.attacker else ((OTHER, UNVERIFIED) if f.attacker == OTHER else (f.attacker,))
+    tests = dict(attack_attempts=is_attack_attempt, snort=lambda r: r.get('engine') == 'snort',
+                 fw_pass=lambda r: is_attack_attempt(r) and r.get('n_action') == 'pass',
+                 suricata=lambda r: r.get('engine') == 'suricata',
+                 suricata_drop=lambda r: r.get('engine') == 'suricata' and r.get('n_action') == 'Drop',
+                 web=lambda r: r.get('index') == 'fiveeyes_web')
+    steps = []
+    for key, label, basis in FUNNEL_STEPS:
+        step = [r for r in base if tests[key](r)]
+        scoped = step if wanted is None else [r for r in step if r.get('attacker_id') in wanted]
+        item = dict(id=key, label=label, basis=basis, count=total(scoped))
+        if wanted is not None:
+            item['unattributed'] = total(r for r in step if r.get('attacker_id') == NAT_UNKNOWN)
+        if key == 'web':
+            statuses = Counter()
+            for row in scoped:
+                statuses[real(row.get('status_class')) or 'unparsed'] += count(row)
+            item['status'] = dict(statuses)
+        steps.append(item)
+    return dict(steps=steps, attacker=f.attacker or 'all',
+                note='계층마다 기록 단위가 달라(이벤트·경보·요청) 단계 간 비율을 계산하지 않음. unattributed는 출발지 불명(NAT)으로 공격자를 구분할 수 없는 건수')
+
+
+def fill_buckets(rows, earliest, latest, span, series_key):
+    """One entry per fixed bucket across the whole window; empty buckets are 0, so gaps are never interpolated."""
+    start, end = int(earliest) // span * span, int(latest) // span * span
+    table = defaultdict(Counter)
+    for row in rows:
+        table[int(float(row['bucket']))][row.get(series_key, NONE)] += count(row)
+    names = sorted({name for series in table.values() for name in series})
+    return dict(span=span, series=names, buckets=[
+        dict(t=t, total=sum(table[t].values()) if t in table else 0, values={n: table[t][n] if t in table else 0 for n in names})
+        for t in range(start, end + 1, span)])
+
+
+def threat_types(cube, ids_ts, f, win):
+    rows = [r for r in select(cube, f) if r.get('index') == 'fiveeyes_ids']
+    distribution = Counter()
+    for row in rows:
+        distribution[row.get('threat_type', RULES.other_threat_type)] += count(row)
+    return dict(distribution=[dict(type=k, count=v) for k, v in distribution.most_common()],
+                trend=fill_buckets(select(ids_ts, f), win.earliest, win.latest, win.span, 'threat_type'))
+
+
+def sid_label(gid, sid):
+    return sid if gid in ('1', None, NONE) else f'{gid}:{sid}'
+
+
+def attacker_label(attacker_id, src=None):
+    attacker = RULES.attacker(attacker_id)
+    if attacker:
+        return attacker.name
+    if attacker_id == NAT_UNKNOWN:
+        return '출발지 불명(NAT 변환됨)'
+    if attacker_id == UNVERIFIED:
+        return '기타(미확인 내부)'
+    return RULES.known_hosts.get(src) or '기타'
+
+
+def action_label(action):
+    return RULES.actions.get(action, {}).get('label') or action
+
+
+def detections(table, ids_ts, cross, cross_summary, f, win):
+    grouped = {}
+    for row in select(table, f):
+        key = (row['engine'], row['gid'], row['sid'])
+        item = grouped.setdefault(key, dict(
+            engine=row['engine'], gid=row['gid'], sid=row['sid'], sid_label=sid_label(row['gid'], row['sid']),
+            type=row['threat_type'], severity=row['severity'], count=0, last_seen=0, actions=Counter(), attackers=Counter(),
+            messages=Counter(), false_positive_suspect=0, system_candidate=0))
+        n = count(row)
+        item['count'] += n
+        item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
+        item['actions'][row['n_action']] += n
+        item['attackers'][attacker_label(row['attacker_id'], row.get('n_src'))] += n
+        item['messages'][row['signature']] += n
+        item['false_positive_suspect'] += n if str(row.get('fp')) == '1' else 0
+        item['system_candidate'] += n if str(row.get('candidate')) == '1' else 0
+    signatures = []
+    for item in sorted(grouped.values(), key=lambda x: -x['count']):
+        messages = item.pop('messages')
+        signatures.append(dict(item, message=messages.most_common(1)[0][0], actions=dict(item['actions']),
+                               action_labels={k: action_label(k) for k in item['actions']}, attackers=dict(item['attackers'])))
+    severity = Counter()
+    for row in select(ids_ts, f):
+        severity[row['severity']] += count(row)
+    return dict(signatures=signatures, severity=dict(severity),
+                engine_trend=fill_buckets(select(ids_ts, f), win.earliest, win.latest, win.span, 'engine'),
+                cross=cross, cross_summary=cross_summary,
+                cross_basis=f'±{CROSS_WINDOW_SECONDS}초 · 출발지 IP:포트 일치')
+
+
+def iface_label(name):
+    return f'{RULES.interfaces[name]} · {name}' if name in RULES.interfaces else name
+
+
+def firewall(rows, f):
+    selected = select(rows, f)
+    interfaces, top_ips, ports, trackers = defaultdict(Counter), {}, Counter(), Counter()
+    for row in selected:
+        n = count(row)
+        interfaces[row['n_iface']][row['n_action']] += n
+        if row['n_action'] == 'block' and real(row['n_src']):
+            top = top_ips.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
+            top['count'] += n
+            top['last_seen'] = max(top['last_seen'], float(row['last_seen']))
+        if real(row['n_dport']):
+            ports[row['n_dport']] += n
+        if real(row['fw_tracker']):
+            trackers[row['fw_tracker']] += n
+    def ratio(exclude):
+        actions = Counter()
+        for row in select(rows, Filters(attacker=f.attacker, iface=f.iface, action=f.action, src=f.src, exclude_system=exclude)):
+            actions[row['n_action']] += count(row)
+        return dict(actions)
+    return dict(interfaces=[dict(id=k, label=iface_label(k), actions=dict(v)) for k, v in sorted(interfaces.items())],
+                action_ratio=dict(all=ratio(False), excluding_system=ratio(True)),
+                top_block_sources=sorted(top_ips.values(), key=lambda x: -x['count'])[:TOP],
+                top_ports=[dict(port=p, service=service_name(p), count=n) for p, n in ports.most_common(TOP)],
+                top_rules=[dict(tracker=t, count=n) for t, n in trackers.most_common(TOP)])
+
+
+def attackers_view(profile, minutes, cube, estimates, now):
+    cards = []
+    for attacker in RULES.attackers:
+        own = [r for r in profile if r['attacker_id'] == attacker.id]
+        rate = Counter()
+        for row in minutes:
+            if row['attacker_id'] == attacker.id:
+                rate[row['bucket']] += count(row)
+        types, sids = Counter(), Counter()
+        for row in own:
+            if row['index'] == 'fiveeyes_ids':
+                types[row['threat_type']] += count(row)
+                sids[(sid_label(row['gid'], row['sid']), row['signature'])] += count(row)
+        last = max((float(r['last_seen']) for r in own), default=None)
+        cards.append(dict(
+            id=attacker.id, name=attacker.name, ip=attacker.ip, mode=attacker.mode, label=attacker.label,
+            past_ips=[dict(ip=ip, until=until, note=note) for ip, until, note in attacker.past_ips],
+            source_ips=sorted({r['n_src'] for r in own}), events=total(own),
+            first_seen=min((float(r['first_seen']) for r in own), default=None), last_seen=last,
+            active=bool(last and now - last <= ACTIVE_SECONDS),
+            per_minute=dict(max=max(rate.values(), default=0), avg=round(sum(rate.values()) / len(rate), 2) if rate else 0, basis='이벤트가 있는 분 기준'),
+            top_types=[dict(type=k, count=v) for k, v in types.most_common(3)],
+            top_sids=[dict(sid=k[0], message=k[1], count=v) for k, v in sids.most_common(3)],
+            layers=funnel(cube, Filters(attacker=attacker.id))['steps']))
+    others = {}
+    for row in cube:
+        if row.get('attacker_id') in (OTHER, UNVERIFIED) and real(row.get('n_src')) and not real(row.get('system_rule')):
+            item = others.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
+            item['count'] += count(row)
+            item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
+    nat = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
+    return dict(profiles=cards, other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
+                nat_unknown=dict(label='출발지 불명(NAT 변환됨)', events=total(nat), ips=sorted({r['n_src'] for r in nat}),
+                                 by_layer={i: total(r for r in nat if r.get('index') == i) for i in sorted({r.get('index') for r in nat})}),
+                estimated=estimate_summary(estimates), active_count=sum(1 for c in cards if c['active']),
+                run_grouping='표식 미도입')
+
+
+def nat_estimates(rows, window=CROSS_WINDOW_SECONDS):
+    """Estimate the real source of a NAT-hidden Suricata alert from Snort, only when every condition holds:
+    same gid:sid, within the window, Snort dst=WAN address:P and Suricata dst=Victim:P, and exactly one Snort source."""
+    snort = [r for r in rows if r.get('engine') == 'snort' and r.get('dest_ip') == RULES.wan_vip]
+    hidden = [r for r in rows if r.get('engine') == 'suricata' and r.get('src_ip') in RULES.nat_unknown_ips]
+    result, ambiguous, unmatched = [], 0, 0
+    for alert in hidden:
+        if alert.get('dest_ip') != RULES.victim:
+            unmatched += 1
+            continue
+        epoch = float(alert['_time'])
+        sources = {s['src_ip'] for s in snort
+                   if (s.get('gid'), s.get('sid')) == (alert.get('gid'), alert.get('sid')) and s.get('dest_port') == alert.get('dest_port')
+                   and abs(float(s['_time']) - epoch) <= window and s.get('src_ip') not in RULES.nat_unknown_ips}
+        if len(sources) != 1:
+            ambiguous += len(sources) > 1
+            unmatched += not sources
+            continue
+        source = next(iter(sources))
+        attacker_id = classify_source(source, epoch)[0]
+        known = RULES.attacker(attacker_id)
+        name = known.name if known else source
+        result.append(dict(epoch=alert['_time'], src_port=alert.get('src_port'), gid=alert.get('gid'), sid=alert.get('sid'),
+                           dest_port=alert.get('dest_port'), estimated_source=source, attacker_id=attacker_id if known else OTHER,
+                           label=f'추정: {name} (교차 매칭)',
+                           basis=f'같은 SID, ±{window}초, Snort 목적지 {RULES.wan_vip}:{alert.get("dest_port")} ↔ Suricata 목적지 {RULES.victim}:{alert.get("dest_port")}, Snort 후보 출발지 1개'))
+    return dict(rows=result, nat_total=len(hidden), ambiguous=ambiguous, unmatched=unmatched, truncated=False)
+
+
+def estimate_summary(estimates):
+    by = Counter(r['attacker_id'] for r in estimates['rows'])
+    return dict(total=len(estimates['rows']), by_attacker=dict(by), estimated_ips=sorted({r['estimated_source'] for r in estimates['rows']}),
+                nat_total=estimates['nat_total'], ambiguous=estimates['ambiguous'], unmatched=estimates['unmatched'],
+                truncated=estimates['truncated'], note='추정 건은 공격자 수·순위에 합치지 않음')
+
+
+def decorate(row, estimates=None):
+    """Display fields for one parsed event; the source text itself is never rewritten."""
+    out = {k: (None if v == NONE else v) for k, v in row.items()}
+    attacker_id = out.get('attacker_id')
+    out['iface_label'] = iface_label(out.get('n_iface')) if out.get('n_iface') else None
+    out['service'] = service_name(out.get('n_dport'))
+    out['action_label'] = action_label(out.get('n_action')) if out.get('n_action') else None
+    action_hint = RULES.actions.get(out.get('n_action'), {}).get('hint')
+    if action_hint:
+        out['action_hint'] = action_hint
+    out['src_label'] = attacker_label(attacker_id, out.get('n_src'))
+    out['estimate'] = None
+    if estimates and attacker_id == NAT_UNKNOWN:
+        for est in estimates['rows']:
+            if str(est['epoch']) == str(out.get('_time')) and est['src_port'] == out.get('n_sport') and est['sid'] == out.get('sid'):
+                out['estimate'] = dict(label=est['label'], basis=est['basis'])
+                break
+    layer = {'fiveeyes_fw': '방화벽', 'fiveeyes_web': '웹'}.get(out.get('index')) or {'snort': 'Snort 경계 IDS', 'suricata': 'Suricata 내부 IPS'}.get(out.get('engine'))
+    out['layer'] = layer
+    target = RULES.known_hosts.get(out.get('n_dst')) or out.get('n_dst')
+    if out.get('index') == 'fiveeyes_ids':
+        out['type_label'] = out.get('threat_type')
+        head = f'{layer} {out["action_label"]} · {out.get("signature") or "시그니처 없음"}'
+    elif out.get('index') == 'fiveeyes_fw':
+        head = f'방화벽 {out["action_label"] or ""}'.rstrip()
+    else:
+        head = f'웹 {out.get("http_method") or ""} {out.get("http_path") or ""} → {out.get("http_status") or "미파싱"}'
+    port = f':{out["n_dport"]}' if out.get('n_dport') else ''
+    out['summary'] = f'{head} · {out["src_label"]} {out.get("n_src") or "—"} → {target or "—"}{port}'
+    return out
+
+
+def data_quality(cube, missing):
+    def source(key, label, rows, last_label):
+        n = total(rows)
+        ok = total(r for r in rows if str(r.get('parsed')) == '1')
+        last = max((float(r['last_seen']) for r in rows), default=None)
+        return dict(id=key, label=label, events=n, parsed=ok, parse_rate=round(ok / n, 4) if n else None,
+                    last_seen=last, last_seen_label=last_label, status='ok' if n else 'no_data')
+    sources = [
+        source('fw', '방화벽(pfSense)', [r for r in cube if r.get('index') == 'fiveeyes_fw'], '마지막 수신'),
+        source('snort', 'Snort', [r for r in cube if r.get('engine') == 'snort'], '마지막 경보'),
+        source('suricata', 'Suricata', [r for r in cube if r.get('engine') == 'suricata'], '마지막 경보'),
+        source('web', '웹(Apache)', [r for r in cube if r.get('index') == 'fiveeyes_web'], '마지막 수신'),
+    ]
+    excluded = Counter()
+    labels = {rule.id: rule.label for rule in RULES.system_traffic}
+    for row in cube:
+        if real(row.get('system_rule')):
+            excluded[row['system_rule']] += count(row)
+    ids_rows = [r for r in cube if r.get('index') == 'fiveeyes_ids']
+    suricata = [r for r in ids_rows if r.get('engine') == 'suricata']
+    nat_suricata = total(r for r in suricata if r.get('src_class') == NAT_UNKNOWN)
+    web = [r for r in cube if r.get('index') == 'fiveeyes_web']
+    nat_web = total(r for r in web if r.get('src_class') == NAT_UNKNOWN)
+    return dict(sources=sources, missing_indexes=missing,
+                nat_unknown=dict(label='출발지 불명(NAT 변환됨)', suricata=nat_suricata, suricata_total=total(suricata),
+                                 suricata_rate=round(nat_suricata / total(suricata), 4) if suricata else None,
+                                 web=nat_web, web_total=total(web)),
+                excluded_system=dict(total=sum(excluded.values()), rules=[dict(id=k, label=labels.get(k, k), count=v) for k, v in excluded.most_common()]),
+                ids_flags=dict(false_positive_suspect=total(r for r in ids_rows if str(r.get('fp')) == '1'),
+                               system_candidate=total(r for r in ids_rows if str(r.get('candidate')) == '1')),
+                note='세 인덱스의 데이터만으로 계산. IDS는 경보가 있을 때만 기록되므로 경보가 없다고 수신이 끊긴 것은 아님')

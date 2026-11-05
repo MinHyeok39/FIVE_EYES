@@ -1,7 +1,8 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from .main import SECONDS
-from .queries import CROSS_WINDOW_SECONDS
+from .queries import CROSS_WINDOW_SECONDS, CUBES, group_rows
+from .settings_rules import normalize
 
 KST = timezone(timedelta(hours=9))
 RULES = [
@@ -100,6 +101,24 @@ def cross_detection(ids):
                            snort_dests=values(snort, dest), suricata_dests=values(suricata, dest),
                            suricata_actions=values(suricata, lambda r: r['ids_action'])))
     return result, [dict(engine=e, paired=p, count=c) for (e, p), c in summary.most_common()]
+
+def demo_parsed_events(window):
+    """Sample events with the same parsed fields as the live search, newest first. Only called under DEMO_MODE."""
+    return [normalize(r) for r in demo_events(window.latest, window.latest-window.earliest)]
+
+def demo_dataset(name, window):
+    """Sample rows in the same shape as each live search. Only called under DEMO_MODE."""
+    rows = demo_parsed_events(window)
+    if name in CUBES:
+        return group_rows(name, rows, 60 if name == 'attacker_minutes' else window.span)
+    ids = [r for r in rows if r['index'] == 'fiveeyes_ids']
+    if name == 'ids_cross':
+        return cross_detection(ids)[0]
+    if name == 'ids_cross_summary':
+        return cross_detection(ids)[1]
+    if name == 'nat_rows':
+        return ids
+    raise KeyError(name)
 
 def overview_demo(range, now):
     rows = demo_events(now, SECONDS[range])
