@@ -148,7 +148,7 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .detail-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; font-size: 12px; }
 
 /* Login and intro placeholder */
-.login, .intro-placeholder { display: grid; min-height: 100vh; place-items: center; align-content: center; }
+.login { display: grid; min-height: 100vh; place-items: center; align-content: center; }
 .login form { width: 90%; max-width: 400px; padding: 32px; margin: 0 auto; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
 .login form > svg { color: var(--accent); }
 .login h1 { margin-top: 16px; font-weight: 700; letter-spacing: .04em; }
@@ -158,9 +158,6 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .login button { width: 100%; margin-top: 22px; }
 .login small { display: block; margin-top: 16px; color: var(--text-3); font-size: 11px; line-height: 1.7; }
 .login .error { margin-top: 14px; }
-.intro-placeholder { gap: 14px; justify-items: center; color: var(--text-2); text-align: center; }
-.intro-placeholder h1 { color: var(--text-1); }
-.intro-placeholder p { margin: 0; font-size: 13px; }
 .enter-button { display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: var(--radius); }
 
 .spin { animation: spin 1s linear infinite; }
@@ -337,3 +334,73 @@ td.narrow { max-width: 220px; }
 
 td.summary .badge { margin-right: 4px; }
 .feed-row .badge { flex: none; }
+
+/* Intro: 1440x900 design coordinates */
+.intro { --hud-panel: 300px; --hud-chart: 208px; --hud-plot: 148px; position: relative; width: 100%; height: 100vh; min-height: 680px; overflow: hidden; background: #000; }
+.globe-stage { position: absolute; inset: 0; }
+.globe-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.hud > * { pointer-events: auto; }
+.hud-top-left { position: absolute; top: 12px; left: 24px; display: flex; flex-direction: column; gap: 3px; line-height: 1.35; }
+.hud-clock { display: flex; align-items: center; gap: 8px; color: var(--num); font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.hud-caption { color: #cbd5e1; font-size: 12px; }
+.hud-total { display: flex; align-items: baseline; gap: 10px; }
+.hud-total strong { color: #fff; font-size: 30px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.hud-delta { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; }
+.hud-delta.up { color: var(--danger); }
+.hud-status { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 11px; }
+.hud-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.hud-status.failed { color: var(--danger); }
+.hud-status.failed i { background: var(--danger); }
+.hud-right { position: absolute; top: 16px; right: 24px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.hud-buttons { display: flex; align-items: center; gap: 8px; }
+.hud-buttons .round { width: 30px; height: 30px; min-height: 30px; padding: 0; border: 1px solid var(--text-3); border-radius: 50%; color: #cbd5e1; }
+.hud-buttons .eye { width: 36px; height: 36px; margin-left: 6px; padding: 0; border: 1px solid var(--accent); background: #03070b; color: var(--accent); }
+.enter-button { gap: 10px; color: #e0f7fa; font-size: 13px; letter-spacing: .02em; }
+.enter-button:hover { background: #0a3340; }
+.hud-help { width: var(--hud-panel); padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: #03070b; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.hud-help p { margin: 0 0 6px; }
+.hud-help dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; margin: 0; }
+.hud-help dd { margin: 0; color: var(--text-1); }
+.hud-help .mono { font-size: 11px; }
+.hud-left, .hud-side-right { position: absolute; top: 132px; display: flex; flex-direction: column; gap: 12px; width: var(--hud-panel); }
+.hud-left { left: 24px; }
+.hud-side-right { right: 24px; }
+.hud-panel { padding: 12px 16px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
+.hud-panel .panel-title { margin: 0 0 6px; }
+.hud-row { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 13px; }
+.hud-ip { color: #e2e8f0; white-space: nowrap; }
+.hud-label { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.hud-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: #e2e8f0; text-overflow: ellipsis; white-space: nowrap; }
+.hud-row b { flex: none; color: var(--num); font-family: var(--font-mono); font-weight: 400; font-variant-numeric: tabular-nums; }
+.hud-empty { margin: 0; padding: 6px 0; color: var(--text-3); font-size: 12px; }
+.hud-charts { position: absolute; right: 24px; bottom: 30px; left: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.hud-chart { height: var(--hud-chart); min-width: 0; }
+.hud-chart-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.hud-chart-plot { min-width: 0; height: var(--hud-plot); }
+.hud-chart .legend { flex-direction: column; gap: 6px; margin: 4px 0 0; font-size: 11px; }
+.hud-footnote { position: absolute; bottom: 8px; left: 0; width: 100%; margin: 0; color: var(--sep); font-size: 10px; text-align: center; pointer-events: none; }
+@media (max-width: 1500px) and (max-height: 860px), (max-width: 1340px) {
+  .intro { --hud-panel: 260px; --hud-chart: 180px; --hud-plot: 128px; }
+  .hud-left { top: 118px; gap: 8px; }
+  .hud-side-right { top: 134px; gap: 8px; }
+  .hud-panel { padding: 8px 12px; }
+  .hud-row { height: 24px; font-size: 12px; }
+}
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .intro { --hud-panel: 400px; --hud-chart: 260px; --hud-plot: 196px; }
+  .hud-left, .hud-side-right { top: 150px; gap: 16px; }
+  .hud-row { height: 32px; font-size: 14px; }
+}
+/* Too small for overlays: the panels stack under the globe. */
+@media (max-width: 1100px), (max-height: 679px) {
+  .intro { height: auto; overflow: visible; }
+  .globe-stage { position: relative; height: 70vh; min-height: 420px; }
+  .hud { position: static; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 28px; }
+  .hud-top-left, .hud-left, .hud-side-right, .hud-charts { position: static; width: auto; }
+  .hud-charts { grid-template-columns: minmax(0, 1fr); }
+  .hud-chart { height: auto; }
+  .intro { --hud-plot: 160px; }
+  .hud-footnote { position: static; padding: 8px 0; }
+  .hud-right { top: 12px; right: 12px; }
+}

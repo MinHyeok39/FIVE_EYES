@@ -33,7 +33,7 @@ export default function App() {
 
   // The credential stays in memory only: a reload asks again and keeps the current URL and its filters.
   if (!auth) return <Login onSubmit={login} error={loginError} />;
-  if (pathname === '/intro') return <ErrorBoundary><Suspense fallback={null}><IntroPage search={search} /></Suspense></ErrorBoundary>;
+  if (pathname === '/intro') return <ErrorBoundary><Suspense fallback={null}><IntroPage auth={auth} search={search} /></Suspense></ErrorBoundary>;
   if (pathname === '/') return null;
   return <ConsoleLayout auth={auth} username={username} pathname={pathname} search={search} onLogout={() => setAuth('')} />;
 }

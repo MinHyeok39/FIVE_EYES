@@ -61,7 +61,7 @@ cd /opt/five-eyes/backend
 ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-빌드가 있으면 FastAPI가 React도 함께 제공합니다. [로컬 화면](http://127.0.0.1:8001)에서 **대시보드 계정**으로 접속합니다. Splunk Web 8000은 이 앱과 별개입니다. 원격 분석가는 HTTPS 프록시 또는 SSH 포워딩을 사용합니다.
+로그인 후 첫 화면은 `/intro`(World 위협 지구본)이고 `관제 콘솔 진입`으로 `/console`에 들어갑니다. 콘솔 상단의 World view로 언제든 돌아갑니다. 빌드가 있으면 FastAPI가 React도 함께 제공합니다. [로컬 화면](http://127.0.0.1:8001)에서 **대시보드 계정**으로 접속합니다. Splunk Web 8000은 이 앱과 별개입니다. 원격 분석가는 HTTPS 프록시 또는 SSH 포워딩을 사용합니다.
 
 ```bash
 ssh -L 8001:127.0.0.1:8001 <ubuntu-user>@100.99.159.9
@@ -69,9 +69,9 @@ ssh -L 8001:127.0.0.1:8001 <ubuntu-user>@100.99.159.9
 
 위 명령은 분석가 PC에서 실행하고 로컬 브라우저에서 8001에 접속합니다. 일반 HTTP로 원격 인터페이스에 직접 바인딩하면 대시보드 Basic 자격증명이 보호되지 않으므로 운영에서는 제공된 `deploy/nginx.conf.example`을 실제 인증서 경로로 수정해 HTTPS를 사용하세요. FastAPI는 127.0.0.1로 유지합니다.
 
-운영 서비스 등록 예: 관리자 권한으로 `fiveeyes` 시스템 계정을 만들고 `/opt/five-eyes`를 해당 계정이 읽을 수 있게 배치합니다. `.env`는 해당 계정만 읽도록 소유권/0600 권한을 부여합니다. `deploy/five-eyes.service`를 `/etc/systemd/system/`에 복사하고 `sudo systemctl daemon-reload`, `sudo systemctl enable --now five-eyes`를 실행합니다. CA 파일도 해당 계정이 읽을 수 있어야 합니다. Nginx는 `sudo nginx -t` 성공 후 적용합니다. 호스트 방화벽과 Tailscale ACL에서 승인된 관제 PC만 HTTPS에 접근하도록 제한하세요. 인증 실패 반복 제한은 운영 프록시에 추가하세요.
+운영 서비스: `deploy/five-eyes.service`는 SIEM에서 실제로 쓰는 유닛(계정 `five`, 경로 `/home/five/five-eyes`, 127.0.0.1:8001)과 같습니다. 다른 위치에 설치하면 계정과 경로를 고쳐 `/etc/systemd/system/five-eyes-soc.service`로 복사하고 `sudo systemctl daemon-reload`, `sudo systemctl enable --now five-eyes-soc`를 실행합니다. `.env`는 해당 계정만 읽도록 소유권/0600 권한을 부여합니다. CA 파일도 해당 계정이 읽을 수 있어야 합니다. Nginx는 `sudo nginx -t` 성공 후 적용합니다. 호스트 방화벽과 Tailscale ACL에서 승인된 관제 PC만 HTTPS에 접근하도록 제한하세요. 인증 실패 반복 제한은 운영 프록시에 추가하세요.
 
-개발 시 백엔드는 8001로 실행하고 별도 터미널에서 `cd frontend && npm run dev`를 실행합니다. Vite 5173이 `/api`만 백엔드로 프록시합니다. Splunk 자격증명은 Vite가 읽지 않습니다.
+개발 시 백엔드는 8001로 실행하고 별도 터미널에서 `cd frontend && npx --yes pnpm@10.34.9 dev`를 실행합니다. Vite 5173이 `/api`만 백엔드로 프록시합니다. Splunk 자격증명은 Vite가 읽지 않습니다.
 
 ## 데모 확인
 
@@ -121,3 +121,7 @@ curl --user analyst 'http://127.0.0.1:8001/api/events?range=24h&source=fiveeyes_
 45초 read timeout과 8MB 응답 상한을 적용합니다. 대규모 7일 검색은 Splunk 역할 quota와 환경 성능에 맞춰 튜닝하세요. Splunk 검색 경고가 있으면 부분 통계를 정상 수치로 표시하지 않고 실패 처리합니다.
 
 공식 REST Search API 기준: [Splunk Enterprise Search endpoints](https://help.splunk.com/en/splunk-enterprise/rest-api-reference/9.4/search-endpoints/search-endpoint-descriptions). 서버는 POST `/services/search/jobs/export`, `output_mode=json`, `earliest_time`/`latest_time`을 사용하고 줄 단위 JSON의 최종 결과만 읽습니다.
+
+## 지도 데이터 출처
+
+지도 데이터: Natural Earth (공개 도메인). `world-atlas` 패키지의 `land-110m`을 번들에 포함하며 외부로 요청하지 않습니다.

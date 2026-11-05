@@ -1,20 +1,22 @@
+# Installed as /etc/systemd/system/five-eyes-soc.service on the SIEM.
 [Unit]
-Description=FIVE EYES SOC dashboard
-After=network-online.target
+Description=FIVE_EYES SOC dashboard (FastAPI + React)
+After=network-online.target Splunkd.service
 Wants=network-online.target
 
 [Service]
-User=fiveeyes
-Group=fiveeyes
-WorkingDirectory=/opt/five-eyes/backend
-EnvironmentFile=/opt/five-eyes/backend/.env
-ExecStart=/opt/five-eyes/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001 --no-access-log
+Type=simple
+User=five
+Group=five
+WorkingDirectory=/home/five/five-eyes/backend
+ExecStart=/home/five/five-eyes/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=read-only
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
