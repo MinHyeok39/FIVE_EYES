@@ -2,6 +2,7 @@ import base64
 import json
 import re
 from collections import Counter
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -51,6 +52,25 @@ def test_literal_search_and_pfsense_header():
     for pid in ('[40302]',''):
         m=re.search(regex,f'filterlog{pid}: 1,6,,1000000103,em3,match,block,in,4,...')
         assert m.group('interface')=='em3' and m.group('fw_action')=='block'
+
+SEARCH_CASES=[('fiveeyes_ids','http_inspect'),('fiveeyes_ids','[120:3:'),('fiveeyes_fw','block')]
+
+@pytest.mark.parametrize('source,term',SEARCH_CASES)
+def test_search_term_filters_raw_before_dedup_and_parsing(source,term):
+    where=' | where mvcount(split(lower(_raw),lower('+json.dumps(term)+')))>1'
+    assert event_query(source,term,50,0).startswith('search index='+source+where+SNORT_DEDUP+EXTRACT)
+
+@pytest.mark.parametrize('source,term',SEARCH_CASES)
+def test_events_route_sends_search_term_to_splunk(client,monkeypatch,source,term):
+    monkeypatch.setattr(main.settings,'demo_mode',False)
+    sent={}
+    def handler(request):
+        sent.update(parse_qs(request.content.decode()))
+        return httpx.Response(200,json={'preview':False,'result':{'epoch':'1793840000','index':source,'_raw':term}})
+    main.app.state.splunk=httpx.AsyncClient(transport=httpx.MockTransport(handler),base_url='https://splunk.test')
+    body=client.get('/api/events',params={'source':source,'q':term},headers=AUTH).json()
+    assert sent['search'][0]==event_query(source,term,50,0)
+    assert body['mode']=='live' and [r['_raw'] for r in body['rows']]==[term]
 
 def test_live_stream_and_redacted_errors(client,monkeypatch):
     monkeypatch.setattr(main.settings,'demo_mode',False)
