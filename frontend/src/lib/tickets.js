@@ -32,7 +32,7 @@ export const REQUEST_STATUSES = {
 };
 export const HISTORY_ACTIONS = {
   create: '생성', status: '상태 변경', field: '항목 변경', comment: '메모', attach_event: '근거 추가', response_request: '차단 요청',
-  response_update: '차단 요청 처리', escalate: 'CERT 이관', cert_reply: 'CERT 회신', close: '종결', reopen: '재개', report_export: '보고서 내보내기',
+  response_update: '차단 요청 처리', escalate: 'CERT 이관', cert_ack: 'CERT 접수 확인', cert_reply: 'CERT 회신', close: '종결', reopen: '재개', report_export: '보고서 내보내기',
 };
 export const MAX_EVENTS = 50;
 export const REPORT_FORMATS = [
@@ -46,6 +46,31 @@ export const nextMenuIndex = (current, step, length) => (current + step + length
 
 export const ticketHref = (id, search = '') => `/console/tickets/${id}${search}`;
 export const kstText = iso => (iso ? iso.slice(0, 19).replace('T', ' ') : '—');
+
+export const ESCALATION_STAGES = {
+  ack_wait: {label: '접수 대기', color: '#E2A23B'},
+  acked: {label: '접수 확인됨', color: '#22D3EE'},
+  replied: {label: '회신 수신', color: '#E879F9'},
+  closed: {label: '종결', color: '#64748B'},
+};
+
+/** Whole minutes while waiting: seconds would change on every look and mean nothing here. */
+export function elapsedText(seconds) {
+  if (seconds == null) return '—';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}분`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}시간 ${minutes % 60}분`;
+  return `${Math.floor(hours / 24)}일 ${hours % 24}시간`;
+}
+
+/** The banner on an escalated ticket. Null when there is nothing to say. */
+export function escalationBanner(escalation, status) {
+  if (!escalation || status !== 'escalated') return null;
+  if (escalation.stage === 'replied') return {text: 'CERT 이관됨 · 회신 수신', overdue: false};
+  const ack = escalation.stage === 'acked' ? ' · 접수 확인' : '';
+  return {text: `CERT 이관됨${ack} · 회신 대기 ${elapsedText(escalation.elapsed_seconds)}`, overdue: escalation.overdue};
+}
 
 /** Null means nothing has been closed yet: that is "no record", never zero. */
 export function durationText(seconds) {
@@ -87,6 +112,7 @@ export function ticketRules(ticket, requests) {
     requestBlock: notStarted || (closed ? '종결된 티켓입니다' : ''),
     escalateBlock: notStarted || (closed ? '종결된 티켓입니다' : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다' : ''),
     canRecordReply: status === 'escalated',
+    canAck: status === 'escalated',
     closeBlock: notStarted || (closed ? '이미 종결되었습니다' : verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다` : ''),
     canReopen: closed,
   };

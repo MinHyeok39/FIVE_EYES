@@ -44,6 +44,7 @@ export default function TicketsPage() {
         {[...STAGES.map(s => [s, STATUSES[s].label, counts?.[s]]), [ALL, '전체', total]].map(([id, label, count]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => change({status: id})}>{label}{count != null && <span className="mono">{count}</span>}</button>
         ))}
+        <Link className="tab-link" to={'/console/escalations' + search}>이관 현황{ticketStats.data?.escalations_waiting > 0 && <span className="mono">회신 대기 {ticketStats.data.escalations_waiting}</span>}</Link>
       </div>
       <form className="searchbar" onSubmit={e => { e.preventDefault(); change({q: term}); }}>
         <Search size={16} strokeWidth={1.5} />

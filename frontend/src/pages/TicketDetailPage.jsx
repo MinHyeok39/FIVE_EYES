@@ -1,13 +1,14 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {ArrowLeft} from 'lucide-react';
-import {apiSend} from '../api';
+import {apiDownload, apiSend} from '../api';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import ReportMenu from '../components/ReportMenu';
 import {RequestBadge, SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
-import {ATTACK_RESULTS, HISTORY_ACTIONS, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, ticketRules} from '../lib/tickets';
+import {navigate} from '../lib/router';
+import {ATTACK_RESULTS, HISTORY_ACTIONS, SEVERITIES, STAGES, STATUSES, VERDICTS, escalationBanner, kstText, reachedStages, reportName, reportUrl, ticketRules} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
 
 function Stages({ticket, history}) {
@@ -140,18 +141,111 @@ function ResponsePanel({requests, rules, ticket, run, auth}) {
   );
 }
 
+/** Saves first, then makes the report, so the report shows the ticket as escalated. A failed report does not undo the escalation. */
+function EscalateDialog({ticket, reason, onClose}) {
+  const {auth, search, showToast, ticketsChanged} = useConsole();
+  const [busy, setBusy] = useState(''), [error, setError] = useState('');
+  const first = useRef(null);
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = e => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  async function escalate(format) {
+    setBusy(format || 'only');
+    setError('');
+    try {
+      await apiSend(`/api/tickets/${ticket.id}/escalate`, auth, 'POST', {reason});
+    } catch (err) {
+      setError(err.message);
+      setBusy('');
+      return;
+    }
+    let text = `${ticket.id} CERT 이관 완료`, tone = 'ok';
+    if (format) {
+      try {
+        await apiDownload(reportUrl(ticket.id, format), auth, reportName(ticket.id, format));
+      } catch {
+        text += ' · 보고서 생성 실패 — 이관 현황에서 다시 받아 주세요';
+        tone = 'warn';
+      }
+    }
+    ticketsChanged();
+    showToast(text, tone);
+    const params = new URLSearchParams(search);
+    params.set('highlight', ticket.id);
+    navigate(`/console/escalations?${params}`);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={() => { if (!busy) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-label="CERT 이관 확인" className="modal ticket-modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-head"><h2>CERT 이관 <span className="mono muted">{ticket.id}</span></h2></div>
+        <h3 className="ticket-sub">이관 사유</h3>
+        <p className="ticket-text">{reason}</p>
+        <div className="warning">이관 후에는 판정을 바꿀 수 없습니다.</div>
+        {error && <p className="load-error" role="alert">{error}</p>}
+        <div className="form-actions dialog-actions">
+          <button ref={first} className="primary" disabled={Boolean(busy)} onClick={() => escalate('md')}>{busy === 'md' ? '처리 중…' : 'MD로 받고 이관'}</button>
+          <button className="primary" disabled={Boolean(busy)} onClick={() => escalate('pdf')}>{busy === 'pdf' ? '처리 중…' : 'PDF로 받고 이관'}</button>
+          <button disabled={Boolean(busy)} onClick={() => escalate(null)}>{busy === 'only' ? '처리 중…' : '이관만'}</button>
+          <button disabled={Boolean(busy)} onClick={onClose}>취소</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function AckForm({ticket, run}) {
+  const [by, setBy] = useState(ticket.cert_ack_by || ''), [when, setWhen] = useState(''), [note, setNote] = useState('');
+  useEffect(() => { setBy(ticket.cert_ack_by || ''); setWhen(''); setNote(''); }, [ticket.cert_ack_at]);
+  return (
+    <form className="ticket-form" onSubmit={e => { e.preventDefault(); run(send => send('POST', '/cert-ack', {received_by: by, received_at: when || null, note})); }}>
+      <div className="form-row">
+        <label className="form-field">접수자<input required maxLength={64} value={by} onChange={e => setBy(e.target.value)} /></label>
+        <label className="form-field">접수 시각 <span className="muted">KST, 비우면 현재</span><input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} /></label>
+      </div>
+      <label className="form-field">메모 <span className="muted">선택</span><input maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
+      <div className="form-actions"><button disabled={!by.trim()}>CERT 접수 확인</button></div>
+    </form>
+  );
+}
+
+const CERT_STEPS = [['ack_wait', '이관'], ['acked', '접수 확인'], ['replied', '회신 수신']];
+
+function CertSteps({ticket}) {
+  const done = {ack_wait: Boolean(ticket.escalated_at), acked: Boolean(ticket.cert_ack_at), replied: Boolean(ticket.cert_reply_at)};
+  return (
+    <ol className="cert-steps" aria-label="이관 진행">
+      {CERT_STEPS.map(([key, label]) => <li key={key} className={done[key] ? 'done' : ''}>{label}</li>)}
+    </ol>
+  );
+}
+
 function CertPanel({ticket, rules, run, reload}) {
-  const [reason, setReason] = useState(''), [reply, setReply] = useState(ticket.cert_reply || '');
+  const [reason, setReason] = useState(''), [reply, setReply] = useState(ticket.cert_reply || ''), [confirming, setConfirming] = useState(false);
   useEffect(() => setReply(ticket.cert_reply || ''), [ticket.cert_reply]);
+  const close = useCallback(() => setConfirming(false), []);
   return (
     <Panel title="CERT 이관" action={<ReportMenu ticketId={ticket.id} onDownloaded={reload} />}>
+      {ticket.escalated_at && <CertSteps ticket={ticket} />}
       {ticket.escalation_reason ? <><h3 className="ticket-sub">이관 사유</h3><p className="ticket-text">{ticket.escalation_reason}</p></> : rules.escalateBlock && <p className="form-note">{rules.escalateBlock}</p>}
+      {ticket.cert_ack_at && (
+        <>
+          <h3 className="ticket-sub">CERT 접수 확인</h3>
+          <p className="ticket-text">{ticket.cert_ack_by} · {kstText(ticket.cert_ack_at)}{ticket.cert_ack_note && ` · ${ticket.cert_ack_note}`}</p>
+        </>
+      )}
       {!rules.escalateBlock && (
-        <form className="ticket-form" onSubmit={e => { e.preventDefault(); run(send => send('POST', '/escalate', {reason})).then(ok => { if (ok) setReason(''); }); }}>
+        <form className="ticket-form" onSubmit={e => { e.preventDefault(); if (reason.trim()) setConfirming(true); }}>
           <label className="form-field">이관 사유<textarea rows={2} required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
           <div className="form-actions"><button className="primary" disabled={!reason.trim()}>CERT 이관</button></div>
         </form>
       )}
+      {confirming && <EscalateDialog ticket={ticket} reason={reason.trim()} onClose={close} />}
+      {rules.canAck && <AckForm ticket={ticket} run={run} />}
       {rules.canRecordReply ? (
         <form className="ticket-form" onSubmit={e => { e.preventDefault(); run(send => send('POST', '/cert-reply', {text: reply})); }}>
           <label className="form-field">CERT 회신 <span className="muted">외부에서 받은 회신을 기록 (선택)</span><textarea rows={3} maxLength={4000} value={reply} onChange={e => setReply(e.target.value)} /></label>
@@ -204,8 +298,9 @@ function Timeline({history}) {
 
 function TicketBody({data, ticketId, onDetail, reload, setError}) {
   const {auth} = useConsole();
-  const {ticket, events, history, response_requests: requests} = data;
+  const {ticket, events, history, response_requests: requests, escalation} = data;
   const rules = ticketRules(ticket, requests);
+  const banner = escalationBanner(escalation, ticket.status);
   const base = `/api/tickets/${ticketId}`;
   /** Runs a change, then shows the record as stored. Returns whether it worked. */
   async function run(change) {
@@ -222,6 +317,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
   }
   return (
     <>
+      {banner && <div className={banner.overdue ? 'warning' : 'notice'} role="status">{banner.text}{banner.overdue && ` · 기준 ${escalation.wait_minutes}분 초과`}</div>}
       <Panel title={ticket.id} subtitle={ticket.title} action={<span className="badge-group"><SeverityBadge value={ticket.severity} /><StatusBadge value={ticket.status} /></span>}>
         <Stages ticket={ticket} history={history} />
         {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}

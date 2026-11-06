@@ -32,7 +32,7 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
       <div className="brand"><span className="brand-mark"><Shield size={18} strokeWidth={1.5} /></span><b>FIVE_EYES</b></div>
       <nav aria-label="관제 메뉴">
         {MENU.map(([path, label]) => {
-          const current = pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
+          const current = pathname === path || (path === TICKETS_PATH && (pathname.startsWith(path + '/') || pathname === '/console/escalations'));
           return (
             <Link key={path} to={path + query} aria-current={current ? 'page' : undefined}>
               {label}

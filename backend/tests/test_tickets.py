@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote as url_quote
 
@@ -19,7 +19,7 @@ from app import main, ticket_pdf, ticket_report
 from app.settings_rules import KST
 from app.ticket_labels import duration_text, history_text
 from app.ticket_report import cell, fenced, inline, quote
-from app.tickets import RAW_EXCERPT_MAX, TicketDbError, TicketStore, make_event_key
+from app.tickets import MIGRATIONS_DIR, RAW_EXCERPT_MAX, TicketDbError, TicketStore, make_event_key
 
 PASSWORD = 'test-only-password-12345'
 AUTH = {'Authorization': 'Basic ' + base64.b64encode(('analyst:' + PASSWORD).encode()).decode()}
@@ -91,7 +91,11 @@ def patch(c, tid, **body):
 
 
 def detail(c, tid):
-    return c.get(f'/api/tickets/{tid}', headers=AUTH).json()
+    """Without the running clock, so a record can be compared with itself a moment later."""
+    body = c.get(f'/api/tickets/{tid}', headers=AUTH).json()
+    if body.get('escalation'):
+        body['escalation'].pop('elapsed_seconds')
+    return body
 
 
 def state(c, tid):
@@ -874,6 +878,210 @@ def test_bundled_fonts_and_license_are_there():
     assert 'SIL Open Font License' in (folder / 'OFL.txt').read_text(encoding='utf8')
 
 
+# ---- escalation tracking
+
+def escalations(api):
+    return api.get('/api/escalations', headers=AUTH).json()
+
+
+def set_time(api, tid, **columns):
+    """Moves stored times back, the way time passing would."""
+    conn = sqlite3.connect(api.db)
+    conn.execute(f"UPDATE tickets SET {', '.join(k + '=?' for k in columns)} WHERE id=?", (*columns.values(), tid))
+    conn.commit()
+    conn.close()
+
+
+def ago(**delta):
+    return (datetime.now(KST) - timedelta(**delta)).isoformat(timespec='seconds')
+
+
+def test_escalation_status_page_groups_in_order(api):
+    waiting = at_status(api, 'escalated')
+    acked = at_status(api, 'escalated')
+    post(api, acked, 'cert-ack', received_by='CERT 담당')
+    replied = at_status(api, 'escalated')
+    post(api, replied, 'cert-reply', text='회신')
+    closed = at_status(api, 'escalated')
+    post(api, closed, 'close', reason='처리')
+    create(api)  # never escalated
+    at_status(api, 'closed')  # closed without escalating
+    body = escalations(api)
+    assert body['stages'] == ['ack_wait', 'acked', 'replied', 'closed']
+    assert {r['id']: r['stage'] for r in body['rows']} == {waiting: 'ack_wait', acked: 'acked', replied: 'replied', closed: 'closed'}
+    assert body['summary']['waiting_reply'] == 2 and body['summary']['ack_wait'] == 1  # waiting counts everything without a reply
+    assert api.get('/api/tickets/stats', headers=AUTH).json()['escalations_waiting'] == 2
+    assert api.get('/api/escalations').status_code == 401
+
+
+def test_elapsed_time_runs_until_the_answer_and_is_in_kst(api):
+    tid = at_status(api, 'escalated')
+    set_time(api, tid, escalated_at=ago(minutes=90))
+    row = escalations(api)['rows'][0]
+    assert 5395 <= row['elapsed_seconds'] <= 5410 and row['escalated_at'].endswith('+09:00')
+    summary = escalations(api)['summary']
+    assert 5395 <= summary['oldest_waiting_seconds'] <= 5410
+    post(api, tid, 'cert-reply', text='회신')
+    set_time(api, tid, cert_reply_at=ago(minutes=30))
+    first = escalations(api)['rows'][0]['elapsed_seconds']
+    assert 3595 <= first <= 3610  # stopped at the reply
+    time.sleep(1.1)
+    assert escalations(api)['rows'][0]['elapsed_seconds'] == first
+    assert escalations(api)['summary']['oldest_waiting_seconds'] is None
+
+
+@pytest.mark.parametrize('minutes,overdue', [(29, False), (31, True)])
+def test_wait_over_the_limit_is_flagged(api, minutes, overdue):
+    tid = at_status(api, 'escalated')
+    set_time(api, tid, escalated_at=ago(minutes=minutes))
+    body = escalations(api)
+    assert body['wait_minutes'] == 30 and body['rows'][0]['overdue'] is overdue and body['summary']['overdue'] == int(overdue)
+    assert api.get(f'/api/tickets/{tid}', headers=AUTH).json()['escalation']['overdue'] is overdue
+
+
+def test_answered_or_closed_is_not_flagged(api):
+    replied = at_status(api, 'escalated')
+    post(api, replied, 'cert-reply', text='회신')
+    set_time(api, replied, escalated_at=ago(hours=5), cert_reply_at=ago(hours=1))
+    closed = at_status(api, 'escalated')
+    post(api, closed, 'close', reason='r')
+    set_time(api, closed, escalated_at=ago(hours=5))
+    assert not [r for r in escalations(api)['rows'] if r['overdue']]
+
+
+def test_wait_limit_comes_from_the_setting(api, monkeypatch):
+    monkeypatch.setattr(main.settings, 'escalation_wait_minutes', 5)
+    with TestClient(main.app) as c:
+        assert c.get('/api/escalations', headers=AUTH).json()['wait_minutes'] == 5
+    assert main.Settings.model_fields['escalation_wait_minutes'].default == 30
+
+
+def test_only_recently_closed_escalations_are_listed(api):
+    recent, old = at_status(api, 'escalated'), at_status(api, 'escalated')
+    post(api, recent, 'close', reason='r')
+    post(api, old, 'close', reason='r')
+    set_time(api, recent, closed_at=ago(days=6))
+    set_time(api, old, closed_at=ago(days=8))
+    assert [r['id'] for r in escalations(api)['rows']] == [recent]
+
+
+def test_block_request_counts_are_shown(api):
+    tid = at_status(api, 'response_requested')
+    post(api, tid, 'response-requests', target='8.8.8.8', reason='r')
+    rid = detail(api, tid)['response_requests'][0]['id']
+    api.patch(f'/api/response-requests/{rid}', headers=WRITE, json=dict(status='done'))
+    post(api, tid, 'escalate', reason='r')
+    row = escalations(api)['rows'][0]
+    assert row['requests_total'] == 2 and row['requests_open'] == 1
+
+
+def test_escalate_ack_reply_close_history_order(api):
+    tid = at_status(api, 'investigating')
+    post(api, tid, 'escalate', reason='판단 요청')
+    assert post(api, tid, 'cert-ack', received_by='홍길동', note='접수함').status_code == 200
+    post(api, tid, 'cert-reply', text='조치 완료')
+    post(api, tid, 'close', reason='종결')
+    d = detail(api, tid)
+    steps = [h['action'] for h in d['history'] if h['action'] in ('escalate', 'cert_ack', 'cert_reply', 'close')]
+    assert steps == ['escalate', 'cert_ack', 'cert_reply', 'close']
+    ack = next(h for h in d['history'] if h['action'] == 'cert_ack')
+    assert ack['to_value'] == '홍길동' and ack['text'].startswith('접수자: 홍길동 · ') and ack['text'].endswith(' · 접수함') and '(KST)' in ack['text']
+    assert d['ticket']['status'] == 'closed' and d['ticket']['cert_ack_by'] == '홍길동'
+
+
+def test_ack_is_a_step_inside_escalated_not_a_status(api):
+    tid = at_status(api, 'escalated')
+    post(api, tid, 'cert-ack', received_by='a')
+    d = detail(api, tid)
+    assert d['ticket']['status'] == 'escalated' and d['escalation']['stage'] == 'acked'
+    assert post(api, tid, 'close', reason='r').status_code == 200
+
+
+@pytest.mark.parametrize('status', ['new', 'investigating', 'response_requested', 'closed'])
+def test_ack_only_while_escalated(api, status):
+    r = post(api, at_status(api, status), 'cert-ack', received_by='a')
+    assert r.status_code == 409 and r.json()['code'] == 'invalid_transition'
+
+
+def test_ack_time_rules(api):
+    tid = at_status(api, 'escalated')
+    assert post(api, tid, 'cert-ack', received_by='').status_code == 422
+    assert post(api, tid, 'cert-ack', received_by='a', received_at='nope').status_code == 422
+    assert post(api, tid, 'cert-ack', received_by='a', extra='x').status_code == 422
+    before = (datetime.now(KST) - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
+    assert post(api, tid, 'cert-ack', received_by='a', received_at=before).json()['code'] == 'invalid_ack_time'
+    later = (datetime.now(KST) + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
+    assert post(api, tid, 'cert-ack', received_by='a', received_at=later).json()['code'] == 'invalid_ack_time'
+    set_time(api, tid, escalated_at=ago(hours=3))
+    r = post(api, tid, 'cert-ack', received_by='a', received_at=before)  # no offset: read as KST, whatever the browser's zone
+    assert r.status_code == 200 and detail(api, tid)['ticket']['cert_ack_at'] == before + ':00+09:00'
+
+
+def test_ack_can_be_corrected_and_history_keeps_both(api):
+    tid = at_status(api, 'escalated')
+    post(api, tid, 'cert-ack', received_by='처음')
+    post(api, tid, 'cert-ack', received_by='다음')
+    acks = [h for h in detail(api, tid)['history'] if h['action'] == 'cert_ack']
+    assert [(h['from_value'], h['to_value']) for h in acks] == [(None, '처음'), ('처음', '다음')]
+
+
+def test_corrected_reply_does_not_restart_the_clock(api):
+    tid = at_status(api, 'escalated')
+    post(api, tid, 'cert-reply', text='처음')
+    set_time(api, tid, cert_reply_at=ago(minutes=9))
+    stored = detail(api, tid)['ticket']['cert_reply_at']
+    post(api, tid, 'cert-reply', text='고침')
+    assert detail(api, tid)['ticket']['cert_reply_at'] == stored
+
+
+def test_new_escalation_starts_over_and_history_keeps_the_old_one(api):
+    tid = at_status(api, 'escalated')
+    post(api, tid, 'cert-ack', received_by='이전')
+    post(api, tid, 'cert-reply', text='이전 회신')
+    post(api, tid, 'close', reason='r')
+    assert escalations(api)['rows'][0]['stage'] == 'closed'
+    post(api, tid, 'reopen', reason='추가 경보')
+    assert detail(api, tid)['escalation'] is None and escalations(api)['rows'] == []  # reopened: not an escalation now
+    post(api, tid, 'escalate', reason='다시')
+    d = detail(api, tid)
+    t = d['ticket']
+    assert t['cert_ack_at'] is None and t['cert_reply'] is None and t['cert_reply_at'] is None and d['escalation']['stage'] == 'ack_wait'
+    assert '이전 회신' in [h['to_value'] for h in d['history']] and '이전' in [h['to_value'] for h in d['history']]
+
+
+def test_ack_reaches_both_report_formats(api):
+    tid = at_status(api, 'escalated')
+    post(api, tid, 'cert-ack', received_by='홍길동', note='확인')
+    md = report(api, tid).text
+    assert re.search(r'- CERT 접수 확인: 홍길동 · \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(KST\) · 확인', md) and re.search(r'- 이관 시각: \d{4}', md)
+    assert 'CERT 접수 확인 | 접수자: 홍길동' in md.split('## 6.')[1]
+    pdf = compact(''.join(pdf_text(api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content)))
+    assert compact('CERT 접수 확인: 홍길동') in pdf
+
+
+def test_migration_fills_times_from_history(tmp_path):
+    only_first = tmp_path / 'first'
+    only_first.mkdir()
+    write_migration(only_first, '0001_init.sql', (MIGRATIONS_DIR / '0001_init.sql').read_text(encoding='utf8'))
+    data = tmp_path / 'data'
+    old = TicketStore(data, only_first)
+    old.migrate()
+    conn = sqlite3.connect(old.path)
+    conn.execute("INSERT INTO tickets (id, title, severity, status, verdict, created_by, cert_reply, created_at, updated_at) VALUES ('FE-1', 't', 'low', 'closed', 'true_positive', 'a', '회신 2', 'c', 'u'), ('FE-2', 't', 'low', 'new', 'pending', 'a', NULL, 'c', 'u')")
+    rows = [('FE-1', 'E1', 'escalate'), ('FE-1', 'R1', 'cert_reply'), ('FE-1', 'E2', 'escalate'), ('FE-1', 'R2', 'cert_reply'), ('FE-2', 'x', 'comment')]
+    conn.executemany("INSERT INTO ticket_history (ticket_id, at, actor, action) VALUES (?, ?, 'a', ?)", rows)
+    conn.commit()
+    conn.close()
+    new = TicketStore(data)
+    assert new.migrate() == 2
+    conn = sqlite3.connect(new.path)
+    assert conn.execute("SELECT escalated_at, cert_reply_at, cert_ack_at, updated_at FROM tickets WHERE id='FE-1'").fetchone() == ('E2', 'R1', None, 'u')
+    assert conn.execute("SELECT escalated_at, cert_reply_at FROM tickets WHERE id='FE-2'").fetchone() == (None, None)
+    assert conn.execute('SELECT COUNT(*) FROM ticket_history').fetchone()[0] == 5
+    conn.close()
+    assert [p.name.startswith('soc-before-v2') for p in (data / 'backups').iterdir()] == [True]
+
+
 # ---- list and stats
 
 def test_list_filters_and_pages(api):
@@ -921,7 +1129,7 @@ def test_id_format_and_daily_numbers(api):
     assert re.fullmatch(r'FE-\d{8}-001', ids[0]) and ids[1].endswith('-002')
     conn = sqlite3.connect(api.db)
     assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 1
+    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 2
     conn.close()
 
 
@@ -939,7 +1147,7 @@ def test_data_survives_a_service_restart(api, monkeypatch):
     tid = at_status(api, 'escalated')
     expected = detail(api, tid)
     with TestClient(main.app) as c:
-        assert c.get(f'/api/tickets/{tid}', headers=AUTH).json() == expected
+        assert detail(c, tid) == expected
 
 
 def write_migration(folder, name, sql):
@@ -948,7 +1156,6 @@ def write_migration(folder, name, sql):
 
 @pytest.fixture
 def migrations(tmp_path):
-    from app.tickets import MIGRATIONS_DIR
     folder = tmp_path / 'migrations'
     folder.mkdir()
     write_migration(folder, '0001_init.sql', (MIGRATIONS_DIR / '0001_init.sql').read_text(encoding='utf8'))

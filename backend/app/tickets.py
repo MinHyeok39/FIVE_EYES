@@ -9,7 +9,7 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import ticket_labels
@@ -32,6 +32,10 @@ TRANSITIONS = {
 }
 PATCH_FIELDS = ('title', 'summary', 'severity', 'verdict', 'assignee', 'attack_success', 'recommendation')
 
+# Sub-steps of an escalation, in the order the screen groups them.
+ESCALATION_STAGES = ('ack_wait', 'acked', 'replied', 'closed')
+RECENT_CLOSED_DAYS = 7
+ACK_FUTURE_MARGIN_SECONDS = 300
 MAX_EVENTS_PER_REQUEST = 50
 RAW_EXCERPT_MAX = 4096
 KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
@@ -118,8 +122,28 @@ def _require_transition(current, target):
         raise TicketError(409, f"'{STATUS_LABELS[current]}' 상태에서 '{STATUS_LABELS[target]}'(으)로 바꿀 수 없습니다", 'invalid_transition')
 
 
+def _seconds(earlier, later):
+    return int((datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).total_seconds())
+
+
+def escalation_state(ticket, now, wait_minutes):
+    """None unless the ticket is escalated, or was closed after escalating. Times are from the server, so a wrong PC clock cannot change them."""
+    escalated_at = ticket.get('escalated_at')
+    if not escalated_at or ticket['status'] not in ('escalated', 'closed'):
+        return None
+    closed = ticket['status'] == 'closed'
+    replied_at = ticket.get('cert_reply_at')
+    stage = 'closed' if closed else 'replied' if replied_at else 'acked' if ticket.get('cert_ack_at') else 'ack_wait'
+    waiting = stage in ('ack_wait', 'acked')
+    # The clock stops once there is an answer or the ticket is closed.
+    elapsed = _seconds(escalated_at, replied_at or ticket['closed_at'] or now)
+    return dict(stage=stage, escalated_at=escalated_at, elapsed_seconds=max(0, elapsed), waiting_reply=waiting,
+                overdue=waiting and elapsed > wait_minutes * 60, wait_minutes=wait_minutes)
+
+
 class TicketStore:
-    def __init__(self, data_dir, migrations_dir=MIGRATIONS_DIR):
+    def __init__(self, data_dir, migrations_dir=MIGRATIONS_DIR, wait_minutes=30):
+        self.wait_minutes = wait_minutes
         self.data_dir = Path(data_dir)
         self.path = self.data_dir / 'soc.db'
         self.migrations_dir = Path(migrations_dir)
@@ -255,7 +279,29 @@ class TicketStore:
         by_key = {event['event_key']: event for event in events}
         for entry in history:
             entry['text'] = ticket_labels.history_text(entry, by_key)
-        return dict(ticket=ticket, events=events, history=history, response_requests=requests)
+        return dict(ticket=ticket, events=events, history=history, response_requests=requests,
+                    escalation=escalation_state(ticket, now_kst(), self.wait_minutes))
+
+    def escalations(self):
+        """Open escalations and those closed in the last few days, oldest first in each group."""
+        now = now_kst()
+        cutoff = (datetime.fromisoformat(now) - timedelta(days=RECENT_CLOSED_DAYS)).isoformat(timespec='seconds')
+        with self._read() as conn:
+            tickets = [dict(r) for r in conn.execute(
+                "SELECT * FROM tickets WHERE escalated_at IS NOT NULL AND (status='escalated' OR (status='closed' AND closed_at>=?)) ORDER BY escalated_at", (cutoff,))]
+            counts = {r['ticket_id']: r for r in conn.execute(
+                "SELECT ticket_id, COUNT(*) AS total, SUM(status='requested') AS open FROM response_requests GROUP BY ticket_id")}
+        rows = []
+        for ticket in tickets:
+            count = counts.get(ticket['id'])
+            rows.append(dict(id=ticket['id'], title=ticket['title'], severity=ticket['severity'], status=ticket['status'], assignee=ticket['assignee'],
+                             cert_ack_by=ticket['cert_ack_by'], cert_ack_at=ticket['cert_ack_at'], cert_reply_at=ticket['cert_reply_at'], closed_at=ticket['closed_at'],
+                             requests_total=count['total'] if count else 0, requests_open=count['open'] if count else 0,
+                             **escalation_state(ticket, now, self.wait_minutes)))
+        waiting = [r for r in rows if r['waiting_reply']]
+        return dict(rows=rows, stages=list(ESCALATION_STAGES), wait_minutes=self.wait_minutes, recent_closed_days=RECENT_CLOSED_DAYS,
+                    summary=dict(waiting_reply=len(waiting), ack_wait=sum(r['stage'] == 'ack_wait' for r in rows), overdue=sum(r['overdue'] for r in rows),
+                                 oldest_waiting_seconds=max((r['elapsed_seconds'] for r in waiting), default=None)))
 
     def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0):
         tests, values = [], []
@@ -287,9 +333,10 @@ class TicketStore:
             open_severity = {severity: 0 for severity in SEVERITIES}
             open_severity.update({r['severity']: r['n'] for r in conn.execute("SELECT severity, COUNT(*) AS n FROM tickets WHERE status!='closed' GROUP BY severity")})
             average = conn.execute("SELECT AVG((julianday(closed_at)-julianday(created_at))*86400) FROM tickets WHERE status='closed'").fetchone()[0]
+            waiting = conn.execute("SELECT COUNT(*) FROM tickets WHERE status='escalated' AND cert_reply IS NULL").fetchone()[0]
         return dict(by_status=by_status, open_total=sum(n for s, n in by_status.items() if s != 'closed'), open_by_severity=open_severity,
                     open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=by_status['closed'],
-                    avg_close_seconds=round(average) if average is not None else None)
+                    avg_close_seconds=round(average) if average is not None else None, escalations_waiting=waiting)
 
     def patch(self, ticket_id, changes, actor):
         at = now_kst()
@@ -375,7 +422,9 @@ class TicketStore:
             if ticket['verdict'] != 'true_positive':
                 raise TicketError(409, '정탐으로 판정한 티켓만 이관할 수 있습니다', 'verdict_required')
             text = _need_text(reason, '이관 사유를 입력하세요')
-            self._update(conn, ticket_id, at, status='escalated', escalation_reason=text)
+            # A new escalation starts over; what an earlier one received stays in the history.
+            self._update(conn, ticket_id, at, status='escalated', escalation_reason=text, escalated_at=at,
+                         cert_ack_by=None, cert_ack_at=None, cert_ack_note=None, cert_reply=None, cert_reply_at=None)
             self._log(conn, ticket_id, at, actor, 'escalate', ticket['status'], 'escalated', text)
         return self.get(ticket_id)
 
@@ -385,8 +434,26 @@ class TicketStore:
             ticket = self._ticket(conn, ticket_id)
             if ticket['status'] != 'escalated':
                 raise TicketError(409, 'CERT 회신은 이관 상태에서만 기록할 수 있습니다', 'invalid_transition')
-            self._update(conn, ticket_id, at, cert_reply=text)
+            # The wait ended with the first answer; a corrected reply does not restart it.
+            self._update(conn, ticket_id, at, cert_reply=text, cert_reply_at=ticket['cert_reply_at'] or at)
             self._log(conn, ticket_id, at, actor, 'cert_reply', ticket['cert_reply'], text)
+        return self.get(ticket_id)
+
+    def record_cert_ack(self, ticket_id, received_by, received_at, note, actor):
+        """Optional record that CERT took the case. A step inside 'escalated', not a status of its own."""
+        at = now_kst()
+        when = received_at or at
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] != 'escalated':
+                raise TicketError(409, 'CERT 접수 확인은 이관 상태에서만 기록할 수 있습니다', 'invalid_transition')
+            if _seconds(ticket['escalated_at'], when) < 0:
+                raise TicketError(409, '접수 시각은 이관 시각보다 앞설 수 없습니다', 'invalid_ack_time')
+            if _seconds(at, when) > ACK_FUTURE_MARGIN_SECONDS:
+                raise TicketError(409, '접수 시각이 현재보다 뒤입니다', 'invalid_ack_time')
+            self._update(conn, ticket_id, at, cert_ack_by=received_by, cert_ack_at=when, cert_ack_note=note or None)
+            self._log(conn, ticket_id, at, actor, 'cert_ack', ticket['cert_ack_by'], received_by,
+                      ticket_labels.kst_text(when) + (f' · {note}' if note else ''))
         return self.get(ticket_id)
 
     def close(self, ticket_id, reason, actor):

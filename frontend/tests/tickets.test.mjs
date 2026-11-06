@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileNameFrom} from '../src/api.js';
-import {durationText, eventDefaults, kstText, nextMenuIndex, reachedStages, reportName, reportUrl, ticketRules} from '../src/lib/tickets.js';
+import {durationText, elapsedText, escalationBanner, eventDefaults, kstText, nextMenuIndex, reachedStages, reportName, reportUrl, ticketRules} from '../src/lib/tickets.js';
 
 const ticket = (status, verdict = 'pending') => ({status, verdict});
 
@@ -75,4 +75,21 @@ test('the Korean file name wins over the plain fallback', () => {
   assert.equal(fileNameFrom(header, 'x'), 'FE-1-이관보고서.pdf');
   assert.equal(fileNameFrom('attachment; filename="a.md"', 'x'), 'a.md');
   assert.equal(fileNameFrom(null, 'x'), 'x');
+});
+
+test('elapsed time reads in minutes and hours', () => {
+  assert.equal(elapsedText(null), '—');
+  assert.equal(elapsedText(59), '0분');
+  assert.equal(elapsedText(1800), '30분');
+  assert.equal(elapsedText(5400), '1시간 30분');
+  assert.equal(elapsedText(90000), '1일 1시간');
+});
+
+test('the banner follows the sub-steps of an escalation', () => {
+  const state = (stage, overdue = false) => ({stage, elapsed_seconds: 1800, overdue});
+  assert.deepEqual(escalationBanner(state('ack_wait', true), 'escalated'), {text: 'CERT 이관됨 · 회신 대기 30분', overdue: true});
+  assert.equal(escalationBanner(state('acked'), 'escalated').text, 'CERT 이관됨 · 접수 확인 · 회신 대기 30분');
+  assert.deepEqual(escalationBanner(state('replied'), 'escalated'), {text: 'CERT 이관됨 · 회신 수신', overdue: false});
+  assert.equal(escalationBanner(state('closed'), 'closed'), null);
+  assert.equal(escalationBanner(null, 'investigating'), null);
 });

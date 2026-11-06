@@ -109,6 +109,8 @@ mv soc.db soc.db-wal soc.db-shm replaced-YYYYMMDD/ 2>/dev/null
 sudo systemctl start five-eyes-soc
 ```
 
+이관 현황의 기다림 기준은 `ESCALATION_WAIT_MINUTES`(기본 30분)이고 바꾸면 재시작이 필요합니다. 마이그레이션을 적용한 뒤 코드만 이전 버전으로 되돌리면 "DB가 코드보다 새로움"으로 티켓 API가 503이 됩니다(관제 화면은 유지). 이때는 `/var/lib/five-eyes-soc/backups/`의 적용 전 사본으로 위 복원 절차를 따릅니다.
+
 개발 시 백엔드는 8001로 실행하고 별도 터미널에서 `cd frontend && npx --yes pnpm@10.34.9 dev`를 실행합니다. Vite 5173이 `/api`만 백엔드로 프록시합니다. Splunk 자격증명은 Vite가 읽지 않습니다.
 
 ## 데모 확인

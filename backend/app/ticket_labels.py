@@ -6,7 +6,7 @@ ATTACK = dict(unknown='미확인', blocked='차단됨', attempted='시도만', s
 REQUEST = dict(requested='처리 대기', done='완료', rejected='거절')
 EXPORT_FORMAT = dict(md='Markdown', pdf='PDF')
 ACTION = dict(create='생성', status='상태 변경', field='항목 변경', comment='메모', attach_event='근거 추가', response_request='차단 요청',
-              response_update='차단 요청 처리', escalate='CERT 이관', cert_reply='CERT 회신', close='종결', reopen='재개', report_export='보고서 내보내기')
+              response_update='차단 요청 처리', escalate='CERT 이관', cert_ack='CERT 접수 확인', cert_reply='CERT 회신', close='종결', reopen='재개', report_export='보고서 내보내기')
 FIELD = dict(title='제목', summary='요약', severity='심각도', verdict='판정', assignee='담당', attack_success='공격 결과', recommendation='권고 조치')
 FIELD_VALUES = dict(severity=SEVERITY, verdict=VERDICT, attack_success=ATTACK)
 ENGINE = dict(snort='Snort', suricata='Suricata')
@@ -50,6 +50,8 @@ def history_text(entry, events_by_key):
         return _with_note(_change('처리 결과', before, after, REQUEST), note)
     if action == 'cert_reply':
         return after or ''
+    if action == 'cert_ack':
+        return _with_note(f'접수자: {after}', note)
     if action == 'report_export':
         return f'형식: {EXPORT_FORMAT[after]}' if after in EXPORT_FORMAT else '형식 미기록'
     return note or ''

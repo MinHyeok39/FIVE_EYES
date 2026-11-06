@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     frontend_dist: str = ''
     splunk_search_timeout_seconds: float = 60
     soc_data_dir: str = '/var/lib/five-eyes-soc'
+    escalation_wait_minutes: int = 30
 
 settings = Settings()
 MAX_CONCURRENT_SEARCHES = 3
@@ -54,7 +55,7 @@ cache = {}
 def open_ticket_store():
     """A database problem disables tickets only; the read-only monitoring screens keep working."""
     try:
-        store = TicketStore(settings.soc_data_dir)
+        store = TicketStore(settings.soc_data_dir, wait_minutes=settings.escalation_wait_minutes)
         store.migrate()
         return store
     except (OSError, sqlite3.Error, TicketDbError) as error:

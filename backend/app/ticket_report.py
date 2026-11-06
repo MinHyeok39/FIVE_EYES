@@ -22,6 +22,7 @@ def build_report(record, generated_at):
     """Plain values only. Escaping belongs to each renderer."""
     t, events, requests, history = record['ticket'], record['events'], record['response_requests'], record['history']
     first_seen = min((e['event_time'] for e in events), default=None)
+    ack = f"{t['cert_ack_by']} · {labels.kst_text(t['cert_ack_at'])}" + (f" · {t['cert_ack_note']}" if t['cert_ack_note'] else '') if t.get('cert_ack_at') else None
     by_key = {e['event_key']: e for e in events}
     return dict(
         grade=DOCUMENT_GRADE, ticket_id=t['id'], generated_at=labels.kst_text(generated_at), account=ACCOUNT_NOTE, status=labels.STATUS[t['status']],
@@ -29,7 +30,7 @@ def build_report(record, generated_at):
                   ('공격자 라벨', t['attacker_label']), ('담당', t['assignee']),
                   ('최초 탐지 시각', labels.kst_text(first_seen)),
                   ('접수까지 걸린 시간', labels.duration_text(_seconds_between(first_seen, t['created_at'])) if first_seen else None),
-                  ('접수 시각', labels.kst_text(t['created_at'])), ('갱신 시각', labels.kst_text(t['updated_at'])), ('종결 시각', labels.kst_text(t['closed_at']))],
+                  ('접수 시각', labels.kst_text(t['created_at'])), ('갱신 시각', labels.kst_text(t['updated_at'])), ('이관 시각', labels.kst_text(t.get('escalated_at'))), ('CERT 접수 확인', ack), ('종결 시각', labels.kst_text(t['closed_at']))],
         summary=t['summary'], escalation_reason=t['escalation_reason'],
         event_headers=('시각', '인덱스', '엔진', '동작', '출발지', '목적지', '포트', '프로토콜', '시그니처', 'SID', '유형', '동일 원문'),
         events=[(labels.kst_text(e['event_time']), e['index'], labels.ENGINE.get(e['engine'], e['engine']), e['detail'].get('action_label') or e['action'], e['src'], e['dst'], e['dport'], e['proto'],

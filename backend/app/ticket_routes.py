@@ -101,6 +101,12 @@ class CertReply(Body):
     text: LongRequired
 
 
+class CertAck(Body):
+    received_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    received_at: str | None = Field(None, max_length=40)
+    note: Reason = ''
+
+
 def require_same_origin(request: Request):
     """Credentials travel in a header the page sets, not a cookie, so this is a second layer: a cross-site page
     cannot set the custom header without a CORS preflight, and a browser's Origin must match the host it reached."""
@@ -152,6 +158,10 @@ def create_router(analyst, verify_events, parse_time, is_demo):
         fields = {**event_defaults(verified[0][1]), **body.model_dump(exclude={'event_keys'}, exclude_none=True)}
         return await run_in_threadpool(tickets.create, fields, [s for s, _ in verified], actor)
 
+    @router.get('/escalations')
+    def escalations(_: str = Depends(analyst), tickets=Depends(store)):
+        return tickets.escalations()
+
     @router.get('/tickets/stats')
     def ticket_stats(_: str = Depends(analyst), tickets=Depends(store)):
         return tickets.stats()
@@ -193,6 +203,11 @@ def create_router(analyst, verify_events, parse_time, is_demo):
     @router.post('/tickets/{ticket_id}/cert-reply')
     def cert_reply(ticket_id: TicketId, body: CertReply, actor: str = Depends(writer), tickets=Depends(store)):
         return tickets.record_cert_reply(ticket_id, body.text, actor)
+
+    @router.post('/tickets/{ticket_id}/cert-ack')
+    def cert_ack(ticket_id: TicketId, body: CertAck, actor: str = Depends(writer), tickets=Depends(store)):
+        received_at = epoch_to_kst(parse_time(body.received_at, 'earliest')) if body.received_at else None
+        return tickets.record_cert_ack(ticket_id, body.received_by, received_at, body.note, actor)
 
     @router.post('/tickets/{ticket_id}/close')
     def close(ticket_id: TicketId, body: ReasonBody, actor: str = Depends(writer), tickets=Depends(store)):
