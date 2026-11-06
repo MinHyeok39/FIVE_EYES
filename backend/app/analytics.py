@@ -86,24 +86,32 @@ KPI_BASIS = dict(
 )
 
 
+def _change(value, before):
+    """before=None: the previous period cannot be searched, which is different from a previous period of zero."""
+    if before is None:
+        return dict(value=value, previous=None, delta=None, delta_pct=None)
+    return dict(value=value, previous=before, delta=value - before, delta_pct=percent(value - before, before))
+
+
 def kpi(current, previous, f, estimates):
-    now_rows, old_rows = select(current, f), select(previous, f)
-    now_counts, old_counts = _counts(now_rows), _counts(old_rows)
+    """previous=None when that period is outside what Splunk lets this role read."""
+    now_rows = select(current, f)
+    old_rows = None if previous is None else select(previous, f)
+    now_counts = _counts(now_rows)
+    old_counts = None if old_rows is None else _counts(old_rows)
     cards = {}
     for key, value in now_counts.items():
-        before = old_counts[key]
-        cards[key] = dict(value=value, previous=before, delta=value - before, delta_pct=percent(value - before, before), basis=KPI_BASIS[key])
+        cards[key] = dict(_change(value, None if old_counts is None else old_counts[key]), basis=KPI_BASIS[key])
     cards['attack_attempts']['by_layer'] = attack_breakdown([r for r in now_rows if is_attacker_source(r)])
     cards['fw_block']['victim_targeted'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and str(r.get('to_victim')) == '1')
-    events_now, events_before = total(now_rows), total(old_rows)
+    events_now, events_before = total(now_rows), None if old_rows is None else total(old_rows)
     suricata = Counter()
     for row in now_rows:
         if row.get('engine') == 'suricata':
             suricata[row.get('n_action')] += count(row)
     excluded = sum(count(r) for r in select(current, Filters(attacker=f.attacker, iface=f.iface, action=f.action, src=f.src)) if real(r.get('system_rule')))
     return dict(cards=cards, excluded_system_events=excluded, estimated=estimate_summary(estimates),
-                total_events=dict(value=events_now, previous=events_before, delta=events_now - events_before,
-                                  delta_pct=percent(events_now - events_before, events_before), basis='세 인덱스 이벤트 합계. Snort 전송 중복 제거'),
+                total_events=dict(_change(events_now, events_before), basis='세 인덱스 이벤트 합계. Snort 전송 중복 제거'),
                 suricata_actions=[dict(action=a, label=action_label(a), hint=RULES.actions[a].get('hint'), count=suricata[a]) for a in ('Drop', 'wDrop', 'alert')],
                 nat_unknown_events=total(r for r in current if r.get('index') == 'fiveeyes_ids' and r.get('src_class') == NAT_UNKNOWN))
 

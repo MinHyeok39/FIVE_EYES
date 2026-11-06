@@ -15,6 +15,7 @@ const STATUS = {
   demo: ['DEMO · SAMPLE DATA', 'demo'],
   error: ['SPLUNK ERROR', 'failed'],
   input: ['입력값 오류', 'demo'],
+  too_many: ['결과 과다 · 기간 축소', 'demo'],
   connecting: ['CONNECTING', ''],
 };
 

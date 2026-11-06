@@ -73,10 +73,40 @@ def test_connect_failure_stays_a_network_error(client):
     assert r.status_code == 502 and '조회 시간 초과' not in r.json()['detail']
 
 
-def test_result_over_the_row_cap_fails_instead_of_returning_part(client):
+def test_result_over_the_row_cap_is_its_own_error(client):
     splunk(lambda request: rows_response(main.SEARCH_MAX_ROWS + 1))
     r = client.get('/api/funnel', headers=AUTH)
-    assert r.status_code == 502 and str(main.SEARCH_MAX_ROWS) in r.json()['detail']
+    assert r.status_code == 413 and '결과가 너무 많습니다' in r.json()['detail'] and '기간을 줄여' in r.json()['detail']
+
+
+class TrackedStream(httpx.AsyncByteStream):
+    """Splunk ends an export job when its connection closes, so every way out of search() must close it."""
+    def __init__(self, chunks, wait=0):
+        self.chunks, self.wait, self.closed = chunks, wait, False
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            yield chunk
+        await asyncio.sleep(self.wait)
+
+    async def aclose(self):
+        self.closed = True
+
+
+def test_connection_is_closed_when_the_search_times_out(client, monkeypatch):
+    monkeypatch.setattr(main.settings, 'splunk_search_timeout_seconds', 0.05)
+    stream = TrackedStream([b''], wait=5)
+    splunk(lambda request: httpx.Response(200, stream=stream))
+    assert client.get('/api/events', headers=AUTH).status_code == 504
+    assert stream.closed
+
+
+def test_connection_is_closed_when_the_row_cap_is_passed(client):
+    line = json.dumps({'preview': False, 'result': {'n': '1'}}).encode() + b'\n'
+    stream = TrackedStream([line] * (main.SEARCH_MAX_ROWS + 2), wait=5)
+    splunk(lambda request: httpx.Response(200, stream=stream))
+    assert client.get('/api/funnel', headers=AUTH).status_code == 413
+    assert stream.closed
 
 
 def test_row_cap_still_lets_the_nat_truncation_check_see_one_extra_row():
@@ -102,15 +132,34 @@ def test_rejected_range_never_reaches_splunk(client):
     assert r.status_code == 422 and '30일' in r.json()['detail'] and not calls
 
 
-def test_kpi_previous_period_past_the_lookback_is_rejected(client):
+def test_kpi_past_the_lookback_keeps_values_and_gives_up_the_comparison(client):
     """The previous period would be clipped by Splunk and look like a quiet week."""
-    splunk(lambda request: httpx.Response(200, text=''))
+    seen = []
+    def handler(request):
+        seen.append(int(parse_qs(request.content.decode())['earliest_time'][0]))
+        return httpx.Response(200, text='')
+    splunk(handler)
     now = int(time.time())
-    params = dict(earliest=str(now - 29 * DAY), latest=str(now - 23 * DAY))
-    assert client.get('/api/funnel', params=params, headers=AUTH).status_code == 200
-    main.result_cache.clear()
-    r = client.get('/api/kpi', params=params, headers=AUTH)
-    assert r.status_code == 422 and '30일' in r.json()['detail']
+    start = now - 29 * DAY
+    r = client.get('/api/kpi', params=dict(earliest=str(start), latest=str(now - 23 * DAY)), headers=AUTH)
+    assert r.status_code == 200 and r.json()['previous_earliest'] is None
+    assert seen and min(seen) == start  # the previous period was never searched
+    body = r.json()
+    for card in [*body['cards'].values(), body['total_events']]:
+        assert card['value'] == 0 and card['previous'] is None and card['delta'] is None and card['delta_pct'] is None and card['basis']
+
+
+def test_kpi_inside_the_lookback_still_compares(client):
+    seen = []
+    def handler(request):
+        seen.append(int(parse_qs(request.content.decode())['earliest_time'][0]))
+        return httpx.Response(200, text='')
+    splunk(handler)
+    now = int(time.time())
+    start, end = now - 10 * DAY, now - 9 * DAY
+    r = client.get('/api/kpi', params=dict(earliest=str(start), latest=str(end)), headers=AUTH)
+    assert r.status_code == 200 and r.json()['previous_earliest'] == start - DAY
+    assert start - DAY in seen and r.json()['total_events']['previous'] == 0
 
 
 def test_search_itself_refuses_more_than_fourteen_days(client):

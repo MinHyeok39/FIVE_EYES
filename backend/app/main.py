@@ -124,8 +124,11 @@ async def security_headers(request, call_next):
 # so a clipped range would look like a quiet period. The app refuses it first.
 SPLUNK_MAX_WINDOW_SECONDS = 14 * 86400
 SPLUNK_MAX_LOOKBACK_SECONDS = 30 * 86400
+# The clock moves between deciding to compare and the search itself; the search must not then trip the limit.
+COMPARE_MARGIN_SECONDS = 60
 # Largest answer any one search may return: NAT_ROW_LIMIT + 1 is how the NAT estimate detects truncation.
 # A cut aggregate would give wrong totals, so going over fails instead of returning part of the rows.
+# Leaving the block in search() closes the export connection, and Splunk ends and removes the job at once (checked on Splunk 9.4.0).
 SEARCH_MAX_ROWS = NAT_ROW_LIMIT + 1
 
 def check_search_range(earliest, latest, now=None):
@@ -165,7 +168,7 @@ async def search(spl, earliest, latest):
                                 row['_time'] = row.pop('epoch')
                             rows.append(row)
                             if len(rows) > SEARCH_MAX_ROWS:
-                                raise HTTPException(502, f'검색 결과가 상한 {SEARCH_MAX_ROWS}행을 넘었습니다. 기간을 줄이세요')
+                                raise HTTPException(413, f'결과가 너무 많습니다 (상한 {SEARCH_MAX_ROWS:,}행). 기간을 줄여 주세요')
                     return rows
         except HTTPException:
             raise
@@ -382,8 +385,13 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
 async def kpi(view: View = Depends(view_params)):
     dport = view.filters.dport
     previous = previous_window(view.window)
-    current, before, estimates = await asyncio.gather(cube_data('cube', view.window, dport), cube_data('cube', previous, dport), estimates_for(view.window))
-    return envelope(view, previous_earliest=previous.earliest, missing_indexes=missing_from(current),
+    # A previous period past the lookback limit would be clipped by Splunk and look quiet. The current values are still
+    # good, so only the comparison is given up: delta_pct=None shows as 비교 불가, like a previous period under 10 events.
+    comparable = previous.earliest >= int(time.time()) - SPLUNK_MAX_LOOKBACK_SECONDS + COMPARE_MARGIN_SECONDS
+    async def previous_rows():
+        return await cube_data('cube', previous, dport) if comparable else None
+    current, before, estimates = await asyncio.gather(cube_data('cube', view.window, dport), previous_rows(), estimates_for(view.window))
+    return envelope(view, previous_earliest=previous.earliest if comparable else None, missing_indexes=missing_from(current),
                     **analytics.kpi(current, before, view.filters, estimates))
 
 @app.get('/api/funnel', dependencies=[Depends(analyst)])

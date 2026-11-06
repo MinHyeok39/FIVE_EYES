@@ -6,6 +6,7 @@ import Link from '../components/Link';
 import {arcsFromWorld} from '../lib/globeMath';
 import {CHART, deltaText, num} from '../lib/format';
 import {useApi} from '../lib/useApi';
+import {RESULT_TOO_LARGE} from '../lib/status';
 
 // The intro always shows the last 24 hours with system traffic excluded, whatever the console filters are.
 const QUERY = 'range=24h&exclude_system=true';
@@ -145,7 +146,8 @@ export default function IntroPage({auth, search}) {
   const failed = [kpi, attackers, detections, funnel, trend, world].some(s => s.error && !(s.errorStatus >= 400 && s.errorStatus < 500));
   const mode = kpi.data?.mode;
   const sensorText = world.data ? (online ? 'World 센서 연결' : 'World 센서 미연결') : world.error ? 'World 센서 상태 없음' : 'World 센서 확인 중';
-  const liveText = failed ? 'SPLUNK ERROR' : mode === 'DEMO' ? 'DEMO · 샘플 데이터' : mode === 'LIVE' ? 'LIVE · Splunk 연동' : '연결 중';
+  const tooMany = [kpi, attackers, detections, funnel, trend, world].some(s => s.errorStatus === RESULT_TOO_LARGE);
+  const liveText = failed ? 'SPLUNK ERROR' : tooMany ? '결과 과다 · 기간을 줄여 주세요' : mode === 'DEMO' ? 'DEMO · 샘플 데이터' : mode === 'LIVE' ? 'LIVE · Splunk 연동' : '연결 중';
   const total = kpi.data?.total_events;
   const delta = deltaText(total);
   const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Seoul'});

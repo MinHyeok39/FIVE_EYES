@@ -6,6 +6,7 @@ import FilterBar from './FilterBar';
 import TopBar, {MENU} from './TopBar';
 import {ConsoleContext} from '../lib/console';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
+import {connectionStatus} from '../lib/status';
 import {date, sidTerm} from '../lib/format';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
@@ -62,9 +63,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const mode = answered.find(d => d.mode)?.mode?.toLowerCase();
   const lastSearch = answered.map(d => d.generated_at).filter(Boolean).sort().at(-1);
   const missing = [...new Set(answered.flatMap(d => d.missing_indexes || []))];
-  // A rejected filter value (4xx) says nothing about Splunk; only a failed search (5xx) or lost connection does.
-  const splunkFailed = states.some(s => s.error && !(s.errorStatus >= 400 && s.errorStatus < 500));
-  const status = splunkFailed ? 'error' : mode || (failure ? 'input' : 'connecting');
+  const status = connectionStatus(states, mode);
   const title = MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   const linkQuery = withQuery('', filterParams(filters));
   const Page = PAGES[pathname];
