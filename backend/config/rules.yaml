@@ -108,4 +108,4 @@ world:
   index: fiveeyes_honeypot
   src_field: src_ip
   sensor: { label: World 센서, lat: null, lon: null }
-  lab: { label: FIVE EYES, lat: 37.5665, lon: 126.978 }
+  lab: { label: FIVE_EYES, lat: 37.5665, lon: 126.978 }

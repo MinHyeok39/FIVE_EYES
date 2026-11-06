@@ -173,7 +173,7 @@ export default function IntroPage({auth, search}) {
             <span className={'hud-status' + (failed ? ' failed' : '')}><i />{liveText} · {sensorText}</span>
           </div>
           <div className="hud-left">
-            <HudPanel title="공격자 IP" subtitle="Top5 · LAB">
+            <HudPanel title="공격자 IP" subtitle="Top5">
               <Rows state={attackers} rows={d => [
                 ...d.attacker_ips.top.map(t => <Row key={t.ip} ip={t.ip} label={t.label} value={t.count} title={d.attacker_ips.basis} />),
                 ...(d.attacker_ips.nat_row.count ? [<Row key="nat" ip={d.attacker_ips.nat_row.ips.join(', ')} label="출발지 불명(NAT)" value={d.attacker_ips.nat_row.count} title="NAT로 공격자를 구분할 수 없는 건수. 순위에 넣지 않음" />] : []),
@@ -195,7 +195,7 @@ export default function IntroPage({auth, search}) {
             <TrendPanel title="탐지 장비별 이벤트 추이" state={trend} pick={d => d.detection} series={DETECTION_SERIES} />
             <TrendPanel title="방화벽 세션 추이" state={trend} pick={d => d.firewall} series={FIREWALL_SERIES} />
           </div>
-          <p className="hud-footnote">FIVE_EYES Security LAB · 데이터 Splunk ({WORLD_INDEXES}) · {sensorText} · 지도 데이터: Natural Earth</p>
+          <p className="hud-footnote">FIVE_EYES Security · 데이터 Splunk ({WORLD_INDEXES}) · {sensorText} · 지도 데이터: Natural Earth</p>
         </div>
       )}
       {panelsHidden && <p className="hud-footnote">지도 데이터: Natural Earth</p>}

@@ -84,13 +84,13 @@ function AttackerStatus({state, quality, search}) {
 function Center({funnel, feed}) {
   const {eventsHref} = useConsole();
   return (
-    <Panel title="LAB 공격 경로 맵" subtitle="공격자 → pfSense 방어 계층 → Victim · 선 색 = 공격 유형 묶음" className="center-panel">
+    <Panel title="공격 경로 맵" subtitle="공격자 → pfSense 방어 계층 → Victim · 선 색 = 공격 유형 묶음" className="center-panel">
       <Load state={funnel}>{f => {
         return (
           <>
             <div className="center-boxes">
               <div className="inner-box">
-                <div className="inner-head"><b>{feed.data?.title || 'LAB 공격 피드'}</b></div>
+                <div className="inner-head"><b>{feed.data?.title || '공격 피드'}</b></div>
                 <Load state={feed}>{d => (d.rows.length ? d.rows.slice(0, 4).map((r, i) => (
                   <Link className="feed-row" key={i} to={eventsHref({}, {source: 'fiveeyes_ids', q: sidTerm(r)})} title={r.summary}>
                     <i style={{background: typeColor(r.threat_type)}} />

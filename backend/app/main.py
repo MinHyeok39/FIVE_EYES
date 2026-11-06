@@ -454,7 +454,7 @@ async def feed(view: View = Depends(view_params)):
     else:
         key = ('feed', view.window.key, filters)
         rows = await cached(key, lambda: search(feed_query(filters), view.window.earliest, view.window.latest))
-    return envelope(view, title='LAB 공격 피드', rows=with_event_keys([analytics.decorate(r, estimates) for r in rows]))
+    return envelope(view, title='공격 피드', rows=with_event_keys([analytics.decorate(r, estimates) for r in rows]))
 
 @app.get('/api/world', dependencies=[Depends(analyst)])
 async def world(view: View = Depends(view_params)):

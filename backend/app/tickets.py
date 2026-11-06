@@ -100,7 +100,7 @@ def normalize_block_target(target, confirm_internal):
         return text, False
     internal = address.is_private or text in set(RULES.known_hosts) or text in (RULES.victim, RULES.siem, RULES.wan_vip)
     if internal and not confirm_internal:
-        raise TicketError(409, f'{text}은(는) 내부·LAB 주소입니다. 차단하면 LAB 통신이 끊길 수 있습니다. 확인 후 다시 요청하세요',
+        raise TicketError(409, f'{text}은(는) 내부 주소입니다. 차단하면 내부 통신이 끊길 수 있습니다. 확인 후 다시 요청하세요',
                           'confirm_internal')
     return text, internal
 

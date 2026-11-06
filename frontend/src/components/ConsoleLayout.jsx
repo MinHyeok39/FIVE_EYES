@@ -88,7 +88,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
               <div>
                 <h1>{title}</h1>
                 <span className="subline">
-                  FIVE_EYES LAB · {ticketRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
+                  FIVE_EYES · {ticketRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>
                 </span>
               </div>
