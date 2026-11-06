@@ -118,7 +118,7 @@ curl --user analyst 'http://127.0.0.1:8001/api/events?range=24h&source=fiveeyes_
 
 통합 승인 체크: (1) 기간/소스/문자열 검색 및 다음 페이지, (2) SID 클릭으로 IDS 검색, (3) 상세 원본 로그와 필드, (4) 허용되지 않은 Origin에 CORS 헤더 없음, (5) 인증 없는 API는 401, (6) 잘못된 서버 인증은 502이고 비밀 미노출, (7) Splunk 중단 시 오류 표시 및 데모 전환 없음, (8) 개발자 도구에서 Splunk 토큰이 브라우저 요청/번들에 없는지 확인.
 
-45초 read timeout과 8MB 응답 상한을 적용합니다. 대규모 7일 검색은 Splunk 역할 quota와 환경 성능에 맞춰 튜닝하세요. Splunk 검색 경고가 있으면 부분 통계를 정상 수치로 표시하지 않고 실패 처리합니다.
+검색 한 건마다 제한 시간 60초(`SPLUNK_SEARCH_TIMEOUT_SECONDS`, 넘으면 HTTP 504 "조회 시간 초과"), 동시 검색 3건, 결과 5,001행(넘으면 502), 응답 8MB 상한을 적용합니다. 한 번에 14일을 넘거나 현재부터 30일보다 앞선 기간은 Splunk가 조용히 잘라 0건처럼 보일 수 있어 앱이 먼저 422로 거부합니다(`soc_reader`의 `srchTimeWin`·`srchTimeEarliest`와 같은 값). 직전 기간 비교가 필요한 KPI는 직전 기간의 시작도 이 한도 안에 있어야 합니다. Splunk 검색 경고가 있으면 부분 통계를 정상 수치로 표시하지 않고 실패 처리합니다.
 
 공식 REST Search API 기준: [Splunk Enterprise Search endpoints](https://help.splunk.com/en/splunk-enterprise/rest-api-reference/9.4/search-endpoints/search-endpoint-descriptions). 서버는 POST `/services/search/jobs/export`, `output_mode=json`, `earliest_time`/`latest_time`을 사용하고 줄 단위 JSON의 최종 결과만 읽습니다.
 

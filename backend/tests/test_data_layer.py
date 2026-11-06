@@ -1,6 +1,7 @@
 import base64
 import json
 import re
+from datetime import datetime, timedelta
 import time
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from app import analytics, main
 from app.queries import (BASE, CUBES, EXTRACT, FW_FIELDS, NORMALIZE, SNORT_DEDUP, Filters, cube_query, event_query, feed_query, filter_where,
                          group_rows, nat_rows_query, overview_queries, world_query)
-from app.settings_rules import (CONFIG_DIR, ConfigError, RULES, classify_source, classify_threat, load_rules, normalize, parse_filterlog,
+from app.settings_rules import (CONFIG_DIR, ConfigError, KST, RULES, classify_source, classify_threat, load_rules, normalize, parse_filterlog,
                                 service_name, severity_of, system_rule_of)
 
 PASSWORD = 'test-only-password-12345'
@@ -414,7 +415,9 @@ def test_custom_range_reaches_splunk_as_integer_epochs(live_client):
     body = live_client.get('/api/funnel', params=dict(earliest=str(start), latest=str(end)), headers=AUTH).json()
     assert body['earliest'] == start and body['latest'] == end
     assert seen and all(s['earliest_time'] == [str(start)] and s['latest_time'] == [str(end)] for s in seen)
-    iso = live_client.get('/api/funnel', params=dict(earliest='2026-11-04T10:00:00', latest='2026-11-04T11:00:00+09:00'), headers=AUTH).json()
+    # Relative dates: a fixed date would pass the 30-day lookback limit as the calendar moves on.
+    day = (datetime.now(KST) - timedelta(days=2)).strftime('%Y-%m-%d')
+    iso = live_client.get('/api/funnel', params=dict(earliest=day + 'T10:00:00', latest=day + 'T11:00:00+09:00'), headers=AUTH).json()
     assert iso['latest'] - iso['earliest'] == 3600
 
 

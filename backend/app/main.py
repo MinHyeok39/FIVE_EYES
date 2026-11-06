@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     dashboard_password: str = ''
     cors_origins: str = 'http://localhost:5173,http://127.0.0.1:5173'
     frontend_dist: str = ''
+    splunk_search_timeout_seconds: float = 60
 
 settings = Settings()
 gate = asyncio.Semaphore(3)
@@ -55,7 +56,7 @@ async def lifespan(app):
     headers = {'Authorization': 'Bearer ' + settings.splunk_token} if settings.splunk_token else {}
     auth = None if settings.splunk_token else httpx.BasicAuth(settings.splunk_username, settings.splunk_password)
     async with httpx.AsyncClient(base_url=settings.splunk_url.rstrip('/'), verify=verify, headers=headers,
-                                auth=auth, timeout=httpx.Timeout(45, connect=5), trust_env=False) as client:
+                                auth=auth, timeout=httpx.Timeout(settings.splunk_search_timeout_seconds + 5, connect=5), trust_env=False) as client:
         app.state.splunk = client
         yield
 
@@ -90,35 +91,57 @@ async def security_headers(request, call_next):
     response.headers['Referrer-Policy'] = 'no-referrer'
     return response
 
+# Mirror the soc_reader role limits (srchTimeWin, srchTimeEarliest). Splunk clips a wider request without an error,
+# so a clipped range would look like a quiet period. The app refuses it first.
+SPLUNK_MAX_WINDOW_SECONDS = 14 * 86400
+SPLUNK_MAX_LOOKBACK_SECONDS = 30 * 86400
+# Largest answer any one search may return: NAT_ROW_LIMIT + 1 is how the NAT estimate detects truncation.
+# A cut aggregate would give wrong totals, so going over fails instead of returning part of the rows.
+SEARCH_MAX_ROWS = NAT_ROW_LIMIT + 1
+
+def check_search_range(earliest, latest, now=None):
+    now = int(time.time()) if now is None else now
+    if latest - earliest > SPLUNK_MAX_WINDOW_SECONDS:
+        raise HTTPException(422, '한 번에 조회할 수 있는 기간은 최대 14일입니다')
+    if earliest < now - SPLUNK_MAX_LOOKBACK_SECONDS:
+        raise HTTPException(422, '조회 시작 시각은 현재부터 30일 이내여야 합니다')
+
 async def search(spl, earliest, latest):
+    check_search_range(int(earliest), int(latest))
     async with gate:
+        # The clock starts after the gate: waiting for a free search slot is not Splunk being slow.
         try:
-            async with app.state.splunk.stream('POST', '/services/search/jobs/export', data={
-                'search': spl, 'earliest_time': str(earliest), 'latest_time': str(latest), 'output_mode': 'json',
-            }) as r:
-                if r.status_code in (401, 403):
-                    raise HTTPException(502, 'Splunk authentication or search role denied')
-                if r.status_code != 200:
-                    raise HTTPException(502, f'Splunk search HTTP {r.status_code}')
-                rows, size = [], 0
-                async for line in r.aiter_lines():
-                    size += len(line)
-                    if size > 8_000_000:
-                        raise HTTPException(502, 'Splunk response exceeds safety limit; shorten time range')
-                    if not line.strip():
-                        continue
-                    item = json.loads(line)
-                    if any(m.get('type') in ('ERROR', 'FATAL', 'WARN') for m in item.get('messages', [])):
-                        raise HTTPException(502, 'Splunk reported an incomplete search; inspect server search logs')
-                    if item.get('result') is not None and not item.get('preview'):
-                        row = item['result']
-                        # _time has special display formatting in Splunk exports; use a numeric alias.
-                        if 'epoch' in row:
-                            row['_time'] = row.pop('epoch')
-                        rows.append(row)
-                return rows
+            async with asyncio.timeout(settings.splunk_search_timeout_seconds):
+                async with app.state.splunk.stream('POST', '/services/search/jobs/export', data={
+                    'search': spl, 'earliest_time': str(earliest), 'latest_time': str(latest), 'output_mode': 'json',
+                }) as r:
+                    if r.status_code in (401, 403):
+                        raise HTTPException(502, 'Splunk authentication or search role denied')
+                    if r.status_code != 200:
+                        raise HTTPException(502, f'Splunk search HTTP {r.status_code}')
+                    rows, size = [], 0
+                    async for line in r.aiter_lines():
+                        size += len(line)
+                        if size > 8_000_000:
+                            raise HTTPException(502, 'Splunk response exceeds safety limit; shorten time range')
+                        if not line.strip():
+                            continue
+                        item = json.loads(line)
+                        if any(m.get('type') in ('ERROR', 'FATAL', 'WARN') for m in item.get('messages', [])):
+                            raise HTTPException(502, 'Splunk reported an incomplete search; inspect server search logs')
+                        if item.get('result') is not None and not item.get('preview'):
+                            row = item['result']
+                            # _time has special display formatting in Splunk exports; use a numeric alias.
+                            if 'epoch' in row:
+                                row['_time'] = row.pop('epoch')
+                            rows.append(row)
+                            if len(rows) > SEARCH_MAX_ROWS:
+                                raise HTTPException(502, f'검색 결과가 상한 {SEARCH_MAX_ROWS}행을 넘었습니다. 기간을 줄이세요')
+                    return rows
         except HTTPException:
             raise
+        except (TimeoutError, httpx.ReadTimeout, httpx.WriteTimeout):
+            raise HTTPException(504, f'조회 시간 초과 ({settings.splunk_search_timeout_seconds:g}초). 기간을 줄이거나 다시 시도하세요')
         except (httpx.HTTPError, ValueError):
             raise HTTPException(502, 'Splunk TLS/network/response failure; verify route, CA and 8089')
 
@@ -169,6 +192,7 @@ def make_window(range, earliest, latest):
             raise HTTPException(422, '종료 시각이 현재 시각보다 뒤입니다')
         if end - start > MAX_CUSTOM_SECONDS:
             raise HTTPException(422, '사용자 지정 기간은 최대 7일입니다')
+        check_search_range(start, end, now)
         return Window(start, end, bucket_for(end - start), f'{start}-{end}')
     return Window(now - SECONDS[range], now, BUCKETS[range], range)
 
