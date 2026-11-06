@@ -34,13 +34,10 @@ export const HISTORY_ACTIONS = {
   create: '생성', status: '상태 변경', field: '항목 변경', comment: '메모', attach_event: '근거 추가', response_request: '차단 요청',
   response_update: '차단 요청 처리', escalate: 'CERT 이관', cert_reply: 'CERT 회신', close: '종결', reopen: '재개', report_export: '보고서 내보내기',
 };
-export const FIELD_NAMES = {title: '제목', summary: '요약', severity: '심각도', verdict: '판정', assignee: '담당', attack_success: '공격 결과', recommendation: '권고 조치'};
-const VALUE_LABELS = {...STATUSES, ...SEVERITIES, ...VERDICTS, ...ATTACK_RESULTS, ...REQUEST_STATUSES};
 export const MAX_EVENTS = 50;
 
 export const ticketHref = (id, search = '') => `/console/tickets/${id}${search}`;
 export const kstText = iso => (iso ? iso.slice(0, 19).replace('T', ' ') : '—');
-export const valueLabel = value => VALUE_LABELS[value]?.label ?? value;
 
 /** Null means nothing has been closed yet: that is "no record", never zero. */
 export function durationText(seconds) {

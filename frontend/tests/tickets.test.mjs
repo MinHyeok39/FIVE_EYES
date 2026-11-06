@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {durationText, eventDefaults, kstText, reachedStages, ticketRules, valueLabel} from '../src/lib/tickets.js';
+import {durationText, eventDefaults, kstText, reachedStages, ticketRules} from '../src/lib/tickets.js';
 
 const ticket = (status, verdict = 'pending') => ({status, verdict});
 
@@ -56,10 +56,4 @@ test('an unhandled block request stops closing', () => {
   const open = [{status: 'requested'}, {status: 'done'}];
   assert.match(ticketRules(ticket('response_requested', 'true_positive'), open).closeBlock, /1건/);
   assert.equal(ticketRules(ticket('response_requested', 'true_positive'), [{status: 'rejected'}]).closeBlock, '');
-});
-
-test('value labels read as words and unknown values stay visible', () => {
-  assert.equal(valueLabel('true_positive'), '정탐');
-  assert.equal(valueLabel('escalated'), 'CERT 이관');
-  assert.equal(valueLabel('10.10.10.100'), '10.10.10.100');
 });

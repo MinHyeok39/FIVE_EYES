@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from . import ticket_labels
 from .settings_rules import KST, RULES
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
@@ -21,7 +22,7 @@ SEVERITIES = ('critical', 'high', 'medium', 'low')
 VERDICTS = ('pending', 'true_positive', 'false_positive', 'benign')
 STATUSES = ('new', 'investigating', 'response_requested', 'escalated', 'closed')
 ATTACK_RESULTS = ('unknown', 'blocked', 'attempted', 'succeeded')
-STATUS_LABELS = dict(new='접수', investigating='분석 중', response_requested='대응 요청', escalated='CERT 이관', closed='종결')
+STATUS_LABELS = ticket_labels.STATUS
 TRANSITIONS = {
     'new': {'investigating'},
     'investigating': {'response_requested', 'escalated', 'closed'},
@@ -251,6 +252,9 @@ class TicketStore:
         for event in events:
             event['detail'] = json.loads(event.pop('detail_json'))
             event['index'] = event.pop('event_index')
+        by_key = {event['event_key']: event for event in events}
+        for entry in history:
+            entry['text'] = ticket_labels.history_text(entry, by_key)
         return dict(ticket=ticket, events=events, history=history, response_requests=requests)
 
     def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0):
@@ -411,9 +415,8 @@ class TicketStore:
             self._log(conn, ticket_id, at, actor, 'reopen', 'closed', 'investigating', text)
         return self.get(ticket_id)
 
-    def record_report_export(self, ticket_id, actor):
-        """History only: exporting changes no ticket field, so updated_at stays."""
+    def record_report_export(self, ticket_id, export_format, actor):
+        """Called after the file exists, so a failed export leaves no record. Changes no ticket field: updated_at stays."""
         with self._write() as conn:
             self._ticket(conn, ticket_id)
-            self._log(conn, ticket_id, now_kst(), actor, 'report_export')
-        return self.get(ticket_id)
+            self._log(conn, ticket_id, now_kst(), actor, 'report_export', to_value=export_format)

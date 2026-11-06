@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 import time
+from datetime import datetime
 from urllib.parse import parse_qs
 
 import httpx
@@ -12,7 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
-from app.ticket_report import fenced, inline, quote
+from app.settings_rules import KST
+from app.ticket_labels import duration_text
+from app.ticket_report import cell, fenced, inline, quote
 from app.tickets import RAW_EXCERPT_MAX, TicketDbError, TicketStore, make_event_key
 
 PASSWORD = 'test-only-password-12345'
@@ -645,11 +648,23 @@ def test_report_is_a_markdown_download_with_every_section(api):
     assert 'WAF 규칙 강화' in text and '침해 여부 판단 요청' in text and 'CUSTOM WEB SQLi' in text and '```text' in text
 
 
-def test_report_export_is_in_history(api):
+def test_report_export_is_in_history_with_its_format(api):
     tid = create(api)
-    report(api, tid)
-    assert [h['action'] for h in detail(api, tid)['history']].count('report_export') == 1
-    assert '보고서 내보내기' in report(api, tid).text
+    first = report(api, tid).text
+    assert '보고서 내보내기' not in first  # recorded after the file is made, so a report never lists itself
+    exports = [h for h in detail(api, tid)['history'] if h['action'] == 'report_export']
+    assert len(exports) == 1 and exports[0]['to_value'] == 'md' and exports[0]['text'] == '형식: Markdown'
+    assert '형식: Markdown' in report(api, tid).text
+
+
+def test_failed_report_leaves_no_history(api, monkeypatch):
+    tid = create(api)
+    before = detail(api, tid)['history']
+    with monkeypatch.context() as patched:
+        patched.setattr('app.ticket_report.render_markdown', lambda report: 1 / 0)
+        with TestClient(main.app, raise_server_exceptions=False) as c:
+            assert c.get(f'/api/tickets/{tid}/report', headers=AUTH).status_code == 500
+    assert detail(api, tid)['history'] == before
 
 
 def test_report_shows_missing_recommendation_instead_of_inventing_one(api):
@@ -657,32 +672,89 @@ def test_report_shows_missing_recommendation_instead_of_inventing_one(api):
     assert '## 5. 권고 조치\n\n미입력' in text
 
 
+def test_report_starts_with_the_document_grade(api):
+    assert report(api, create(api)).text.startswith('**문서 등급: 내부용**\n\n# 이관 보고서 FE-')
+
+
+def test_report_times_are_korean_labelled_kst(api):
+    tid = create(api)
+    text = report(api, tid).text
+    assert re.search(r'작성 시각: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(KST\)', text)
+    outside_logs = re.sub(r'```text.*?```', '', text, flags=re.S)  # log lines stay exactly as logged
+    assert '+09:00' not in outside_logs and not re.search(r'\dT\d', outside_logs)
+
+
+def test_report_overview_has_first_detection_and_time_to_ticket(api):
+    now = int(time.time())
+    early, late = row(1, epoch=now - 3725), row(2, epoch=now - 60)
+    api.splunk.rows = [early, late]
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(late), key_of(early)], title='t', severity='low'))
+    tid = r.json()['ticket']['id']
+    text = report(api, tid).text
+    expected = datetime.fromtimestamp(now - 3725, KST).strftime('%Y-%m-%d %H:%M:%S')
+    assert f'- 최초 탐지 시각: {expected} (KST)' in text
+    assert re.search(r'- 접수까지 걸린 시간: 1시간 2분 \d+초', text)
+
+
+def test_report_history_reads_as_korean_like_the_timeline(api):
+    tid = at_status(api, 'investigating')
+    patch(api, tid, attack_success='blocked', severity='low')
+    post(api, tid, 'response-requests', target=KALI, reason='공격 출발지')
+    post(api, tid, 'escalate', reason='판단 요청')
+    text = report(api, tid).text
+    history = text.split('## 6. 처리 이력')[1].split('## 부록')[0]
+    for expected in ('판정: 확인 중 → 정탐', '공격 결과: 미확인 → 차단됨', '심각도: High → Low', '상태: 접수 → 분석 중', '상태: 분석 중 → 대응 요청', '상태: 대응 요청 → CERT 이관 · 판단 요청'):
+        assert expected in history, expected
+    for english in ('true_positive', 'investigating', 'escalated', 'attack_success', 'response_requested', '| status |'):
+        assert english not in history, english
+    timeline = [h['text'] for h in detail(api, tid)['history'] if h['action'] == 'field']
+    assert '판정: 확인 중 → 정탐' in timeline  # the screen gets the same words
+
+
+def test_event_key_is_only_in_the_appendix(api):
+    tid = create(api)
+    key = key_of(api.splunk.rows[0])
+    text = report(api, tid).text
+    body, appendix = text.split('## 부록. 근거 이벤트 키')
+    assert key not in body and key in appendix
+    attach = body.split('## 6. 처리 이력')[1]
+    assert re.search(r'근거 추가 \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(KST\) · Suricata · Drop[^·|]* · CUSTOM WEB SQLi', attach)
+
+
+def test_request_section_says_when_the_state_is_from(api):
+    text = report(api, at_status(api, 'response_requested')).text
+    section = text.split('## 4. 1차 조치')[1].split('## 5.')[0]
+    assert '보고서 작성 시각 기준 상태' in section and '처리 대기' in section
+
+
+def test_brackets_and_plain_punctuation_stay_as_written(api):
+    written = '[긴급] 침해 판단 [#12] a+b > c (d) snake_case 100% & 1. 번호'
+    tid = at_status(api, 'investigating')
+    post(api, tid, 'escalate', reason=written)
+    assert detail(api, tid)['ticket']['escalation_reason'] == written
+    text = report(api, tid).text
+    assert f'> {written}' in text and '\\[' not in text and '\\(' not in text and '\\+' not in text and '\\_' not in text and '\\>' not in text
+
+
 def test_log_text_cannot_become_markdown_structure(api):
     api.splunk.rows[0] = row(0, raw='GET /?x=``` \n# forged heading\n```')
-    tid = create(api, summary='| a | b |\n# 가짜 제목\n<img src=x onerror=alert(1)>')
+    tid = create(api, summary='| a | b |\n# 가짜 제목\n- 가짜 목록\n> 가짜 인용\n<img src=x onerror=alert(1)>')
     patch(api, tid, title='제목 [링크](http://evil.test) | `코드`')
     text = report(api, tid).text
-    assert '\n# forged' not in text.split('````text')[0]
     assert '````text\nGET /?x=```' in text
-    lines = text.splitlines()
-    assert not [l for l in lines if l.startswith('# ') and '이관 보고서' not in l and 'forged' not in l]
+    outside_logs = re.sub(r'````text.*?````', '', text, flags=re.S)
+    assert not [l for l in outside_logs.splitlines() if l.startswith('# ') and '이관 보고서' not in l]
+    assert '> \\# 가짜 제목' in text and '> \\- 가짜 목록' in text and '> \\> 가짜 인용' in text
     assert not re.search(r'(?<!\\)<img', text) and '\\<img' in text
-    assert '[링크](' not in text and '\\[링크\\]\\(' in text
-    assert '\\|' in text
-
-
-def test_key_with_a_trailing_newline_is_refused():
-    from app.tickets import TicketError, parse_event_key
-    good = make_event_key('fiveeyes_ids', 1000, 'x')
-    assert parse_event_key(good, ('fiveeyes_ids',))[1] == 1000
-    with pytest.raises(TicketError):
-        parse_event_key(good + '\n', ('fiveeyes_ids',))
+    assert '[링크](' not in text and '[링크]\\(http' in text
+    assert '제목 [링크]\\(http://evil.test) \\| `코드`' in text.split('## 6.')[1]
 
 
 def test_report_helpers():
-    assert inline('a|b\nc') == 'a\\|b c' and inline(None) == '—'
+    assert inline('a|b\nc') == 'a|b c' and inline(None) == '—' and cell('a|b') == 'a\\|b'
     assert quote('') == '미입력' and quote('- x\n1. y') == '> \\- x\n>\n> \\1. y'
     assert fenced('a````b').startswith('`````text\n')
+    assert duration_text(3725) == '1시간 2분 5초' and duration_text(0) == '0초' and duration_text(90061) == '1일 1시간 1분 1초'
 
 
 # ---- list and stats

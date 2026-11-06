@@ -1,0 +1,69 @@
+"""Korean wording of ticket values and history, in one place: the screen timeline and both report formats use it."""
+STATUS = dict(new='접수', investigating='분석 중', response_requested='대응 요청', escalated='CERT 이관', closed='종결')
+SEVERITY = dict(critical='Critical', high='High', medium='Medium', low='Low')
+VERDICT = dict(pending='확인 중', true_positive='정탐', false_positive='오탐', benign='정상 행위')
+ATTACK = dict(unknown='미확인', blocked='차단됨', attempted='시도만', succeeded='성공')
+REQUEST = dict(requested='처리 대기', done='완료', rejected='거절')
+EXPORT_FORMAT = dict(md='Markdown', pdf='PDF')
+ACTION = dict(create='생성', status='상태 변경', field='항목 변경', comment='메모', attach_event='근거 추가', response_request='차단 요청',
+              response_update='차단 요청 처리', escalate='CERT 이관', cert_reply='CERT 회신', close='종결', reopen='재개', report_export='보고서 내보내기')
+FIELD = dict(title='제목', summary='요약', severity='심각도', verdict='판정', assignee='담당', attack_success='공격 결과', recommendation='권고 조치')
+FIELD_VALUES = dict(severity=SEVERITY, verdict=VERDICT, attack_success=ATTACK)
+ENGINE = dict(snort='Snort', suricata='Suricata')
+INDEX = dict(fiveeyes_fw='방화벽', fiveeyes_ids='IDS/IPS', fiveeyes_web='웹')
+EMPTY = '없음'
+
+
+def _change(name, before, after, values=None):
+    values = values or {}
+    shown = lambda v: EMPTY if v in (None, '') else values.get(v, v)
+    return f'{name}: {shown(before)} → {shown(after)}'
+
+
+def _with_note(text, note):
+    return f'{text} · {note}' if note else text
+
+
+def event_line(event):
+    """When, seen by what, what it did, what it was. event_key is for machines and stays in the report's appendix."""
+    detail = event.get('detail') or {}
+    who = ENGINE.get(event.get('engine')) or INDEX.get(event.get('index')) or event.get('index') or '—'
+    return ' · '.join(str(v) for v in (kst_text(event.get('event_time')), who, detail.get('action_label') or event.get('action') or '—',
+                                       event.get('signature') or detail.get('summary') or '—'))
+
+
+def history_text(entry, events_by_key):
+    """What one history row says, without the action name, which is shown next to it."""
+    action, before, after, note = entry['action'], entry['from_value'], entry['to_value'], entry['note']
+    if action == 'create':
+        return note or ''
+    if action == 'field':
+        return _change(FIELD.get(note, note), before, after, FIELD_VALUES.get(note))
+    if action == 'attach_event':
+        event = events_by_key.get(after)
+        return event_line(event) if event else f'이벤트 시각 {kst_text(note)}'
+    if action in ('status', 'escalate', 'close', 'reopen'):
+        return _with_note(_change('상태', before, after, STATUS), note)
+    if action == 'response_request':
+        return f'{after} · {note}'
+    if action == 'response_update':
+        return _with_note(_change('처리 결과', before, after, REQUEST), note)
+    if action == 'cert_reply':
+        return after or ''
+    if action == 'report_export':
+        return f'형식: {EXPORT_FORMAT[after]}' if after in EXPORT_FORMAT else '형식 미기록'
+    return note or ''
+
+
+def kst_text(iso):
+    """Stored times are KST ISO 8601 with seconds."""
+    return f'{iso[:19].replace("T", " ")} (KST)' if iso else '—'
+
+
+def duration_text(seconds):
+    seconds = max(0, int(seconds))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = [f'{n}{unit}' for n, unit in ((days, '일'), (hours, '시간'), (minutes, '분'), (secs, '초')) if n]
+    return ' '.join(parts) or '0초'

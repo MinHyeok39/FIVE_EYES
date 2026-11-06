@@ -202,7 +202,8 @@ def create_router(analyst, verify_events, parse_time, is_demo):
     def report(ticket_id: TicketId, actor: str = Depends(analyst), tickets=Depends(store)):
         """A plain GET the page fetches with its header; each export is recorded because the file leaves this system."""
         no_demo()
-        text = ticket_report.render(tickets.record_report_export(ticket_id, actor), now_kst())
+        text = ticket_report.render_markdown(ticket_report.build_report(tickets.get(ticket_id), now_kst()))
+        tickets.record_report_export(ticket_id, 'md', actor)
         return Response(text, media_type='text/markdown; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="{ticket_id}-report.md"'})
 

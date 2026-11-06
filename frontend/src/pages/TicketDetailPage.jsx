@@ -6,7 +6,7 @@ import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {RequestBadge, SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
-import {ATTACK_RESULTS, FIELD_NAMES, HISTORY_ACTIONS, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, ticketRules, valueLabel} from '../lib/tickets';
+import {ATTACK_RESULTS, HISTORY_ACTIONS, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, ticketRules} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
 
 function Stages({ticket, history}) {
@@ -188,23 +188,13 @@ function ClosePanel({ticket, rules, run}) {
   );
 }
 
-function historyChange(h) {
-  if (h.action === 'attach_event') return '';
-  const name = h.action === 'field' ? FIELD_NAMES[h.note] : '';
-  if (h.from_value == null && h.to_value == null) return '';
-  const change = `${h.from_value == null ? '' : valueLabel(h.from_value) + ' → '}${h.to_value == null ? '' : valueLabel(h.to_value)}`;
-  return name ? `${name}: ${change}` : change;
-}
-
 function Timeline({history}) {
   return (
     <ol className="ticket-timeline">
       {history.map(h => (
         <li key={h.id}>
           <div className="timeline-head"><span className="mono">{kstText(h.at)}</span><b>{HISTORY_ACTIONS[h.action] || h.action}</b><span className="muted">{h.actor}</span></div>
-          {historyChange(h) && <p className="timeline-change">{historyChange(h)}</p>}
-          {h.action === 'attach_event' && <p className="timeline-change">이벤트 시각 {kstText(h.note)}</p>}
-          {h.note && h.action !== 'field' && h.action !== 'attach_event' && <p className="timeline-note">{h.note}</p>}
+          {h.text && <p className="timeline-note">{h.text}</p>}
         </li>
       ))}
     </ol>
