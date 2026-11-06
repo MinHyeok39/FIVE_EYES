@@ -1,7 +1,9 @@
 import asyncio
 import ipaddress
 import json
+import logging
 import secrets
+import sqlite3
 import ssl
 import time
 from collections import OrderedDict
@@ -16,14 +18,18 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import analytics
-from .queries import (FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, feed_query, nat_rows_query,
+from .queries import (FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, nat_rows_query,
                       overview_queries, world_query)
 from .settings_rules import KST, OTHER, RULES
+from .ticket_routes import create_router
+from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, parse_event_key
+
+log = logging.getLogger('five_eyes')
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -38,10 +44,22 @@ class Settings(BaseSettings):
     cors_origins: str = 'http://localhost:5173,http://127.0.0.1:5173'
     frontend_dist: str = ''
     splunk_search_timeout_seconds: float = 60
+    soc_data_dir: str = '/var/lib/five-eyes-soc'
 
 settings = Settings()
-gate = asyncio.Semaphore(3)
+MAX_CONCURRENT_SEARCHES = 3
+gate = asyncio.Semaphore(MAX_CONCURRENT_SEARCHES)
 cache = {}
+
+def open_ticket_store():
+    """A database problem disables tickets only; the read-only monitoring screens keep working."""
+    try:
+        store = TicketStore(settings.soc_data_dir)
+        store.migrate()
+        return store
+    except (OSError, sqlite3.Error, TicketDbError) as error:
+        log.error('ticket store unavailable at %s: %s', settings.soc_data_dir, error)
+        return None
 
 @asynccontextmanager
 async def lifespan(app):
@@ -52,6 +70,7 @@ async def lifespan(app):
         raise RuntimeError('Set DASHBOARD_PASSWORD to at least 8 characters')
     if not settings.demo_mode and not (settings.splunk_token or (settings.splunk_username and settings.splunk_password)):
         raise RuntimeError('Set server-side Splunk credentials, or explicitly enable DEMO_MODE')
+    app.state.tickets = open_ticket_store()
     verify = ssl.create_default_context(cafile=settings.splunk_ca_bundle or None)
     headers = {'Authorization': 'Bearer ' + settings.splunk_token} if settings.splunk_token else {}
     auth = None if settings.splunk_token else httpx.BasicAuth(settings.splunk_username, settings.splunk_password)
@@ -65,6 +84,15 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(','
                    allow_credentials=True, allow_methods=['GET'], allow_headers=['Authorization'])
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
+@app.exception_handler(TicketError)
+async def ticket_error(request, error):
+    return JSONResponse(dict(detail=error.detail, code=error.code), status_code=error.status)
+
+@app.exception_handler(sqlite3.Error)
+async def ticket_db_error(request, error):
+    log.error('ticket store error: %s', error)
+    return JSONResponse(dict(detail='티켓 저장소 오류입니다. 변경은 저장되지 않았습니다', code='store_error'), status_code=503)
+
 async def analyst(request: Request):
     import base64
     try:
@@ -75,6 +103,7 @@ async def analyst(request: Request):
         valid = secrets.compare_digest(username.encode(), settings.dashboard_username.encode()) & secrets.compare_digest(password.encode(), settings.dashboard_password.encode())
         if not valid:
             raise ValueError()
+        return username
     except (ValueError, UnicodeError):
         # Not the Basic scheme: a browser answers that challenge with its own login popup, on top of the app's form.
         # Clients that send Basic credentials up front are unaffected.
@@ -274,6 +303,26 @@ def envelope(view, **payload):
 def missing_from(rows):
     return [i for i in INDEXES if i not in {r.get('index') for r in rows}]
 
+def with_event_keys(rows):
+    """DEMO rows get no key: they do not exist in Splunk, so they can never become ticket evidence."""
+    if settings.demo_mode:
+        return rows
+    return [dict(r, event_key=make_event_key(r['index'], r['_time'], r['_raw'])) if r.get('_raw') and r.get('index') in INDEXES and r.get('_time') else r for r in rows]
+
+async def verified_events(keys):
+    """Read ticket evidence back from Splunk in one search. Returns (key, decorated row) or refuses the whole request."""
+    parsed = [parse_event_key(key, INDEXES) for key in keys]
+    seconds = [second for _, second, _ in parsed]
+    rows = await cached(('evidence', tuple(sorted(keys))), lambda: search(evidence_query(parsed), min(seconds), max(seconds) + 1))
+    found = {}
+    for row in rows:
+        if row.get('_raw') and row.get('_time') and row.get('index') in INDEXES:
+            found[make_event_key(row['index'], row['_time'], row['_raw'])] = row
+    missing = [key for key in keys if key not in found]
+    if missing:
+        raise TicketError(409, f'근거 이벤트 {len(missing)}건을 Splunk에서 확인하지 못해 저장하지 않았습니다', 'evidence_not_found')
+    return [(key, analytics.decorate(found[key])) for key in keys]
+
 @app.get('/api/health', dependencies=[Depends(analyst)])
 async def health():
     if settings.demo_mode:
@@ -324,6 +373,7 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
     if parsed:
         estimates = await estimates_for(window)
         page = [analytics.decorate(r, estimates) for r in page]
+    page = with_event_keys(page)
     return {'mode':'demo' if settings.demo_mode else 'live', 'rows':page,
             'has_more':len(selected)>limit and offset+limit<=4900, 'offset':offset, 'generated_at':now,
             'window_note':'최신 5,000건까지 탐색 가능. 집계는 전체 선택 기간 기준.'}
@@ -396,7 +446,7 @@ async def feed(view: View = Depends(view_params)):
     else:
         key = ('feed', view.window.key, filters)
         rows = await cached(key, lambda: search(feed_query(filters), view.window.earliest, view.window.latest))
-    return envelope(view, title='LAB 공격 피드', rows=[analytics.decorate(r, estimates) for r in rows])
+    return envelope(view, title='LAB 공격 피드', rows=with_event_keys([analytics.decorate(r, estimates) for r in rows]))
 
 @app.get('/api/world', dependencies=[Depends(analyst)])
 async def world(view: View = Depends(view_params)):
@@ -423,6 +473,8 @@ async def filters():
 async def data_quality(view: View = Depends(view_params)):
     rows = await cube_data('cube', view.window)
     return envelope(view, **analytics.data_quality(rows, missing_from(rows)))
+
+app.include_router(create_router(analyst, verified_events, parse_time, lambda: settings.demo_mode))
 
 DIST = Path(settings.frontend_dist) if settings.frontend_dist else Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if DIST.exists():

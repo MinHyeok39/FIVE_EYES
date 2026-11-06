@@ -1,0 +1,210 @@
+"""Ticket API. Single shared login: the actor in history is the authenticated account name."""
+import ipaddress
+from typing import Annotated, Literal
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from . import ticket_report
+from .tickets import MAX_EVENTS_PER_REQUEST, KEY_PATTERN, TicketError, epoch_to_kst, event_defaults, now_kst, snapshot_event
+
+Severity = Literal['critical', 'high', 'medium', 'low']
+Verdict = Literal['pending', 'true_positive', 'false_positive', 'benign']
+Status = Literal['new', 'investigating', 'response_requested', 'escalated', 'closed']
+AttackResult = Literal['unknown', 'blocked', 'attempted', 'succeeded']
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Assignee = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+Summary = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+Long = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+LongRequired = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+ReasonRequired = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+EventKey = Annotated[str, StringConstraints(pattern=KEY_PATTERN.pattern, max_length=160)]
+EventKeys = Annotated[list[EventKey], Field(min_length=1, max_length=MAX_EVENTS_PER_REQUEST)]
+TicketId = Annotated[str, Path(pattern=r'^FE-\d{8}-\d{3,6}$')]
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+
+def _ip_or_none(value):
+    if value is None:
+        return None
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        raise ValueError('IP 주소여야 합니다')
+
+
+class TicketCreate(Body):
+    event_keys: EventKeys
+    title: Title
+    severity: Severity
+    summary: Summary = ''
+    assignee: Assignee = ''
+    recommendation: Long | None = None
+    primary_src: str | None = Field(None, max_length=45)
+    primary_dst: str | None = Field(None, max_length=45)
+    attacker_label: Label | None = None
+    _addresses = field_validator('primary_src', 'primary_dst')(_ip_or_none)
+
+
+class TicketPatch(Body):
+    title: Title | None = None
+    summary: Summary | None = None
+    severity: Severity | None = None
+    verdict: Verdict | None = None
+    assignee: Assignee | None = None
+    attack_success: AttackResult | None = None
+    recommendation: Long | None = None
+
+
+class StatusChange(Body):
+    status: Status
+    note: Reason = ''
+
+
+class Comment(Body):
+    text: LongRequired
+
+
+class EventAdd(Body):
+    event_keys: EventKeys
+
+
+class ResponseRequestCreate(Body):
+    type: Literal['ip_block'] = 'ip_block'
+    target: str = Field(max_length=45)
+    reason: ReasonRequired
+    confirm_internal: bool = False
+
+
+class ResponseRequestUpdate(Body):
+    status: Literal['done', 'rejected']
+    note: Reason = ''
+
+
+# An empty reason is a refused transition (409), so these two accept it here and the store decides.
+class ReasonBody(Body):
+    reason: Reason = ''
+
+
+class CertReply(Body):
+    text: LongRequired
+
+
+def require_same_origin(request: Request):
+    """Credentials travel in a header the page sets, not a cookie, so this is a second layer: a cross-site page
+    cannot set the custom header without a CORS preflight, and a browser's Origin must match the host it reached."""
+    if request.headers.get('x-fe-request') != '1':
+        raise TicketError(403, '허용되지 않은 요청입니다', 'csrf')
+    origin = request.headers.get('origin')
+    if origin is not None and urlparse(origin).netloc != request.headers.get('host'):
+        raise TicketError(403, '허용되지 않은 출처의 요청입니다', 'csrf')
+    if request.headers.get('sec-fetch-site') in ('cross-site', 'same-site'):
+        raise TicketError(403, '허용되지 않은 출처의 요청입니다', 'csrf')
+
+
+def create_router(analyst, verify_events, parse_time, is_demo):
+    router = APIRouter(prefix='/api')
+
+    def store(request: Request):
+        current = request.app.state.tickets
+        if current is None:
+            raise TicketError(503, '티켓 저장소를 사용할 수 없습니다. 서비스 로그와 SOC_DATA_DIR을 확인하세요', 'store_unavailable')
+        return current
+
+    def no_demo():
+        if is_demo():
+            raise TicketError(409, '데모 모드에서는 티켓을 기록하지 않습니다', 'demo_mode')
+
+    async def writer(request: Request, actor: str = Depends(analyst)):
+        require_same_origin(request)
+        no_demo()
+        return actor
+
+    async def snapshots(keys):
+        """Backend-verified rows only: nothing the client sent except the keys reaches the table."""
+        rows = await verify_events(list(dict.fromkeys(keys)))
+        return [(snapshot_event(key, row), row) for key, row in rows]
+
+    @router.get('/tickets')
+    def list_tickets(status: Status | None = None, severity: Severity | None = None, verdict: Verdict | None = None,
+                     assignee: str | None = Query(None, max_length=64), q: str = Query('', max_length=200),
+                     earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
+                     limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=100000),
+                     _: str = Depends(analyst), tickets=Depends(store)):
+        since = epoch_to_kst(parse_time(earliest, 'earliest')) if earliest else None
+        until = epoch_to_kst(parse_time(latest, 'latest')) if latest else None
+        return tickets.list(status, severity, verdict, assignee, q, since, until, limit, offset)
+
+    @router.post('/tickets', status_code=201)
+    async def create_ticket(body: TicketCreate, actor: str = Depends(writer), tickets=Depends(store)):
+        verified = await snapshots(body.event_keys)
+        fields = {**event_defaults(verified[0][1]), **body.model_dump(exclude={'event_keys'}, exclude_none=True)}
+        return await run_in_threadpool(tickets.create, fields, [s for s, _ in verified], actor)
+
+    @router.get('/tickets/stats')
+    def ticket_stats(_: str = Depends(analyst), tickets=Depends(store)):
+        return tickets.stats()
+
+    @router.get('/tickets/{ticket_id}')
+    def get_ticket(ticket_id: TicketId, _: str = Depends(analyst), tickets=Depends(store)):
+        return tickets.get(ticket_id)
+
+    @router.patch('/tickets/{ticket_id}')
+    def patch_ticket(ticket_id: TicketId, body: TicketPatch, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.patch(ticket_id, body.model_dump(exclude_none=True), actor)
+
+    @router.post('/tickets/{ticket_id}/status')
+    def change_status(ticket_id: TicketId, body: StatusChange, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.set_status(ticket_id, body.status, body.note, actor)
+
+    @router.post('/tickets/{ticket_id}/comments')
+    def add_comment(ticket_id: TicketId, body: Comment, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.comment(ticket_id, body.text, actor)
+
+    @router.post('/tickets/{ticket_id}/events')
+    async def add_events(ticket_id: TicketId, body: EventAdd, actor: str = Depends(writer), tickets=Depends(store)):
+        await run_in_threadpool(tickets.get, ticket_id)  # an unknown ticket needs no Splunk search
+        verified = await snapshots(body.event_keys)
+        return await run_in_threadpool(tickets.attach, ticket_id, [s for s, _ in verified], actor)
+
+    @router.post('/tickets/{ticket_id}/response-requests', status_code=201)
+    def add_response_request(ticket_id: TicketId, body: ResponseRequestCreate, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.add_response_request(ticket_id, body.type, body.target, body.reason, body.confirm_internal, actor)
+
+    @router.patch('/response-requests/{request_id}')
+    def update_response_request(request_id: Annotated[int, Path(ge=1)], body: ResponseRequestUpdate, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.update_response_request(request_id, body.status, body.note, actor)
+
+    @router.post('/tickets/{ticket_id}/escalate')
+    def escalate(ticket_id: TicketId, body: ReasonBody, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.escalate(ticket_id, body.reason, actor)
+
+    @router.post('/tickets/{ticket_id}/cert-reply')
+    def cert_reply(ticket_id: TicketId, body: CertReply, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.record_cert_reply(ticket_id, body.text, actor)
+
+    @router.post('/tickets/{ticket_id}/close')
+    def close(ticket_id: TicketId, body: ReasonBody, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.close(ticket_id, body.reason, actor)
+
+    @router.post('/tickets/{ticket_id}/reopen')
+    def reopen(ticket_id: TicketId, body: ReasonBody, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.reopen(ticket_id, body.reason, actor)
+
+    @router.get('/tickets/{ticket_id}/report')
+    def report(ticket_id: TicketId, actor: str = Depends(analyst), tickets=Depends(store)):
+        """A plain GET the page fetches with its header; each export is recorded because the file leaves this system."""
+        no_demo()
+        text = ticket_report.render(tickets.record_report_export(ticket_id, actor), now_kst())
+        return Response(text, media_type='text/markdown; charset=utf-8',
+                        headers={'Content-Disposition': f'attachment; filename="{ticket_id}-report.md"'})
+
+    return router
+

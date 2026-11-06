@@ -274,6 +274,20 @@ def nat_rows_query():
     return ('search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT
             + f' | sort 0 -_time | head {NAT_ROW_LIMIT + 1} | eval epoch=_time | table epoch engine gid sid src_ip src_port dest_ip dest_port')
 
+def evidence_query(keys):
+    """One search for a whole ticket's evidence. keys are (index, second, sha256) already validated by the caller.
+
+    Each clause reads only its own second, so far-apart events do not scan everything between them. Identical lines
+    in one second are one snapshot with a count; a Snort line sent twice by pfSense still counts once.
+    """
+    clauses = ' OR '.join(f'(index={index} earliest={second} latest={second + 1})' for index, second in sorted({(i, s) for i, s, _ in keys}))
+    hashes = ' OR '.join(f'evidence_sha="{sha}"' for sha in sorted({h for _, _, h in keys}))
+    return (f'search {clauses} | eval evidence_sha=sha256(_raw), evidence_sec=floor(_time) | where {hashes}'
+            ' | eval snort_dedup_key=if(sourcetype="snort:syslog",evidence_sec."|".evidence_sha,null()) | dedup snort_dedup_key keepempty=true'
+            + EXTRACT + FW_FIELDS + NORMALIZE
+            + ' | eventstats count as occurrences by index evidence_sec evidence_sha | dedup index evidence_sec evidence_sha'
+            + f' | head {len(keys) + 1} | eval epoch=_time | table ' + EVENT_TABLE + PARSED_TABLE + ' evidence_sha occurrences')
+
 def world_query():
     world, cidrs = RULES.world, RULES.reserved_cidrs
     ip = world['src_field']

@@ -1,0 +1,821 @@
+import asyncio
+import base64
+import hashlib
+import json
+import re
+import sqlite3
+import time
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.ticket_report import fenced, inline, quote
+from app.tickets import RAW_EXCERPT_MAX, TicketDbError, TicketStore, make_event_key
+
+PASSWORD = 'test-only-password-12345'
+AUTH = {'Authorization': 'Basic ' + base64.b64encode(('analyst:' + PASSWORD).encode()).decode()}
+WRITE = {**AUTH, 'X-FE-Request': '1'}
+KALI = '10.10.10.100'
+
+
+def raw_line(n=0, sid=1000101):
+    return (f'2026-11-06T10:00:00+09:00 192.168.10.1 suricata[33402]: [Drop] [1:{sid}:5] CUSTOM WEB SQLi - OR/AND tautology '
+            f'[Classification: Web Application Attack] [Priority: 1] {{TCP}} {KALI}:{35000 + n} -> 192.168.20.10:80')
+
+
+def row(n=0, raw=None, index='fiveeyes_ids', epoch=None):
+    return dict(_raw=raw or raw_line(n), index=index, epoch=str(epoch or int(time.time()) - 3600 - n), sourcetype='suricata:syslog', host='fiveeyes-pfsense',
+                engine='suricata', ids_action='Drop', gid='1', sid='1000101', rev='5', signature='CUSTOM WEB SQLi', proto='TCP',
+                src_ip=KALI, dest_ip='192.168.20.10', n_src=KALI, n_dst='192.168.20.10', n_sport=str(35000 + n), n_dport='80', n_proto='tcp',
+                n_iface='em2', n_action='Drop', attacker_id='kali', src_class='attacker', threat_type='SQL Injection', severity='High', occurrences='1')
+
+
+def key_of(r):
+    return make_event_key(r['index'], r['epoch'], r['_raw'])
+
+
+class FakeSplunk:
+    """Answers the evidence search from a list, the way Splunk would: by hash, second and index."""
+    def __init__(self, rows=()):
+        self.rows, self.calls, self.failure = list(rows), [], None
+        self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url='https://splunk.test')
+
+    def handle(self, request):
+        sent = parse_qs(request.content.decode())
+        self.calls.append(sent)
+        if self.failure:
+            return self.failure(request)
+        spl = sent['search'][0]
+        hashes = set(re.findall(r'evidence_sha="([0-9a-f]{64})"', spl))
+        wanted = set(re.findall(r'\(index=(\w+) earliest=(\d+) latest=\d+\)', spl))
+        found = [r for r in self.rows if hashlib.sha256(r['_raw'].encode()).hexdigest() in hashes and (r['index'], r['epoch']) in wanted]
+        return httpx.Response(200, text='\n'.join(json.dumps(dict(preview=False, result=r)) for r in found))
+
+
+@pytest.fixture
+def api(monkeypatch, tmp_path):
+    monkeypatch.setattr(main.settings, 'demo_mode', True)
+    monkeypatch.setattr(main.settings, 'dashboard_password', PASSWORD)
+    monkeypatch.setattr(main.settings, 'soc_data_dir', str(tmp_path))
+    main.result_cache.clear()
+    with TestClient(main.app) as c:
+        monkeypatch.setattr(main.settings, 'demo_mode', False)
+        c.splunk = FakeSplunk([row(n) for n in range(60)])
+        main.app.state.splunk = c.splunk.client
+        c.db = tmp_path / 'soc.db'
+        yield c
+    main.result_cache.clear()
+
+
+def create(c, n=0, **extra):
+    r = c.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(c.splunk.rows[n])], title='SQLi 시도', severity='high', **extra))
+    assert r.status_code == 201, r.text
+    return r.json()['ticket']['id']
+
+
+def post(c, tid, action, **body):
+    return c.post(f'/api/tickets/{tid}/{action}', headers=WRITE, json=body)
+
+
+def patch(c, tid, **body):
+    return c.patch(f'/api/tickets/{tid}', headers=WRITE, json=body)
+
+
+def detail(c, tid):
+    return c.get(f'/api/tickets/{tid}', headers=AUTH).json()
+
+
+def state(c, tid):
+    return detail(c, tid)['ticket']['status']
+
+
+def at_status(c, status, verdict='true_positive'):
+    """A ticket walked to a status through the public API only."""
+    tid = create(c)
+    if status == 'new':
+        return tid
+    assert post(c, tid, 'status', status='investigating').status_code == 200
+    assert patch(c, tid, verdict=verdict).status_code == 200
+    if status == 'response_requested':
+        assert post(c, tid, 'response-requests', target=KALI, reason='공격 출발지').status_code == 201
+    if status == 'escalated':
+        assert post(c, tid, 'escalate', reason='침해 확인 필요').status_code == 200
+    if status == 'closed':
+        assert post(c, tid, 'close', reason='처리 완료').status_code == 200
+    assert state(c, tid) == status
+    return tid
+
+
+# ---- safety of the test setup itself
+
+def test_tests_never_use_the_operating_database(api):
+    assert not str(main.settings.soc_data_dir).startswith('/var/lib')
+    assert main.Settings.model_fields['soc_data_dir'].default == '/var/lib/five-eyes-soc'
+
+
+# ---- status transitions
+
+ALLOWED_WALKS = [
+    ('new', 'status', dict(status='investigating'), 'investigating'),
+    ('investigating', 'response-requests', dict(target=KALI, reason='r'), 'response_requested'),
+    ('investigating', 'escalate', dict(reason='r'), 'escalated'),
+    ('investigating', 'close', dict(reason='r'), 'closed'),
+    ('response_requested', 'escalate', dict(reason='r'), 'escalated'),
+    ('escalated', 'close', dict(reason='r'), 'closed'),
+    ('closed', 'reopen', dict(reason='r'), 'investigating'),
+]
+
+@pytest.mark.parametrize('start,action,body,end', ALLOWED_WALKS)
+def test_allowed_transitions(api, start, action, body, end):
+    tid = at_status(api, start)
+    assert post(api, tid, action, **body).status_code < 300
+    assert state(api, tid) == end
+
+REFUSED = [
+    ('new', 'escalate', dict(reason='r')), ('new', 'close', dict(reason='r')), ('new', 'reopen', dict(reason='r')), ('new', 'response-requests', dict(target=KALI, reason='r')),
+    ('investigating', 'reopen', dict(reason='r')), ('investigating', 'status', dict(status='new')),
+    ('response_requested', 'status', dict(status='investigating')),
+    ('escalated', 'escalate', dict(reason='r')), ('escalated', 'status', dict(status='investigating')), ('escalated', 'reopen', dict(reason='r')),
+    ('closed', 'close', dict(reason='r')), ('closed', 'escalate', dict(reason='r')), ('closed', 'response-requests', dict(target=KALI, reason='r')),
+    ('closed', 'status', dict(status='closed')),
+    ('investigating', 'status', dict(status='closed')), ('investigating', 'status', dict(status='escalated')), ('investigating', 'status', dict(status='response_requested')),
+]
+
+@pytest.mark.parametrize('start,action,body', REFUSED)
+def test_refused_transitions_are_409_with_a_reason_and_change_nothing(api, start, action, body):
+    tid = at_status(api, start)
+    before = detail(api, tid)
+    r = post(api, tid, action, **body)
+    assert r.status_code == 409 and r.json()['detail']
+    assert detail(api, tid) == before
+
+
+@pytest.mark.parametrize('verdict', ['pending', 'false_positive', 'benign'])
+def test_escalation_needs_true_positive(api, verdict):
+    tid = at_status(api, 'investigating', verdict=verdict)
+    r = post(api, tid, 'escalate', reason='r')
+    assert r.status_code == 409 and r.json()['code'] == 'verdict_required' and state(api, tid) == 'investigating'
+
+
+@pytest.mark.parametrize('body', [dict(), dict(reason=''), dict(reason='   ')])
+def test_escalation_needs_a_reason_and_empty_is_409(api, body):
+    tid = at_status(api, 'investigating')
+    r = post(api, tid, 'escalate', **body)
+    assert r.status_code == 409 and r.json()['code'] == 'missing_reason' and state(api, tid) == 'investigating'
+
+
+def test_escalation_reason_is_stored(api):
+    tid = at_status(api, 'escalated')
+    assert detail(api, tid)['ticket']['escalation_reason'] == '침해 확인 필요'
+
+
+def test_close_needs_a_verdict_and_a_reason(api):
+    tid = at_status(api, 'investigating', verdict='pending')
+    r = post(api, tid, 'close', reason='r')
+    assert r.status_code == 409 and r.json()['code'] == 'verdict_required'
+    patch(api, tid, verdict='false_positive')
+    r = post(api, tid, 'close', reason=' ')
+    assert r.status_code == 409 and r.json()['code'] == 'missing_reason'
+    assert post(api, tid, 'close', reason='오탐').status_code == 200
+    t = detail(api, tid)['ticket']
+    assert t['close_reason'] == '오탐' and t['closed_at'].endswith('+09:00')
+
+
+def test_open_block_request_stops_close_until_handled(api):
+    tid = at_status(api, 'response_requested')
+    r = post(api, tid, 'close', reason='r')
+    assert r.status_code == 409 and r.json()['code'] == 'open_response_requests' and state(api, tid) == 'response_requested'
+    rid = detail(api, tid)['response_requests'][0]['id']
+    assert api.patch(f'/api/response-requests/{rid}', headers=WRITE, json=dict(status='rejected', note='이미 차단')).status_code == 200
+    assert post(api, tid, 'close', reason='r').status_code == 200
+
+
+def test_open_block_request_also_stops_close_when_escalated(api):
+    tid = at_status(api, 'response_requested')
+    post(api, tid, 'escalate', reason='r')
+    assert post(api, tid, 'close', reason='r').json()['code'] == 'open_response_requests'
+
+
+def test_block_request_result_is_recorded_once(api):
+    tid = at_status(api, 'response_requested')
+    rid = detail(api, tid)['response_requests'][0]['id']
+    assert api.patch(f'/api/response-requests/{rid}', headers=WRITE, json=dict(status='done')).status_code == 200
+    r = detail(api, tid)['response_requests'][0]
+    assert r['status'] == 'done' and r['handled_by'] == 'analyst' and r['handled_at'].endswith('+09:00')
+    assert api.patch(f'/api/response-requests/{rid}', headers=WRITE, json=dict(status='rejected')).status_code == 409
+    assert api.patch('/api/response-requests/999', headers=WRITE, json=dict(status='done')).status_code == 404
+
+
+def test_verdict_is_fixed_while_escalated_other_fields_are_not(api):
+    tid = at_status(api, 'escalated')
+    r = patch(api, tid, verdict='false_positive')
+    assert r.status_code == 409 and r.json()['code'] == 'verdict_locked'
+    assert patch(api, tid, verdict='true_positive').status_code == 200  # same value is no change
+    assert patch(api, tid, attack_success='blocked', recommendation='웹 규칙 강화').status_code == 200
+
+
+def test_closed_ticket_takes_comments_only(api):
+    tid = at_status(api, 'closed')
+    before = detail(api, tid)['ticket']
+    assert patch(api, tid, title='x').status_code == 409
+    assert post(api, tid, 'events', event_keys=[key_of(api.splunk.rows[1])]).status_code == 409
+    assert post(api, tid, 'cert-reply', text='x').status_code == 409
+    assert post(api, tid, 'comments', text='사후 메모').status_code == 200
+    after = detail(api, tid)['ticket']
+    assert after['title'] == before['title'] and after['status'] == 'closed'
+
+
+def test_cert_reply_is_optional_and_only_while_escalated(api):
+    tid = at_status(api, 'investigating')
+    assert post(api, tid, 'cert-reply', text='회신').status_code == 409
+    post(api, tid, 'escalate', reason='r')
+    assert post(api, tid, 'close', reason='회신 없이 종결').status_code == 200
+    tid = at_status(api, 'escalated')
+    assert post(api, tid, 'cert-reply', text='회신 1').status_code == 200
+    assert post(api, tid, 'cert-reply', text='회신 2').status_code == 200
+    d = detail(api, tid)
+    assert d['ticket']['cert_reply'] == '회신 2'
+    replies = [h for h in d['history'] if h['action'] == 'cert_reply']
+    assert [(h['from_value'], h['to_value']) for h in replies] == [(None, '회신 1'), ('회신 1', '회신 2')]
+
+
+@pytest.mark.parametrize('body', [dict(), dict(reason=' ')])
+def test_reopen_needs_a_reason(api, body):
+    tid = at_status(api, 'closed')
+    assert post(api, tid, 'reopen', **body).status_code == 409 and state(api, tid) == 'closed'
+
+
+def test_reopen_clears_close_fields_but_history_keeps_them(api):
+    tid = at_status(api, 'closed')
+    post(api, tid, 'reopen', reason='추가 경보')
+    d = detail(api, tid)
+    assert d['ticket']['closed_at'] is None and d['ticket']['close_reason'] is None and d['ticket']['verdict'] == 'true_positive'
+    assert [h['note'] for h in d['history'] if h['action'] == 'close'] == ['처리 완료']
+    assert [h['note'] for h in d['history'] if h['action'] == 'reopen'] == ['추가 경보']
+
+
+# ---- evidence integrity
+
+def test_ticket_evidence_comes_from_splunk(api):
+    tid = create(api)
+    e = detail(api, tid)['events'][0]
+    source = api.splunk.rows[0]
+    assert e['event_key'] == key_of(source) and e['raw_excerpt'] == source['_raw'] and e['index'] == 'fiveeyes_ids'
+    assert e['signature'] == 'CUSTOM WEB SQLi' and e['src'] == KALI and e['dport'] == '80' and e['event_time'].endswith('+09:00')
+    assert e['detail']['n_src'] == KALI and e['detail']['_raw'] == source['_raw']
+
+
+def test_ticket_defaults_come_from_the_event(api):
+    t = detail(api, create(api))['ticket']
+    assert t['primary_src'] == KALI and t['primary_dst'] == '192.168.20.10' and t['created_by'] == 'analyst'
+    assert t['attacker_label'] and t['verdict'] == 'pending' and t['status'] == 'new' and t['attack_success'] == 'unknown'
+
+
+@pytest.mark.parametrize('extra', [dict(raw_excerpt='forged'), dict(events=[dict(signature='forged')]), dict(detail_json='{}'), dict(created_by='x'), dict(status='closed')])
+def test_client_cannot_send_evidence_or_server_fields(api, extra):
+    body = dict(event_keys=[key_of(api.splunk.rows[0])], title='t', severity='low', **extra)
+    assert api.post('/api/tickets', headers=WRITE, json=body).status_code == 422
+
+
+def test_event_that_splunk_does_not_have_is_refused_and_nothing_is_stored(api):
+    forged = make_event_key('fiveeyes_ids', int(time.time()) - 100, 'never logged')
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(api.splunk.rows[0]), forged], title='t', severity='low'))
+    assert r.status_code == 409 and r.json()['code'] == 'evidence_not_found'
+    assert api.get('/api/tickets', headers=AUTH).json()['total'] == 0
+
+
+def test_row_whose_text_does_not_match_the_key_is_refused(api):
+    good = api.splunk.rows[0]
+    key = key_of(good)
+    api.splunk.rows = [dict(good, _raw=good['_raw'] + ' altered')]
+    # The fake is told to return it for the original hash, the way a wrong Splunk answer would look.
+    api.splunk.failure = lambda request: httpx.Response(200, json=dict(preview=False, result=api.splunk.rows[0]))
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key], title='t', severity='low'))
+    assert r.status_code == 409 and api.get('/api/tickets', headers=AUTH).json()['total'] == 0
+
+
+@pytest.mark.parametrize('key', ['x', 'v1.fiveeyes_ids.1.zz', 'v1.fiveeyes_ids.123.' + 'a' * 63, 'v1.fiveeyes_ids.1" | delete.' + 'a' * 64, 'v2.fiveeyes_ids.123.' + 'a' * 64])
+def test_malformed_key_never_reaches_splunk(api, key):
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key], title='t', severity='low'))
+    assert r.status_code == 422 and not api.splunk.calls
+
+
+def test_index_outside_the_allow_list_is_refused(api):
+    key = make_event_key('fiveeyes_audit', int(time.time()) - 100, 'x')
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key], title='t', severity='low'))
+    assert r.status_code == 422 and not api.splunk.calls
+
+
+def test_splunk_failure_stores_nothing_and_says_so(api):
+    api.splunk.failure = lambda request: httpx.Response(500, text='SECRET')
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(api.splunk.rows[0])], title='t', severity='low'))
+    assert r.status_code == 502 and 'SECRET' not in r.text
+    assert api.get('/api/tickets', headers=AUTH).json()['total'] == 0
+
+
+def test_evidence_search_timeout_is_reported_as_timeout(api):
+    def slow(request):
+        raise httpx.ReadTimeout('slow', request=request)
+    api.splunk.failure = slow
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(api.splunk.rows[0])], title='t', severity='low'))
+    assert r.status_code == 504 and '조회 시간 초과' in r.json()['detail']
+
+
+def test_evidence_past_the_lookback_limit_is_refused_before_splunk(api):
+    key = make_event_key('fiveeyes_ids', int(time.time()) - 40 * 86400, 'old')
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key], title='t', severity='low'))
+    assert r.status_code == 422 and '30일' in r.json()['detail'] and not api.splunk.calls
+
+
+def test_snapshot_stays_when_splunk_is_gone(api):
+    tid = create(api)
+    expected = detail(api, tid)['events']
+    api.splunk.rows = []
+    api.splunk.failure = lambda request: httpx.Response(500)
+    assert detail(api, tid)['events'] == expected
+
+
+def test_long_raw_is_cut_and_marked(api):
+    api.splunk.rows[0] = row(0, raw='x' * (RAW_EXCERPT_MAX + 100))
+    e = detail(api, create(api))['events'][0]
+    assert len(e['raw_excerpt']) == RAW_EXCERPT_MAX and e['detail']['raw_truncated'] is True
+
+
+def test_same_line_twice_in_a_second_is_one_row_with_a_count(api):
+    api.splunk.rows[0] = dict(api.splunk.rows[0], occurrences='3')
+    assert detail(api, create(api))['events'][0]['occurrences'] == 3
+
+
+def test_attaching_more_evidence(api):
+    tid = at_status(api, 'investigating')
+    assert post(api, tid, 'events', event_keys=[key_of(api.splunk.rows[1])]).status_code == 200
+    d = detail(api, tid)
+    assert len(d['events']) == 2 and sum(h['action'] == 'attach_event' for h in d['history']) == 2
+    r = post(api, tid, 'events', event_keys=[key_of(api.splunk.rows[1])])
+    assert r.status_code == 409 and r.json()['code'] == 'already_attached'
+    assert post(api, 'FE-20261106-999', 'events', event_keys=[key_of(api.splunk.rows[2])]).status_code == 404
+
+
+def test_duplicate_keys_in_one_request_count_once(api):
+    k = key_of(api.splunk.rows[0])
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[k, k], title='t', severity='low'))
+    assert r.status_code == 201 and len(r.json()['events']) == 1
+
+
+def test_events_and_feed_issue_keys_when_live(api):
+    def handler(request):
+        spl = parse_qs(request.content.decode())['search'][0]
+        return httpx.Response(200, text='' if 'table epoch engine gid' in spl else json.dumps(dict(preview=False, result=api.splunk.rows[0])))
+    main.app.state.splunk = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url='https://splunk.test')
+    expected = key_of(api.splunk.rows[0])
+    assert api.get('/api/events', params=dict(view='parsed'), headers=AUTH).json()['rows'][0]['event_key'] == expected
+    assert api.get('/api/feed', headers=AUTH).json()['rows'][0]['event_key'] == expected
+
+
+# ---- one search, limits
+
+def test_fifty_events_are_one_splunk_search(api):
+    keys = [key_of(r) for r in api.splunk.rows[:50]]
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=keys, title='t', severity='low'))
+    assert r.status_code == 201 and len(r.json()['events']) == 50
+    assert len(api.splunk.calls) == 1
+
+
+def test_fifty_one_events_are_422_without_a_search(api):
+    keys = [key_of(r) for r in api.splunk.rows[:51]]
+    assert api.post('/api/tickets', headers=WRITE, json=dict(event_keys=keys, title='t', severity='low')).status_code == 422
+    tid = at_status(api, 'investigating')
+    calls = len(api.splunk.calls)
+    assert post(api, tid, 'events', event_keys=keys).status_code == 422
+    assert len(api.splunk.calls) == calls
+
+
+def test_empty_evidence_is_422(api):
+    assert api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[], title='t', severity='low')).status_code == 422
+
+
+def test_evidence_search_reads_each_second_and_bounds_its_rows():
+    from app.queries import evidence_query
+    keys = [('fiveeyes_ids', 1000, 'a' * 64), ('fiveeyes_web', 900000, 'b' * 64), ('fiveeyes_ids', 1000, 'c' * 64)]
+    spl = evidence_query(keys)
+    assert spl.startswith('search (index=fiveeyes_ids earliest=1000 latest=1001) OR (index=fiveeyes_web earliest=900000 latest=900001) |')
+    assert '| head 4 |' in spl
+    assert '_raw' in spl.split('| table ')[1]
+
+
+def test_evidence_more_than_fourteen_days_apart_is_refused(api):
+    now = int(time.time())
+    keys = [make_event_key('fiveeyes_ids', now - 20 * 86400, 'a'), make_event_key('fiveeyes_ids', now - 100, 'b')]
+    r = api.post('/api/tickets', headers=WRITE, json=dict(event_keys=keys, title='t', severity='low'))
+    assert r.status_code == 422 and '14일' in r.json()['detail'] and not api.splunk.calls
+
+
+def concurrent_posts(api_rows, bodies, handler):
+    async def run():
+        main.app.state.splunk = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url='https://splunk.test')
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://testserver') as client:
+            return await asyncio.gather(*(client.post('/api/tickets', headers=WRITE, json=b) for b in bodies))
+    return asyncio.run(run())
+
+
+def test_evidence_searches_never_exceed_the_concurrency_limit(api, monkeypatch):
+    assert main.MAX_CONCURRENT_SEARCHES == 3
+    monkeypatch.setattr(main, 'gate', asyncio.Semaphore(main.MAX_CONCURRENT_SEARCHES))  # the shared one binds to the first event loop
+    rows = api.splunk.rows
+    running, peak = [0], [0]
+    async def handler(request):
+        running[0] += 1
+        peak[0] = max(peak[0], running[0])
+        await asyncio.sleep(0.02)
+        running[0] -= 1
+        return api.splunk.handle(request)
+    bodies = [dict(event_keys=[key_of(rows[n])], title='t', severity='low') for n in range(12)]
+    responses = concurrent_posts(rows, bodies, handler)
+    assert [r.status_code for r in responses] == [201] * 12
+    assert peak[0] == main.MAX_CONCURRENT_SEARCHES
+    numbers = {r.json()['ticket']['id'] for r in responses}
+    assert len(numbers) == 12  # numbering holds under concurrent creation
+
+
+def test_same_evidence_shares_one_search_through_the_cache(api, monkeypatch):
+    monkeypatch.setattr(main, 'gate', asyncio.Semaphore(main.MAX_CONCURRENT_SEARCHES))
+    async def handler(request):
+        await asyncio.sleep(0.02)
+        return api.splunk.handle(request)
+    body = dict(event_keys=[key_of(api.splunk.rows[0])], title='t', severity='low')
+    responses = concurrent_posts(api.splunk.rows, [body] * 5, handler)
+    assert [r.status_code for r in responses] == [201] * 5
+    assert len(api.splunk.calls) == 1
+    main.app.state.splunk = api.splunk.client
+    assert api.post('/api/tickets', headers=WRITE, json=body).status_code == 201
+    assert len(api.splunk.calls) == 1
+
+
+# ---- input validation
+
+@pytest.mark.parametrize('field,value', [('title', ''), ('title', '   '), ('title', 'x' * 201), ('severity', 'urgent'), ('summary', 'x' * 2001),
+                                         ('assignee', 'x' * 65), ('primary_src', 'not-an-ip'), ('attacker_label', 'x' * 121)])
+def test_create_validation(api, field, value):
+    body = dict(event_keys=[key_of(api.splunk.rows[0])], title='t', severity='low')
+    body[field] = value
+    assert api.post('/api/tickets', headers=WRITE, json=body).status_code == 422
+
+
+@pytest.mark.parametrize('body', [dict(verdict='maybe'), dict(severity='x'), dict(attack_success='x'), dict(title=''), dict(status='closed'), dict(created_by='x')])
+def test_patch_validation(api, body):
+    assert patch(api, create(api), **body).status_code == 422
+
+
+@pytest.mark.parametrize('target', ['not-an-ip', '127.0.0.1', '0.0.0.0', '224.0.0.1', '169.254.1.1', '10.10.10.100/24', ''])
+def test_block_target_must_be_a_blockable_ip(api, target):
+    tid = at_status(api, 'investigating')
+    assert post(api, tid, 'response-requests', target=target, reason='r').status_code == 422
+    assert detail(api, tid)['response_requests'] == []
+
+
+@pytest.mark.parametrize('target', ['192.168.20.10', '192.168.10.10', '192.168.0.5', '10.10.10.128', '172.16.0.1', '10.10.10.129'])
+def test_internal_block_target_needs_a_second_confirmation(api, target):
+    tid = at_status(api, 'investigating')
+    r = post(api, tid, 'response-requests', target=target, reason='r')
+    assert r.status_code == 409 and r.json()['code'] == 'confirm_internal' and target in r.json()['detail']
+    assert detail(api, tid)['response_requests'] == [] and state(api, tid) == 'investigating'
+    assert post(api, tid, 'response-requests', target=target, reason='r', confirm_internal=True).status_code == 201
+    d = detail(api, tid)
+    assert d['response_requests'][0]['target'] == target
+    assert any('재확인' in (h['note'] or '') for h in d['history'] if h['action'] == 'response_request')
+
+
+@pytest.mark.parametrize('target', ['10.10.10.100', '10.10.10.101', '8.8.8.8'])
+def test_attacker_and_public_targets_need_no_confirmation(api, target):
+    tid = at_status(api, 'investigating')
+    assert post(api, tid, 'response-requests', target=target, reason='r').status_code == 201
+
+
+def test_response_request_type_and_text_limits(api):
+    tid = at_status(api, 'investigating')
+    assert post(api, tid, 'response-requests', type='shutdown', target=KALI, reason='r').status_code == 422
+    assert post(api, tid, 'response-requests', target=KALI, reason='').status_code == 422
+    assert post(api, tid, 'response-requests', target=KALI, reason='x' * 2001).status_code == 422
+    assert post(api, tid, 'comments', text='').status_code == 422
+    assert post(api, tid, 'comments', text='x' * 4001).status_code == 422
+    assert post(api, tid, 'escalate', reason='x' * 2001).status_code == 422
+
+
+@pytest.mark.parametrize('tid', ['1', 'FE-1-1', "FE-20261106-001'--", 'FE-20261106-1'])
+def test_malformed_ticket_id_is_422(api, tid):
+    assert api.get(f'/api/tickets/{tid}', headers=AUTH).status_code == 422
+
+
+def test_unknown_ticket_is_404(api):
+    assert api.get('/api/tickets/FE-20261106-999', headers=AUTH).status_code == 404
+    assert patch(api, 'FE-20261106-999', title='x').status_code == 404
+
+
+# ---- auth and CSRF
+
+ROUTES = [('get', '/api/tickets'), ('get', '/api/tickets/stats'), ('get', '/api/tickets/FE-20261106-001'), ('get', '/api/tickets/FE-20261106-001/report'),
+          ('post', '/api/tickets'), ('patch', '/api/tickets/FE-20261106-001'), ('patch', '/api/response-requests/1')]
+ROUTES += [('post', f'/api/tickets/FE-20261106-001/{a}') for a in ('status', 'comments', 'events', 'response-requests', 'escalate', 'cert-reply', 'close', 'reopen')]
+
+@pytest.mark.parametrize('method,path', ROUTES)
+def test_every_route_needs_login(api, method, path):
+    assert getattr(api, method)(path).status_code == 401
+
+
+WRITES = [r for r in ROUTES if r[0] != 'get']
+
+@pytest.mark.parametrize('method,path', WRITES)
+def test_every_write_needs_the_request_header(api, method, path):
+    assert getattr(api, method)(path, headers=AUTH, json={}).json().get('code') == 'csrf'
+
+
+@pytest.mark.parametrize('headers', [{'Origin': 'https://evil.test'}, {'Origin': 'null'}, {'Origin': 'http://testserver.evil.test'}, {'Sec-Fetch-Site': 'cross-site'}, {'Sec-Fetch-Site': 'same-site'}])
+def test_cross_origin_write_is_403(api, headers):
+    tid = create(api)
+    r = api.post(f'/api/tickets/{tid}/comments', headers={**WRITE, **headers}, json=dict(text='x'))
+    assert r.status_code == 403 and r.json()['code'] == 'csrf'
+    assert not [h for h in detail(api, tid)['history'] if h['action'] == 'comment']
+
+
+def test_same_origin_write_is_accepted(api):
+    tid = create(api)
+    r = api.post(f'/api/tickets/{tid}/comments', headers={**WRITE, 'Origin': 'http://testserver', 'Sec-Fetch-Site': 'same-origin'}, json=dict(text='x'))
+    assert r.status_code == 200
+
+
+def test_browser_preflight_for_a_cross_site_write_is_refused(api):
+    r = api.options('/api/tickets', headers={'Origin': 'http://localhost:5173', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'x-fe-request'})
+    assert r.status_code == 400
+
+
+def test_demo_mode_records_nothing(api, monkeypatch):
+    tid = create(api)
+    monkeypatch.setattr(main.settings, 'demo_mode', True)
+    assert api.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(api.splunk.rows[1])], title='t', severity='low')).json()['code'] == 'demo_mode'
+    assert post(api, tid, 'comments', text='x').json()['code'] == 'demo_mode'
+    assert api.get(f'/api/tickets/{tid}/report', headers=AUTH).json()['code'] == 'demo_mode'
+    assert api.get('/api/tickets', headers=AUTH).status_code == 200
+    assert all('event_key' not in r for r in api.get('/api/events', params=dict(view='parsed'), headers=AUTH).json()['rows'])
+
+
+# ---- history
+
+def test_full_walk_is_all_in_history_with_actor_and_time(api):
+    tid = create(api)
+    post(api, tid, 'status', status='investigating', note='확인 시작')
+    patch(api, tid, verdict='true_positive', attack_success='blocked', title='SQLi 차단')
+    post(api, tid, 'comments', text='메모')
+    post(api, tid, 'response-requests', target=KALI, reason='차단 요청')
+    post(api, tid, 'escalate', reason='이관 사유')
+    api.get(f'/api/tickets/{tid}/report', headers=AUTH)
+    post(api, tid, 'cert-reply', text='회신')
+    rid = detail(api, tid)['response_requests'][0]['id']
+    api.patch(f'/api/response-requests/{rid}', headers=WRITE, json=dict(status='done'))
+    post(api, tid, 'close', reason='종결')
+    post(api, tid, 'reopen', reason='재개')
+    history = detail(api, tid)['history']
+    assert [h['action'] for h in history] == ['create', 'attach_event', 'status', 'field', 'field', 'field', 'comment', 'response_request', 'status',
+                                              'escalate', 'report_export', 'cert_reply', 'response_update', 'close', 'reopen']
+    assert all(h['actor'] == 'analyst' and h['at'].endswith('+09:00') for h in history)
+    fields = {h['note']: (h['from_value'], h['to_value']) for h in history if h['action'] == 'field'}
+    assert fields == {'verdict': ('pending', 'true_positive'), 'attack_success': ('unknown', 'blocked'), 'title': ('SQLi 시도', 'SQLi 차단')}
+    assert [(h['from_value'], h['to_value']) for h in history if h['action'] == 'escalate'] == [('response_requested', 'escalated')]
+    assert [h['id'] for h in history] == sorted(h['id'] for h in history)
+
+
+def test_unchanged_patch_adds_no_history(api):
+    tid = create(api)
+    before = detail(api, tid)
+    assert patch(api, tid, severity='high').status_code == 200
+    assert detail(api, tid) == before
+
+
+def test_change_and_history_commit_together(api, monkeypatch):
+    tid = create(api)
+    before = detail(api, tid)
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError('disk full')
+    monkeypatch.setattr(TicketStore, '_log', staticmethod(broken))
+    with TestClient(main.app, raise_server_exceptions=False) as c:
+        main.app.state.splunk = api.splunk.client
+        r = c.post(f'/api/tickets/{tid}/status', headers=WRITE, json=dict(status='investigating'))
+    assert r.status_code == 503 and 'disk full' not in r.text
+    monkeypatch.undo()
+    conn = sqlite3.connect(api.db)
+    assert conn.execute('SELECT status FROM tickets WHERE id=?', (tid,)).fetchone()[0] == before['ticket']['status']
+    assert conn.execute('SELECT COUNT(*) FROM ticket_history WHERE ticket_id=?', (tid,)).fetchone()[0] == len(before['history'])
+    conn.close()
+
+
+@pytest.mark.parametrize('sql', ["UPDATE ticket_history SET actor='x'", 'DELETE FROM ticket_history', 'DELETE FROM tickets', 'DELETE FROM ticket_events', 'DELETE FROM response_requests'])
+def test_records_cannot_be_deleted_or_history_edited_even_with_sql(api, sql):
+    tid = at_status(api, 'response_requested')
+    conn = sqlite3.connect(api.db)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(sql)
+    conn.close()
+    assert detail(api, tid)['history']
+
+
+# ---- report
+
+def report(api, tid):
+    r = api.get(f'/api/tickets/{tid}/report', headers=AUTH)
+    assert r.status_code == 200, r.text
+    return r
+
+
+def test_report_is_a_markdown_download_with_every_section(api):
+    tid = at_status(api, 'response_requested')
+    patch(api, tid, attack_success='blocked', recommendation='WAF 규칙 강화')
+    post(api, tid, 'escalate', reason='침해 여부 판단 요청')
+    r = report(api, tid)
+    assert r.headers['content-type'].startswith('text/markdown') and 'charset=utf-8' in r.headers['content-type']
+    assert r.headers['content-disposition'] == f'attachment; filename="{tid}-report.md"' and r.headers['cache-control'] == 'no-store'
+    text = r.text
+    head = text.split('## 1.')[0]
+    assert f'이관 보고서 {tid}' in head and '처리 계정: 공용' in head
+    positions = [text.index(s) for s in ('## 1. 사고 개요', '## 2. 근거 이벤트', '## 3. 판정·공격 결과', '## 4. 1차 조치', '## 5. 권고 조치', '## 6. 처리 이력')]
+    assert positions == sorted(positions)
+    assert '판정: 정탐' in text and '공격 결과: 차단됨' in text and '10.10.10.100' in text and '처리 대기' in text
+    assert 'WAF 규칙 강화' in text and '침해 여부 판단 요청' in text and 'CUSTOM WEB SQLi' in text and '```text' in text
+
+
+def test_report_export_is_in_history(api):
+    tid = create(api)
+    report(api, tid)
+    assert [h['action'] for h in detail(api, tid)['history']].count('report_export') == 1
+    assert '보고서 내보내기' in report(api, tid).text
+
+
+def test_report_shows_missing_recommendation_instead_of_inventing_one(api):
+    text = report(api, create(api)).text
+    assert '## 5. 권고 조치\n\n미입력' in text
+
+
+def test_log_text_cannot_become_markdown_structure(api):
+    api.splunk.rows[0] = row(0, raw='GET /?x=``` \n# forged heading\n```')
+    tid = create(api, summary='| a | b |\n# 가짜 제목\n<img src=x onerror=alert(1)>')
+    patch(api, tid, title='제목 [링크](http://evil.test) | `코드`')
+    text = report(api, tid).text
+    assert '\n# forged' not in text.split('````text')[0]
+    assert '````text\nGET /?x=```' in text
+    lines = text.splitlines()
+    assert not [l for l in lines if l.startswith('# ') and '이관 보고서' not in l and 'forged' not in l]
+    assert not re.search(r'(?<!\\)<img', text) and '\\<img' in text
+    assert '[링크](' not in text and '\\[링크\\]\\(' in text
+    assert '\\|' in text
+
+
+def test_key_with_a_trailing_newline_is_refused():
+    from app.tickets import TicketError, parse_event_key
+    good = make_event_key('fiveeyes_ids', 1000, 'x')
+    assert parse_event_key(good, ('fiveeyes_ids',))[1] == 1000
+    with pytest.raises(TicketError):
+        parse_event_key(good + '\n', ('fiveeyes_ids',))
+
+
+def test_report_helpers():
+    assert inline('a|b\nc') == 'a\\|b c' and inline(None) == '—'
+    assert quote('') == '미입력' and quote('- x\n1. y') == '> \\- x\n>\n> \\1. y'
+    assert fenced('a````b').startswith('`````text\n')
+
+
+# ---- list and stats
+
+def test_list_filters_and_pages(api):
+    first, second = create(api, 0, summary='hello_world'), create(api, 1)
+    patch(api, second, severity='critical', assignee='민혁')
+    get = lambda **p: api.get('/api/tickets', params=p, headers=AUTH).json()
+    assert get()['total'] == 2 and get()['rows'][0]['id'] == second
+    assert [r['id'] for r in get(severity='critical')['rows']] == [second]
+    assert [r['id'] for r in get(assignee='민혁')['rows']] == [second]
+    assert [r['id'] for r in get(q='hello_world')['rows']] == [first]
+    assert get(q='hello%world')['total'] == 0  # wildcards are literal
+    assert get(q="' OR 1=1 --")['total'] == 0
+    assert get(status='new', verdict='pending')['total'] == 2 and get(status='closed')['total'] == 0
+    page = get(limit=1)
+    assert page['has_more'] and len(page['rows']) == 1 and not get(limit=1, offset=1)['has_more']
+    assert get(earliest='2000-01-01T00:00:00', latest='2000-01-02T00:00:00')['total'] == 0
+    now = int(time.time())
+    assert get(earliest=str(now - 60), latest=str(now + 60))['total'] == 2
+    for bad in (dict(status='x'), dict(limit=101), dict(verdict='x'), dict(earliest='nope')):
+        assert api.get('/api/tickets', params=bad, headers=AUTH).status_code == 422
+
+
+def test_stats_with_no_tickets_has_no_invented_numbers(api):
+    s = api.get('/api/tickets/stats', headers=AUTH).json()
+    assert s['open_total'] == 0 and s['closed_total'] == 0 and s['avg_close_seconds'] is None and set(s['by_status']) == {'new', 'investigating', 'response_requested', 'escalated', 'closed'}
+
+
+def test_stats_count_open_and_closed(api):
+    at_status(api, 'new')
+    tid = at_status(api, 'closed')
+    critical = create(api)
+    patch(api, critical, severity='critical')
+    s = api.get('/api/tickets/stats', headers=AUTH).json()
+    assert s['by_status']['new'] == 2 and s['by_status']['closed'] == 1 and s['open_total'] == 2 and s['closed_total'] == 1
+    assert s['open_by_severity'] == dict(critical=1, high=1, medium=0, low=0) and s['open_critical_high'] == 2
+    assert s['avg_close_seconds'] is not None and s['avg_close_seconds'] >= 0
+    post(api, tid, 'reopen', reason='r')
+    assert api.get('/api/tickets/stats', headers=AUTH).json()['avg_close_seconds'] is None
+
+
+# ---- storage
+
+def test_id_format_and_daily_numbers(api):
+    ids = [create(api), create(api)]
+    assert re.fullmatch(r'FE-\d{8}-001', ids[0]) and ids[1].endswith('-002')
+    conn = sqlite3.connect(api.db)
+    assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 1
+    conn.close()
+
+
+def test_foreign_keys_are_enforced_on_app_connections(tmp_path):
+    store = TicketStore(tmp_path)
+    store.migrate()
+    conn = store._connect()
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO ticket_history (ticket_id, at, actor, action) VALUES ('none', 'x', 'x', 'x')")
+    conn.close()
+
+
+def test_data_survives_a_service_restart(api, monkeypatch):
+    tid = at_status(api, 'escalated')
+    expected = detail(api, tid)
+    with TestClient(main.app) as c:
+        assert c.get(f'/api/tickets/{tid}', headers=AUTH).json() == expected
+
+
+def write_migration(folder, name, sql):
+    (folder / name).write_text(sql, encoding='utf8')
+
+
+@pytest.fixture
+def migrations(tmp_path):
+    from app.tickets import MIGRATIONS_DIR
+    folder = tmp_path / 'migrations'
+    folder.mkdir()
+    write_migration(folder, '0001_init.sql', (MIGRATIONS_DIR / '0001_init.sql').read_text(encoding='utf8'))
+    return folder
+
+
+def test_new_migration_backs_up_first_and_keeps_data(tmp_path, migrations):
+    data = tmp_path / 'data'
+    store = TicketStore(data, migrations)
+    assert store.migrate() == 1
+    store.create(dict(title='t', severity='low'), [], 'analyst')
+    write_migration(migrations, '0002_add_note.sql', 'ALTER TABLE tickets ADD COLUMN extra TEXT;')
+    assert store.migrate() == 2 and store.schema_version() == 2
+    assert store.list()['total'] == 1
+    backups = list((data / 'backups').iterdir())
+    assert len(backups) == 1 and 'before-v2' in backups[0].name
+    conn = sqlite3.connect(backups[0])
+    assert conn.execute('SELECT COUNT(*) FROM tickets').fetchone()[0] == 1
+    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 1
+    conn.close()
+    assert store.migrate() == 2 and len(list((data / 'backups').iterdir())) == 1  # nothing to do, no new backup
+
+
+def test_failed_migration_changes_nothing(tmp_path, migrations):
+    data = tmp_path / 'data'
+    store = TicketStore(data, migrations)
+    store.migrate()
+    store.create(dict(title='t', severity='low'), [], 'analyst')
+    write_migration(migrations, '0002_bad.sql', 'ALTER TABLE tickets ADD COLUMN half TEXT;\nTHIS IS NOT SQL;')
+    with pytest.raises(sqlite3.Error):
+        store.migrate()
+    assert store.schema_version() == 1 and store.list()['total'] == 1
+    conn = sqlite3.connect(store.path)
+    assert 'half' not in [r[1] for r in conn.execute('PRAGMA table_info(tickets)')]
+    conn.close()
+
+
+def test_database_newer_than_the_code_is_refused(tmp_path, migrations):
+    data = tmp_path / 'data'
+    store = TicketStore(data, migrations)
+    store.migrate()
+    conn = sqlite3.connect(store.path)
+    conn.execute("INSERT INTO schema_version VALUES (99, 'x')")
+    conn.commit()
+    conn.close()
+    with pytest.raises(TicketDbError):
+        store.migrate()
+
+
+def test_unusable_storage_disables_tickets_only(monkeypatch, tmp_path):
+    blocker = tmp_path / 'file'
+    blocker.write_text('not a folder')
+    monkeypatch.setattr(main.settings, 'demo_mode', True)
+    monkeypatch.setattr(main.settings, 'dashboard_password', PASSWORD)
+    monkeypatch.setattr(main.settings, 'soc_data_dir', str(blocker / 'nested'))
+    with TestClient(main.app) as c:
+        r = c.get('/api/tickets', headers=AUTH)
+        assert r.status_code == 503 and r.json()['code'] == 'store_unavailable'
+        assert c.get('/api/health', headers=AUTH).status_code == 200

@@ -122,6 +122,11 @@ curl --user analyst 'http://127.0.0.1:8001/api/events?range=24h&source=fiveeyes_
 
 공식 REST Search API 기준: [Splunk Enterprise Search endpoints](https://help.splunk.com/en/splunk-enterprise/rest-api-reference/9.4/search-endpoints/search-endpoint-descriptions). 서버는 POST `/services/search/jobs/export`, `output_mode=json`, `earliest_time`/`latest_time`을 사용하고 줄 단위 JSON의 최종 결과만 읽습니다.
 
+## 알려진 한계
+
+- **공용 계정:** 대시보드 로그인은 계정 하나를 함께 씁니다. 티켓 이력의 `actor`는 그 계정명이므로 **개인을 구별할 수 없습니다.** 담당자(`assignee`)는 자유 입력이며 인증과 연결되어 있지 않습니다. 이관 보고서 머리글에도 "처리 계정: 공용"으로 표시합니다.
+- **평문 비밀번호:** `backend/.env`의 `DASHBOARD_PASSWORD`는 평문으로 저장됩니다. 파일 권한과 Git 제외로만 보호하므로 `.env`를 복사·공유하지 마세요.
+
 ## 지도 데이터 출처
 
 지도 데이터: Natural Earth (공개 도메인). `world-atlas` 패키지의 `land-110m`을 번들에 포함하며 외부로 요청하지 않습니다.

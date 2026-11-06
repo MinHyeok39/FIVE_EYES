@@ -1,0 +1,419 @@
+"""Ticket records in SQLite. No web framework here: routes live in ticket_routes.py.
+
+Every change and its history row commit in one transaction. Status rules are enforced here,
+so no caller can skip them.
+"""
+import hashlib
+import ipaddress
+import json
+import re
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+
+from .settings_rules import KST, RULES
+
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
+MIGRATION_NAME = re.compile(r'^(\d{4})_[a-z0-9_]+\.sql$')
+
+SEVERITIES = ('critical', 'high', 'medium', 'low')
+VERDICTS = ('pending', 'true_positive', 'false_positive', 'benign')
+STATUSES = ('new', 'investigating', 'response_requested', 'escalated', 'closed')
+ATTACK_RESULTS = ('unknown', 'blocked', 'attempted', 'succeeded')
+STATUS_LABELS = dict(new='접수', investigating='분석 중', response_requested='대응 요청', escalated='CERT 이관', closed='종결')
+TRANSITIONS = {
+    'new': {'investigating'},
+    'investigating': {'response_requested', 'escalated', 'closed'},
+    'response_requested': {'escalated', 'closed'},
+    'escalated': {'closed'},
+    'closed': {'investigating'},
+}
+PATCH_FIELDS = ('title', 'summary', 'severity', 'verdict', 'assignee', 'attack_success', 'recommendation')
+
+MAX_EVENTS_PER_REQUEST = 50
+RAW_EXCERPT_MAX = 4096
+KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
+
+
+class TicketError(Exception):
+    """An expected refusal. code lets a client react without parsing the Korean message."""
+    def __init__(self, status, detail, code=None):
+        super().__init__(detail)
+        self.status, self.detail, self.code = status, detail, code
+
+
+class TicketDbError(Exception):
+    """The database cannot be used by this version of the code."""
+
+
+def now_kst():
+    return datetime.now(KST).isoformat(timespec='seconds')
+
+
+def epoch_to_kst(epoch):
+    return datetime.fromtimestamp(float(epoch), KST).isoformat(timespec='seconds')
+
+
+def make_event_key(index, epoch, raw):
+    """A pointer to a Splunk event, not a claim about it: the content is always read back from Splunk."""
+    return f'v1.{index}.{int(float(epoch))}.{hashlib.sha256(raw.encode()).hexdigest()}'
+
+
+def parse_event_key(key, allowed_indexes):
+    match = KEY_PATTERN.fullmatch(key)
+    if not match or match.group(1) not in allowed_indexes:
+        raise TicketError(422, '허용되지 않은 event_key입니다')
+    return match.group(1), int(match.group(2)), match.group(3)
+
+
+def snapshot_event(key, row):
+    """What a ticket keeps of one decorated event. Only ever built from a row Splunk returned to the backend."""
+    raw = row.get('_raw') or ''
+    excerpt = raw[:RAW_EXCERPT_MAX]
+    detail = {k: v for k, v in row.items() if not k.startswith('evidence_') and k != 'occurrences'}
+    detail.update(_raw=excerpt, raw_truncated=len(raw) > RAW_EXCERPT_MAX, event_key=key)
+    return dict(event_key=key, event_index=row.get('index'), sourcetype=row.get('sourcetype'), event_time=epoch_to_kst(row['_time']),
+                engine=row.get('engine'), action=row.get('n_action'), src=row.get('n_src'), dst=row.get('n_dst'), dport=row.get('n_dport'),
+                proto=row.get('n_proto'), signature=row.get('signature'), sid=row.get('sid'), threat_type=row.get('threat_type'),
+                raw_excerpt=excerpt, occurrences=int(row.get('occurrences') or 1), detail_json=json.dumps(detail, ensure_ascii=False))
+
+
+def event_defaults(row):
+    """Primary addresses and label of a new ticket. A reply alert is credited the way the traffic really went."""
+    actor = row.get('actor')
+    if actor:
+        return dict(primary_src=actor.get('ip'), primary_dst=actor.get('server'), attacker_label=actor.get('label'))
+    return dict(primary_src=row.get('n_src'), primary_dst=row.get('n_dst'), attacker_label=row.get('src_label'))
+
+
+def normalize_block_target(target, confirm_internal):
+    """Returns (address, is_internal). Internal or LAB addresses need a second, explicit request."""
+    try:
+        address = ipaddress.ip_address(target.strip())
+    except ValueError:
+        raise TicketError(422, '차단 대상은 IP 주소여야 합니다')
+    if address.is_loopback or address.is_multicast or address.is_unspecified or address.is_link_local or address.is_reserved:
+        raise TicketError(422, '차단할 수 없는 종류의 주소입니다')
+    text = str(address)
+    if text in {a.ip for a in RULES.attackers}:
+        return text, False
+    internal = address.is_private or text in set(RULES.known_hosts) or text in (RULES.victim, RULES.siem, RULES.wan_vip)
+    if internal and not confirm_internal:
+        raise TicketError(409, f'{text}은(는) 내부·LAB 주소입니다. 차단하면 LAB 통신이 끊길 수 있습니다. 확인 후 다시 요청하세요',
+                          'confirm_internal')
+    return text, internal
+
+
+def _need_text(value, message):
+    text = (value or '').strip()
+    if not text:
+        raise TicketError(409, message, 'missing_reason')
+    return text
+
+
+def _require_transition(current, target):
+    if target not in TRANSITIONS[current]:
+        raise TicketError(409, f"'{STATUS_LABELS[current]}' 상태에서 '{STATUS_LABELS[target]}'(으)로 바꿀 수 없습니다", 'invalid_transition')
+
+
+class TicketStore:
+    def __init__(self, data_dir, migrations_dir=MIGRATIONS_DIR):
+        self.data_dir = Path(data_dir)
+        self.path = self.data_dir / 'soc.db'
+        self.migrations_dir = Path(migrations_dir)
+
+    def _connect(self):
+        conn = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys=ON')
+        return conn
+
+    def migrate(self):
+        """Bring the schema to the newest script. An existing database is copied first; a failed script rolls back."""
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        scripts = sorted((int(MIGRATION_NAME.match(p.name).group(1)), p) for p in self.migrations_dir.iterdir() if MIGRATION_NAME.match(p.name))
+        conn = self._connect()
+        try:
+            if conn.execute('PRAGMA journal_mode=WAL').fetchone()[0].lower() != 'wal':
+                raise TicketDbError('WAL 모드를 켤 수 없습니다')
+            conn.execute('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
+            current = conn.execute('SELECT COALESCE(MAX(version), 0) FROM schema_version').fetchone()[0]
+            latest = scripts[-1][0] if scripts else 0
+            if current > latest:
+                raise TicketDbError(f'DB 스키마 v{current}가 코드가 아는 v{latest}보다 새롭습니다')
+            pending = [(v, p) for v, p in scripts if v > current]
+            if pending and current:
+                self._backup(conn, current)
+            for version, path in pending:
+                try:
+                    conn.executescript(f"BEGIN IMMEDIATE;\n{path.read_text(encoding='utf8')}\n"
+                                       f"INSERT INTO schema_version VALUES ({version}, '{now_kst()}');\nCOMMIT;")
+                except sqlite3.Error:
+                    if conn.in_transaction:
+                        conn.execute('ROLLBACK')
+                    raise
+            return latest
+        finally:
+            conn.close()
+
+    def _backup(self, conn, version):
+        folder = self.data_dir / 'backups'
+        folder.mkdir(exist_ok=True, mode=0o700)
+        stamp = datetime.now(KST).strftime('%Y%m%d-%H%M%S')
+        target = sqlite3.connect(folder / f'soc-before-v{version + 1}-{stamp}.db')
+        try:
+            conn.backup(target)
+        finally:
+            target.close()
+
+    def schema_version(self):
+        conn = self._connect()
+        try:
+            return conn.execute('SELECT COALESCE(MAX(version), 0) FROM schema_version').fetchone()[0]
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _write(self):
+        conn = self._connect()
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            yield conn
+            conn.execute('COMMIT')
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute('ROLLBACK')
+            raise
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _read(self):
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _ticket(conn, ticket_id):
+        row = conn.execute('SELECT * FROM tickets WHERE id=?', (ticket_id,)).fetchone()
+        if row is None:
+            raise TicketError(404, '없는 티켓입니다')
+        return row
+
+    @staticmethod
+    def _log(conn, ticket_id, at, actor, action, from_value=None, to_value=None, note=None):
+        conn.execute('INSERT INTO ticket_history (ticket_id, at, actor, action, from_value, to_value, note) VALUES (?,?,?,?,?,?,?)',
+                     (ticket_id, at, actor, action, from_value, to_value, note))
+
+    @staticmethod
+    def _update(conn, ticket_id, at, **fields):
+        names = ''.join(f'{name}=?, ' for name in fields)
+        conn.execute(f'UPDATE tickets SET {names}updated_at=? WHERE id=?', (*fields.values(), at, ticket_id))
+
+    def _attach(self, conn, ticket_id, at, actor, events):
+        added = 0
+        for event in events:
+            cursor = conn.execute(
+                'INSERT OR IGNORE INTO ticket_events (ticket_id, event_key, event_index, sourcetype, event_time, engine, action, src, dst, dport, proto,'
+                ' signature, sid, threat_type, raw_excerpt, occurrences, detail_json, attached_by, attached_at)'
+                ' VALUES (:ticket_id, :event_key, :event_index, :sourcetype, :event_time, :engine, :action, :src, :dst, :dport, :proto,'
+                ' :signature, :sid, :threat_type, :raw_excerpt, :occurrences, :detail_json, :actor, :at)',
+                dict(event, ticket_id=ticket_id, actor=actor, at=at))
+            if cursor.rowcount:
+                added += 1
+                self._log(conn, ticket_id, at, actor, 'attach_event', to_value=event['event_key'], note=event['event_time'])
+        return added
+
+    def create(self, fields, events, actor):
+        at = now_kst()
+        with self._write() as conn:
+            day = at[:10].replace('-', '')
+            number = conn.execute('INSERT INTO ticket_sequence VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET last_no=last_no+1 RETURNING last_no', (day,)).fetchone()[0]
+            ticket_id = f'FE-{day}-{number:03d}'
+            conn.execute(
+                'INSERT INTO tickets (id, title, summary, severity, assignee, created_by, primary_src, primary_dst, attacker_label, recommendation, created_at, updated_at)'
+                ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                (ticket_id, fields['title'], fields.get('summary', ''), fields['severity'], fields.get('assignee', ''), actor,
+                 fields.get('primary_src'), fields.get('primary_dst'), fields.get('attacker_label'), fields.get('recommendation'), at, at))
+            self._log(conn, ticket_id, at, actor, 'create', to_value='new', note=fields['title'])
+            self._attach(conn, ticket_id, at, actor, events)
+        return self.get(ticket_id)
+
+    def get(self, ticket_id):
+        with self._read() as conn:
+            ticket = dict(self._ticket(conn, ticket_id))
+            events = [dict(r) for r in conn.execute('SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY event_time DESC, id', (ticket_id,))]
+            history = [dict(r) for r in conn.execute('SELECT * FROM ticket_history WHERE ticket_id=? ORDER BY id', (ticket_id,))]
+            requests = [dict(r) for r in conn.execute('SELECT * FROM response_requests WHERE ticket_id=? ORDER BY id', (ticket_id,))]
+        for event in events:
+            event['detail'] = json.loads(event.pop('detail_json'))
+            event['index'] = event.pop('event_index')
+        return dict(ticket=ticket, events=events, history=history, response_requests=requests)
+
+    def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0):
+        tests, values = [], []
+        for column, value in (('status', status), ('severity', severity), ('verdict', verdict), ('assignee', assignee)):
+            if value:
+                tests.append(f'{column}=?')
+                values.append(value)
+        if q:
+            like = '%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+            tests.append("(id LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR primary_src LIKE ? ESCAPE '\\')")
+            values += [like] * 4
+        # Stored times share one offset and format, so they compare correctly as text.
+        if since:
+            tests.append('created_at>=?')
+            values.append(since)
+        if until:
+            tests.append('created_at<=?')
+            values.append(until)
+        where = ' WHERE ' + ' AND '.join(tests) if tests else ''
+        with self._read() as conn:
+            total = conn.execute(f'SELECT COUNT(*) FROM tickets{where}', values).fetchone()[0]
+            rows = [dict(r) for r in conn.execute(f'SELECT * FROM tickets{where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?', (*values, limit, offset))]
+        return dict(rows=rows, total=total, offset=offset, has_more=offset + len(rows) < total)
+
+    def stats(self):
+        with self._read() as conn:
+            by_status = {status: 0 for status in STATUSES}
+            by_status.update({r['status']: r['n'] for r in conn.execute('SELECT status, COUNT(*) AS n FROM tickets GROUP BY status')})
+            open_severity = {severity: 0 for severity in SEVERITIES}
+            open_severity.update({r['severity']: r['n'] for r in conn.execute("SELECT severity, COUNT(*) AS n FROM tickets WHERE status!='closed' GROUP BY severity")})
+            average = conn.execute("SELECT AVG((julianday(closed_at)-julianday(created_at))*86400) FROM tickets WHERE status='closed'").fetchone()[0]
+        return dict(by_status=by_status, open_total=sum(n for s, n in by_status.items() if s != 'closed'), open_by_severity=open_severity,
+                    open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=by_status['closed'],
+                    avg_close_seconds=round(average) if average is not None else None)
+
+    def patch(self, ticket_id, changes, actor):
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] == 'closed':
+                raise TicketError(409, '종결된 티켓은 메모만 추가할 수 있습니다. 먼저 재개하세요', 'closed')
+            changed = {k: v for k, v in changes.items() if k in PATCH_FIELDS and v != ticket[k]}
+            if 'verdict' in changed and ticket['status'] == 'escalated':
+                raise TicketError(409, 'CERT 이관 중에는 판정을 바꿀 수 없습니다', 'verdict_locked')
+            if changed:
+                self._update(conn, ticket_id, at, **changed)
+                for name, value in changed.items():
+                    self._log(conn, ticket_id, at, actor, 'field', ticket[name], value, name)
+        return self.get(ticket_id)
+
+    def set_status(self, ticket_id, target, note, actor):
+        """Only the step without its own rules. The others go through their own call, which checks what they need."""
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            _require_transition(ticket['status'], target)
+            if target != 'investigating' or ticket['status'] != 'new':
+                raise TicketError(409, f"'{STATUS_LABELS[target]}' 상태는 전용 동작(대응 요청, 이관, 종결, 재개)으로만 바꿀 수 있습니다", 'use_dedicated_action')
+            self._update(conn, ticket_id, at, status=target)
+            self._log(conn, ticket_id, at, actor, 'status', ticket['status'], target, note or None)
+        return self.get(ticket_id)
+
+    def comment(self, ticket_id, text, actor):
+        at = now_kst()
+        with self._write() as conn:
+            self._ticket(conn, ticket_id)
+            self._update(conn, ticket_id, at)
+            self._log(conn, ticket_id, at, actor, 'comment', note=text)
+        return self.get(ticket_id)
+
+    def attach(self, ticket_id, events, actor):
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] == 'closed':
+                raise TicketError(409, '종결된 티켓은 메모만 추가할 수 있습니다. 먼저 재개하세요', 'closed')
+            if not self._attach(conn, ticket_id, at, actor, events):
+                raise TicketError(409, '이미 이 티켓에 있는 근거입니다', 'already_attached')
+            self._update(conn, ticket_id, at)
+        return self.get(ticket_id)
+
+    def add_response_request(self, ticket_id, kind, target, reason, confirm_internal, actor):
+        address, internal = normalize_block_target(target, confirm_internal)
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] not in ('investigating', 'response_requested', 'escalated'):
+                raise TicketError(409, f"'{STATUS_LABELS[ticket['status']]}' 상태에서는 대응을 요청할 수 없습니다", 'invalid_transition')
+            cursor = conn.execute('INSERT INTO response_requests (ticket_id, type, target, reason, requested_by, requested_at) VALUES (?,?,?,?,?,?)',
+                                  (ticket_id, kind, address, reason, actor, at))
+            self._log(conn, ticket_id, at, actor, 'response_request', to_value=address,
+                      note=f'#{cursor.lastrowid} {reason}' + (' [내부 주소 재확인]' if internal else ''))
+            self._update(conn, ticket_id, at)
+            if ticket['status'] == 'investigating':
+                self._update(conn, ticket_id, at, status='response_requested')
+                self._log(conn, ticket_id, at, actor, 'status', 'investigating', 'response_requested', '대응 요청 등록')
+        return self.get(ticket_id)
+
+    def update_response_request(self, request_id, status, note, actor):
+        at = now_kst()
+        with self._write() as conn:
+            request = conn.execute('SELECT * FROM response_requests WHERE id=?', (request_id,)).fetchone()
+            if request is None:
+                raise TicketError(404, '없는 대응 요청입니다')
+            if request['status'] != 'requested':
+                raise TicketError(409, '이미 처리 결과가 기록된 요청입니다', 'already_handled')
+            conn.execute('UPDATE response_requests SET status=?, handled_by=?, handled_at=?, note=? WHERE id=?', (status, actor, at, note or None, request_id))
+            self._log(conn, request['ticket_id'], at, actor, 'response_update', 'requested', status, f"#{request_id} {request['target']}" + (f' {note}' if note else ''))
+            self._update(conn, request['ticket_id'], at)
+        return self.get(request['ticket_id'])
+
+    def escalate(self, ticket_id, reason, actor):
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            _require_transition(ticket['status'], 'escalated')
+            if ticket['verdict'] != 'true_positive':
+                raise TicketError(409, '정탐으로 판정한 티켓만 이관할 수 있습니다', 'verdict_required')
+            text = _need_text(reason, '이관 사유를 입력하세요')
+            self._update(conn, ticket_id, at, status='escalated', escalation_reason=text)
+            self._log(conn, ticket_id, at, actor, 'escalate', ticket['status'], 'escalated', text)
+        return self.get(ticket_id)
+
+    def record_cert_reply(self, ticket_id, text, actor):
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] != 'escalated':
+                raise TicketError(409, 'CERT 회신은 이관 상태에서만 기록할 수 있습니다', 'invalid_transition')
+            self._update(conn, ticket_id, at, cert_reply=text)
+            self._log(conn, ticket_id, at, actor, 'cert_reply', ticket['cert_reply'], text)
+        return self.get(ticket_id)
+
+    def close(self, ticket_id, reason, actor):
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            _require_transition(ticket['status'], 'closed')
+            if ticket['verdict'] == 'pending':
+                raise TicketError(409, '판정 없이 종결할 수 없습니다', 'verdict_required')
+            text = _need_text(reason, '종결 사유를 입력하세요')
+            open_requests = conn.execute("SELECT COUNT(*) FROM response_requests WHERE ticket_id=? AND status='requested'", (ticket_id,)).fetchone()[0]
+            if open_requests:
+                raise TicketError(409, f'처리 결과가 없는 차단 요청이 {open_requests}건 있습니다. 완료 또는 거절을 먼저 기록하세요', 'open_response_requests')
+            self._update(conn, ticket_id, at, status='closed', close_reason=text, closed_at=at)
+            self._log(conn, ticket_id, at, actor, 'close', ticket['status'], 'closed', text)
+        return self.get(ticket_id)
+
+    def reopen(self, ticket_id, reason, actor):
+        at = now_kst()
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] != 'closed':
+                raise TicketError(409, '종결된 티켓만 재개할 수 있습니다', 'invalid_transition')
+            text = _need_text(reason, '재개 사유를 입력하세요')
+            self._update(conn, ticket_id, at, status='investigating', close_reason=None, closed_at=None)
+            self._log(conn, ticket_id, at, actor, 'reopen', 'closed', 'investigating', text)
+        return self.get(ticket_id)
+
+    def record_report_export(self, ticket_id, actor):
+        """History only: exporting changes no ticket field, so updated_at stays."""
+        with self._write() as conn:
+            self._ticket(conn, ticket_id)
+            self._log(conn, ticket_id, now_kst(), actor, 'report_export')
+        return self.get(ticket_id)
