@@ -683,7 +683,7 @@ def test_timeseries_has_fixed_series_and_zero_buckets():
 
 def test_world_returns_lab_location_only_as_a_marker(live_client):
     body = live_client.get('/api/world', headers=AUTH).json()
-    assert body['lab'] == dict(label='FIVE_EYES LAB', lat=37.5665, lon=126.978) and body['points'] == [] and body['status'] == 'sensor_offline'
+    assert body['lab'] == dict(label='FIVE EYES', lat=37.5665, lon=126.978) and body['points'] == [] and body['status'] == 'sensor_offline'
 
 
 # Config validation
