@@ -322,21 +322,17 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
         <Stages ticket={ticket} history={history} />
         {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}
       </Panel>
+      <Panel title="근거 이벤트" subtitle={`${events.length}건 · 티켓에 저장된 스냅샷`}>
+        <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
+      </Panel>
       <div className="ticket-grid">
-        <div className="col">
-          <Panel title="근거 이벤트" subtitle={`${events.length}건 · 티켓에 저장된 스냅샷`}>
-            <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
-          </Panel>
-          <Panel title="타임라인" subtitle={`${history.length}건 · 처리 계정 공용`}><Timeline history={history} /></Panel>
-        </div>
-        <div className="col">
-          <BasicPanel ticket={ticket} rules={rules} run={run} />
-          <VerdictPanel ticket={ticket} rules={rules} run={run} />
-          <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} />
-          <CertPanel ticket={ticket} rules={rules} run={run} reload={reload} />
-          <ClosePanel ticket={ticket} rules={rules} run={run} />
-        </div>
+        <BasicPanel ticket={ticket} rules={rules} run={run} />
+        <VerdictPanel ticket={ticket} rules={rules} run={run} />
+        <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} />
+        <CertPanel ticket={ticket} rules={rules} run={run} reload={reload} />
+        <ClosePanel ticket={ticket} rules={rules} run={run} />
       </div>
+      <Panel title="타임라인" subtitle={`${history.length}건 · 처리 계정 공용`}><Timeline history={history} /></Panel>
     </>
   );
 }

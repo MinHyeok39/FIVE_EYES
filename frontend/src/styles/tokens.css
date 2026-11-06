@@ -12,6 +12,8 @@
   --accent: #22d3ee;
   --btn-bg: #06222b;
   --danger: #f43f5e;
+  --gutter: 28px;
+  --reading-width: 760px;
   --font-body: 'Noto Sans KR', system-ui, sans-serif;
   --font-mono: 'Roboto Mono', ui-monospace, monospace;
 }
