@@ -53,15 +53,20 @@ function CompactTable({rows, onDetail}) {
 }
 
 /** Columns from the v2 directive 5-8. The original log line appears only in the detail view. */
-export default function EventTable({rows, isCross, onDetail, compact}) {
+export default function EventTable({rows, isCross, onDetail, compact, selection}) {
   if (compact) return <CompactTable rows={rows} onDetail={onDetail} />;
   return (
     <div className="table-wrap">
       <table className="event-table">
-        <thead><tr><th>시간</th><th>소스(계층)</th><th>인터페이스</th><th>출발지</th><th>목적지</th><th>포트/서비스</th><th>프로토콜</th><th>동작</th><th>엔진</th><th>유형</th><th>시그니처/요약</th><th><span className="sr-only">상세</span></th></tr></thead>
+        <thead><tr>{selection && <th><span className="sr-only">선택</span></th>}<th>시간</th><th>소스(계층)</th><th>인터페이스</th><th>출발지</th><th>목적지</th><th>포트/서비스</th><th>프로토콜</th><th>동작</th><th>엔진</th><th>유형</th><th>시그니처/요약</th><th><span className="sr-only">상세</span></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
+              {selection && (
+                <td className="select-cell">
+                  <input type="checkbox" aria-label="티켓 근거로 선택" disabled={!r.event_key || (selection.full && !selection.has(r))} checked={selection.has(r)} onChange={() => selection.toggle(r)} />
+                </td>
+              )}
               <td className="mono">{stamp(r._time)}</td>
               <td>{r.layer || '—'}</td>
               <td>{r.iface_label || <span className="muted">—</span>}</td>

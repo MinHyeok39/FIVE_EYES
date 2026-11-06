@@ -7,6 +7,7 @@ import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
+import {SEVERITIES, STATUSES, durationText} from '../lib/tickets';
 import {ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
 const short = (type) => type.split(' / ')[0];
@@ -170,6 +171,24 @@ export function DataQuality({state}) {
   );
 }
 
+/** Read from the ticket store, not Splunk: it follows no time filter and never feeds the LIVE badge. */
+function TicketSummary() {
+  const {ticketStats, search} = useConsole();
+  return (
+    <Panel title="열린 티켓" subtitle="티켓 저장소 기준 · 기간 필터 무관" action={<Link className="panel-link" to={'/console/tickets' + search}>티켓 보기 →</Link>}>
+      <Load state={ticketStats}>{s => (
+        <div className="ticket-summary">
+          {['new', 'investigating', 'response_requested', 'escalated'].map(key => (
+            <div key={key}><small>{STATUSES[key].label}</small><b className="mono" style={{color: s.by_status[key] ? STATUSES[key].color : undefined}}>{num(s.by_status[key])}</b></div>
+          ))}
+          <div><small>Critical·High 미종결</small><b className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}}>{num(s.open_critical_high)}</b></div>
+          <div><small>평균 처리 시간(종결 {num(s.closed_total)}건)</small><b className="mono">{durationText(s.avg_close_seconds)}</b></div>
+        </div>
+      )}</Load>
+    </Panel>
+  );
+}
+
 export default function OverviewPage({onDetail}) {
   const {filters, eventsHref, search} = useConsole();
   const kpi = useData('/api/kpi');
@@ -184,6 +203,7 @@ export default function OverviewPage({onDetail}) {
   return (
     <>
       <Kpis state={kpi} excludeSystem={filters.excludeSystem} />
+      <TicketSummary />
       <div className="three-col">
         <div className="col"><Verdicts state={kpi} /><AttackerStatus state={attackers} quality={quality} search={search} /></div>
         <Center funnel={funnel} feed={feed} />

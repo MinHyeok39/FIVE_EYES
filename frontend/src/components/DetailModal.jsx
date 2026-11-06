@@ -1,7 +1,8 @@
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {X} from 'lucide-react';
 import {EventAction, EventFlags, EngineBadge} from './Badges';
 import {realValue} from './EventTable';
+import {TicketAttachForm, TicketCreateForm} from './TicketForm';
 import {display, stamp} from '../lib/format';
 
 const FIELDS = [
@@ -12,7 +13,10 @@ const FIELDS = [
   ['http_method', 'HTTP 메서드'], ['http_path', 'URI'], ['http_status', 'HTTP 상태'], ['system_rule_label', '시스템 트래픽 규칙'],
 ];
 
-export default function DetailModal({detail, isCross, onClose, onSameSource, onSameSid}) {
+const NO_KEY = 'Splunk에서 다시 확인할 수 있는 이벤트만 근거가 됩니다. 이 이벤트는 근거 키가 없습니다(DEMO 데이터 등).';
+
+export default function DetailModal({detail, isCross, evidence, onClose, onSameSource, onSameSid}) {
+  const [form, setForm] = useState(null);
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -37,7 +41,16 @@ export default function DetailModal({detail, isCross, onClose, onSameSource, onS
         <div className="detail-actions">
           <button disabled={!src} onClick={() => onSameSource(src)}>같은 출발지 이벤트 보기</button>
           {isIds && hasSid && <button onClick={() => onSameSid(detail)}>같은 SID 보기</button>}
+          {!evidence && (
+            <>
+              <button className="primary" disabled={!detail.event_key} title={detail.event_key ? undefined : NO_KEY} onClick={() => setForm('create')}>티켓 생성</button>
+              <button disabled={!detail.event_key} title={detail.event_key ? undefined : NO_KEY} onClick={() => setForm('attach')}>기존 티켓에 추가</button>
+            </>
+          )}
         </div>
+        {form === 'create' && <TicketCreateForm rows={[detail]} onCancel={() => setForm(null)} />}
+        {form === 'attach' && <TicketAttachForm rows={[detail]} onCancel={() => setForm(null)} />}
+        {evidence && <p className="form-note">티켓에 저장된 스냅샷입니다.{detail.raw_truncated ? ' 원본 로그는 앞부분만 저장되었습니다.' : ''}</p>}
         <dl>{fields.map(([k, label]) => <React.Fragment key={k}><dt>{label}</dt><dd>{display(String(detail[k]))}</dd></React.Fragment>)}</dl>
         <h3>원본 로그</h3>
         <pre>{detail._raw}</pre>

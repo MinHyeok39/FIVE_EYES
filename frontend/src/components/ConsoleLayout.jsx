@@ -19,7 +19,10 @@ const PAGES = {
   '/console/web': lazy(() => import('../pages/WebPage')),
   '/console/events': lazy(() => import('../pages/EventsPage')),
 };
+const TicketsPage = lazy(() => import('../pages/TicketsPage'));
+const TicketDetailPage = lazy(() => import('../pages/TicketDetailPage'));
 const EVENTS_PATH = '/console/events';
+const TICKET_PATH = /^\/console\/tickets(?:\/([^/]+))?$/;
 
 export default function ConsoleLayout({auth, username, pathname, search, onLogout}) {
   const [auto, setAuto] = useState(true), [tick, setTick] = useState(0), [reports, setReports] = useState({}), [detail, setDetail] = useState(null);
@@ -28,7 +31,11 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     const p = new URLSearchParams(search);
     return {source: p.get('source') || 'all', q: p.get('q') || '', offset: Math.max(0, Number(p.get('offset')) || 0)};
   }, [search]);
+  const [ticketTick, setTicketTick] = useState(0);
   const options = useApi('/api/filters', auth);
+  // Read directly: a ticket store failure must not look like a Splunk failure in the layout's status.
+  const ticketStats = useApi('/api/tickets/stats', auth, `${tick}-${ticketTick}`);
+  const ticketsChanged = useCallback(() => setTicketTick(t => t + 1), []);
   const query = useMemo(() => apiParams(filters).toString(), [filters]);
 
   useEffect(() => {
@@ -53,7 +60,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     p.delete('offset');
     return withQuery(EVENTS_PATH, p);
   };
-  const openDetail = useCallback((row, isCross) => setDetail({row, isCross}), []);
+  const openDetail = useCallback((row, isCross, extra) => setDetail({row, isCross, evidence: Boolean(extra?.evidence)}), []);
   const closeDetail = useCallback(() => setDetail(null), []);
 
   const states = Object.values(reports);
@@ -63,28 +70,29 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const mode = answered.find(d => d.mode)?.mode?.toLowerCase();
   const lastSearch = answered.map(d => d.generated_at).filter(Boolean).sort().at(-1);
   const missing = [...new Set(answered.flatMap(d => d.missing_indexes || []))];
-  const status = connectionStatus(states, mode);
-  const title = MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
+  const ticketRoute = TICKET_PATH.exec(pathname);
+  const status = ticketRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
+  const title = ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   const linkQuery = withQuery('', filterParams(filters));
-  const Page = PAGES[pathname];
+  const Page = ticketRoute ? (ticketRoute[1] ? TicketDetailPage : TicketsPage) : PAGES[pathname];
 
-  const context = useMemo(() => ({auth, tick, query, filters, report, options: options.data, eventParams, search: linkQuery, changeFilters, changeEventParams, eventsHref}), [auth, tick, query, filters, report, options.data, eventParams, linkQuery, pathname]);
+  const context = useMemo(() => ({auth, tick, ticketTick, ticketStats, ticketsChanged, query, filters, report, options: options.data, eventParams, search: linkQuery, rawSearch: search, changeFilters, changeEventParams, eventsHref}), [auth, tick, ticketTick, ticketStats, ticketsChanged, query, filters, report, options.data, eventParams, linkQuery, search, pathname]);
 
   return (
     <ConsoleContext.Provider value={context}>
       <div className="console">
-        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} />
+        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} />
         <main>
           <div className="console-head">
             <div className="title-row">
               <div>
                 <h1>{title}</h1>
                 <span className="subline">
-                  FIVE_EYES LAB · {lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
+                  FIVE_EYES LAB · {ticketRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>
                 </span>
               </div>
-              <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)} />
+              {!ticketRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)} />}
             </div>
           </div>
           {mode === 'demo' && <div className="warning">데모 데이터입니다. 실제 환경과 연결되지 않았습니다.</div>}
@@ -93,14 +101,14 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
           {missing.length > 0 && <div className="warning">선택 기간에 결과가 없는 인덱스: {missing.join(', ')}. 수집 상태 또는 계정 접근 권한을 확인하세요.</div>}
           <ErrorBoundary key={pathname}>
             <Suspense fallback={<p className="empty">화면을 불러오는 중…</p>}>
-              {Page ? <Page onDetail={openDetail} /> : <p className="empty">없는 화면입니다.</p>}
+              {Page ? <Page onDetail={openDetail} ticketId={ticketRoute?.[1]} /> : <p className="empty">없는 화면입니다.</p>}
             </Suspense>
           </ErrorBoundary>
           <footer>FIVE_EYES / SECURITY OPERATIONS <span>pfSense · Snort · Suricata · Apache</span></footer>
         </main>
         {detail && (
           <DetailModal
-            detail={detail.row} isCross={detail.isCross} onClose={closeDetail}
+            detail={detail.row} isCross={detail.isCross} evidence={detail.evidence} onClose={closeDetail}
             onSameSource={src => { closeDetail(); go(EVENTS_PATH, {...filters, src}); }}
             onSameSid={row => { closeDetail(); go(EVENTS_PATH, filters, {source: 'fiveeyes_ids', q: sidTerm(row)}); }}
           />

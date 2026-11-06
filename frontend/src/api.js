@@ -1,9 +1,35 @@
+async function failure(r) {
+  const b = await r.json().catch(() => ({}));
+  const message = typeof b.detail === 'string' ? b.detail : `입력값 또는 요청 오류 (HTTP ${r.status})`;
+  return Object.assign(Error(message), {status: r.status, code: b.code});
+}
+
 export async function api(path, credential, signal) {
   const r = await fetch(path, {headers: {Authorization: 'Basic ' + credential}, signal});
-  if (!r.ok) {
-    const b = await r.json().catch(() => ({}));
-    const message = typeof b.detail === 'string' ? b.detail : `입력값 또는 요청 오류 (HTTP ${r.status})`;
-    throw Object.assign(Error(message), {status: r.status});
-  }
+  if (!r.ok) throw await failure(r);
   return r.json();
+}
+
+/** A change. X-FE-Request is what the backend's cross-site check looks for. */
+export async function apiSend(path, credential, method, body) {
+  const r = await fetch(path, {
+    method,
+    headers: {Authorization: 'Basic ' + credential, 'X-FE-Request': '1', 'Content-Type': 'application/json'},
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!r.ok) throw await failure(r);
+  return r.json();
+}
+
+/** A plain link cannot carry the credential header, so the file is fetched here and saved from memory. */
+export async function apiDownload(path, credential, fallbackName) {
+  const r = await fetch(path, {headers: {Authorization: 'Basic ' + credential}});
+  if (!r.ok) throw await failure(r);
+  const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || fallbackName;
+  const url = URL.createObjectURL(await r.blob());
+  const link = Object.assign(document.createElement('a'), {href: url, download: name});
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
