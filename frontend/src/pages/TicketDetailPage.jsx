@@ -5,7 +5,8 @@ import CertCard from '../components/CertCard';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
-import {RequestBadge, SeverityBadge, StatusBadge} from '../components/TicketBadges';
+import ResponsePanel from '../components/ResponsePanel';
+import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, stageNote, ticketRules} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
@@ -85,58 +86,6 @@ function VerdictPanel({ticket, rules, run}) {
         <label className="form-field">근거 메모<textarea rows={2} maxLength={4000} value={memo} onChange={e => setMemo(e.target.value)} placeholder={rules.editable ? '판정 근거를 남깁니다' : '종결된 티켓에는 메모만 추가할 수 있습니다'} /></label>
         <div className="form-actions"><button className="primary" disabled={!hasChanges && !memo.trim()}>저장</button></div>
       </form>
-    </Panel>
-  );
-}
-
-function ResponsePanel({requests, rules, ticket, run, auth}) {
-  const [target, setTarget] = useState(''), [reason, setReason] = useState(''), [warning, setWarning] = useState('');
-  const [notes, setNotes] = useState({});
-  useEffect(() => setWarning(''), [target]);
-  async function request(confirmInternal) {
-    setWarning('');
-    try {
-      await apiSend(`/api/tickets/${ticket.id}/response-requests`, auth, 'POST', {target: target.trim(), reason, confirm_internal: confirmInternal});
-      setTarget('');
-      setReason('');
-      await run(async () => {});
-    } catch (err) {
-      if (err.code === 'confirm_internal') setWarning(err.message);
-      else run(() => { throw err; });
-    }
-  }
-  const handle = (id, status) => run(async () => {
-    await apiSend(`/api/response-requests/${id}`, auth, 'PATCH', {status, note: notes[id] || ''});
-  });
-  return (
-    <Panel title="1차 대응 요청" subtitle="기록만 합니다. 실제 차단은 pfSense에서 사람이 합니다">
-      {requests.length > 0 && (
-        <ul className="request-list">
-          {requests.map(r => (
-            <li key={r.id}>
-              <div className="request-head"><span className="mono">{r.target}</span><RequestBadge value={r.status} /><span className="muted mono">{kstText(r.requested_at)}</span></div>
-              <p>{r.reason}</p>
-              {r.status === 'requested' ? (
-                <div className="request-actions">
-                  <input aria-label={`요청 ${r.id} 처리 메모`} maxLength={2000} placeholder="처리 메모 (선택)" value={notes[r.id] || ''} onChange={e => setNotes({...notes, [r.id]: e.target.value})} />
-                  <button onClick={() => handle(r.id, 'done')}>완료</button>
-                  <button onClick={() => handle(r.id, 'rejected')}>거절</button>
-                </div>
-              ) : <p className="form-note">{kstText(r.handled_at)} · {r.handled_by}{r.note && ` · ${r.note}`}</p>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {rules.requestBlock ? <p className="form-note">{rules.requestBlock}</p> : (
-        <form className="ticket-form" onSubmit={e => { e.preventDefault(); request(false); }}>
-          <label className="form-field">차단 요청 IP<input className="mono" required maxLength={45} value={target} onChange={e => setTarget(e.target.value)} placeholder={ticket.primary_src || '10.10.10.100'} /></label>
-          <label className="form-field">사유<textarea rows={2} required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
-          {warning && <div className="warning" role="alert">{warning}</div>}
-          <div className="form-actions">
-            {warning ? <button type="button" className="danger" onClick={() => request(true)}>내부 주소임을 확인하고 요청</button> : <button className="primary" disabled={!target.trim() || !reason.trim()}>차단 요청 기록</button>}
-          </div>
-        </form>
-      )}
     </Panel>
   );
 }

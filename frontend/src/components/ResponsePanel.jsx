@@ -1,0 +1,78 @@
+import {useEffect, useState} from 'react';
+import {apiSend} from '../api';
+import {kstText, requestSummary} from '../lib/tickets';
+import Panel from './Panel';
+import {RequestBadge} from './TicketBadges';
+
+/** A finished request is one line until asked: details gives the click, Enter and Space without any code. */
+function DoneRequest({request: r}) {
+  return (
+    <li className="request-done">
+      <details>
+        <summary>{requestSummary(r)}</summary>
+        <div className="request-head"><span className="mono">{r.target}</span><RequestBadge value={r.status} /><span className="muted mono">{kstText(r.requested_at)}</span></div>
+        <p>{r.reason}</p>
+        <p className="form-note">{kstText(r.handled_at)} · {r.handled_by}{r.note && ` · ${r.note}`}</p>
+      </details>
+    </li>
+  );
+}
+
+function OpenRequest({request: r, note, setNote, handle}) {
+  return (
+    <li>
+      <div className="request-head"><span className="mono">{r.target}</span><RequestBadge value={r.status} /><span className="muted mono">{kstText(r.requested_at)}</span></div>
+      <p>{r.reason}</p>
+      <div className="request-actions">
+        <input aria-label={`요청 ${r.id} 처리 메모`} maxLength={2000} placeholder="처리 메모 (선택)" value={note} onChange={e => setNote(e.target.value)} />
+        <button onClick={() => handle(r.id, 'done')}>완료</button>
+        <button onClick={() => handle(r.id, 'rejected')}>거절</button>
+      </div>
+    </li>
+  );
+}
+
+export default function ResponsePanel({requests, rules, ticket, run, auth}) {
+  const [target, setTarget] = useState(''), [reason, setReason] = useState(''), [warning, setWarning] = useState('');
+  const [notes, setNotes] = useState({}), [adding, setAdding] = useState(false);
+  useEffect(() => setWarning(''), [target]);
+  async function request(confirmInternal) {
+    setWarning('');
+    try {
+      await apiSend(`/api/tickets/${ticket.id}/response-requests`, auth, 'POST', {target: target.trim(), reason, confirm_internal: confirmInternal});
+      setTarget('');
+      setReason('');
+      setAdding(false);
+      await run(async () => {});
+    } catch (err) {
+      if (err.code === 'confirm_internal') setWarning(err.message);
+      else run(() => { throw err; });
+    }
+  }
+  const handle = (id, status) => run(async () => {
+    await apiSend(`/api/response-requests/${id}`, auth, 'PATCH', {status, note: notes[id] || ''});
+  });
+  const showForm = !requests.length || adding;
+  return (
+    <Panel title="1차 대응 요청" subtitle="기록만 합니다. 실제 차단은 pfSense에서 사람이 합니다">
+      {requests.length > 0 && (
+        <ul className="request-list">
+          {requests.map(r => (r.status === 'requested'
+            ? <OpenRequest key={r.id} request={r} note={notes[r.id] || ''} setNote={value => setNotes({...notes, [r.id]: value})} handle={handle} />
+            : <DoneRequest key={r.id} request={r} />))}
+        </ul>
+      )}
+      {rules.requestBlock ? <p className="form-note">{rules.requestBlock}</p> : showForm ? (
+        <form className="ticket-form" onSubmit={e => { e.preventDefault(); request(false); }}>
+          <label className="form-field">차단 요청 IP<input className="mono" required autoFocus={adding} maxLength={45} value={target} onChange={e => setTarget(e.target.value)} placeholder={ticket.primary_src || '10.10.10.100'} /></label>
+          <label className="form-field">사유<textarea rows={2} required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
+          {warning && <div className="warning" role="alert">{warning}</div>}
+          <div className="form-actions">
+            {adding && <button type="button" onClick={() => { setAdding(false); setWarning(''); }}>취소</button>}
+            {warning ? <button type="button" className="danger" onClick={() => request(true)}>내부 주소임을 확인하고 요청</button> : <button className="primary" disabled={!target.trim() || !reason.trim()}>차단 요청 기록</button>}
+          </div>
+        </form>
+      ) : <div className="form-actions request-add"><button onClick={() => setAdding(true)}>+ 차단 요청 추가</button></div>}
+    </Panel>
+  );
+}

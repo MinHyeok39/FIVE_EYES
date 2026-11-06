@@ -5,11 +5,12 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
 
-let server, CertCard, ConsoleContext;
+let server, CertCard, ResponsePanel, ConsoleContext;
 
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
   CertCard = (await server.ssrLoadModule('/src/components/CertCard.jsx')).default;
+  ResponsePanel = (await server.ssrLoadModule('/src/components/ResponsePanel.jsx')).default;
   ConsoleContext = (await server.ssrLoadModule('/src/lib/console.js')).ConsoleContext;
 });
 after(() => server.close());
@@ -64,6 +65,40 @@ test('a reopened ticket keeps the button and points to the earlier escalation', 
   const page = html({...base, status: 'investigating'}, null);
   assert.ok(page.includes('이전 이관 기록은 타임라인을 참고하세요'));
   assert.doesNotMatch(page, /<button[^>]*disabled[^>]*>CERT 이관/);
+});
+
+const panel = (requests, requestBlock = '') => renderToStaticMarkup(createElement(ResponsePanel, {requests, rules: {requestBlock}, ticket: {id: 'FE-1', primary_src: '10.10.10.100'}, run: async () => {}, auth: 'x'}));
+const request = (id, status, extra = {}) => ({id, target: '10.10.10.100', status, reason: '사유', requested_at: at, handled_at: null, handled_by: null, note: null, ...extra});
+
+test('with no request the form is open', () => {
+  const page = panel([]);
+  assert.ok(page.includes('차단 요청 IP') && page.includes('차단 요청 기록'));
+  assert.ok(!page.includes('차단 요청 추가'));
+});
+
+test('with a request the form waits behind the button', () => {
+  const page = panel([request(1, 'requested')]);
+  assert.ok(page.includes('+ 차단 요청 추가'));
+  assert.ok(!page.includes('차단 요청 IP'));
+});
+
+test('a waiting request keeps its note and buttons', () => {
+  const page = panel([request(1, 'requested')]);
+  assert.ok(page.includes('처리 메모') && page.includes('>완료<') && page.includes('>거절<'));
+  assert.doesNotMatch(page, /<details/);
+});
+
+test('a finished request is folded to one line', () => {
+  const page = panel([request(1, 'rejected', {handled_at: '2026-11-06T14:52:10+09:00', handled_by: 'analyst', note: '내부 판단'})]);
+  assert.match(page, /<details><summary>10\.10\.10\.100 · 거절 · 14:52 · 내부 판단<\/summary>/);
+  assert.doesNotMatch(page, /<details open/);
+  assert.ok(!page.includes('>완료<'));
+});
+
+test('a blocked ticket shows why instead of the button', () => {
+  const page = panel([request(1, 'done', {handled_at: at})], '종결된 티켓입니다');
+  assert.ok(page.includes('종결된 티켓입니다'));
+  assert.ok(!page.includes('차단 요청 추가'));
 });
 
 test('a ticket closed without escalating says so', () => {

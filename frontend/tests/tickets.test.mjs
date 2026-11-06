@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileNameFrom} from '../src/api.js';
-import {ESCALATION_STAGES, certBadge, certCardMode, certGuide, certProgress, durationText, elapsedText, eventDefaults, kstText, newResponseDraft, nextMenuIndex, reachedStages, recordHref, reportName, reportUrl, responseBlock, responseBody, stageNote, ticketRules} from '../src/lib/tickets.js';
+import {ESCALATION_STAGES, certBadge, certCardMode, certGuide, certProgress, durationText, elapsedText, eventDefaults, kstText, newResponseDraft, nextMenuIndex, reachedStages, recordHref, reportName, reportUrl, requestSummary, responseBlock, responseBody, stageNote, ticketRules} from '../src/lib/tickets.js';
 
 const ticket = (status, verdict = 'pending') => ({status, verdict});
 
@@ -81,6 +81,13 @@ test('elapsed time reads in minutes and hours', () => {
   assert.equal(elapsedText(1800), '30분');
   assert.equal(elapsedText(5400), '1시간 30분');
   assert.equal(elapsedText(90000), '1일 1시간');
+});
+
+test('a finished request reads as one line', () => {
+  const done = {target: '10.10.10.100', status: 'rejected', handled_at: '2026-11-06T14:52:10+09:00', note: '내부 판단'};
+  assert.equal(requestSummary(done), '10.10.10.100 · 거절 · 14:52 · 내부 판단');
+  assert.equal(requestSummary({...done, status: 'done', note: null}), '10.10.10.100 · 완료 · 14:52');
+  assert.equal(requestSummary({...done, note: 'ㄱ'.repeat(41)}), `10.10.10.100 · 거절 · 14:52 · ${'ㄱ'.repeat(40)}…`);
 });
 
 test('the card follows the escalation, and a reopened ticket can escalate again', () => {

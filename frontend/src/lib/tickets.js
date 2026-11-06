@@ -135,6 +135,15 @@ export function responseBody(draft) {
   return {received_by: draft.by.trim(), received_at: draft.whenEdited ? draft.when || null : null, note: draft.text.trim()};
 }
 
+const SUMMARY_NOTE_LENGTH = 40;
+
+/** One line for a finished request. A long note shows its start; the whole note is one click away. */
+export function requestSummary(request) {
+  const {target, status, handled_at: handled, note} = request;
+  const start = note && note.length > SUMMARY_NOTE_LENGTH ? `${note.slice(0, SUMMARY_NOTE_LENGTH)}…` : note;
+  return [target, REQUEST_STATUSES[status].label, handled ? handled.slice(11, 16) : '', start].filter(Boolean).join(' · ');
+}
+
 /** Null means nothing has been closed yet: that is "no record", never zero. */
 export function durationText(seconds) {
   if (seconds == null) return '기록 없음';

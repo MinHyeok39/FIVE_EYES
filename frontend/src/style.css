@@ -447,6 +447,12 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .request-list .form-note { font-size: 12px; }
 .request-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .request-head .muted { margin-left: auto; font-size: 11px; }
+.request-list li.request-done { padding: 0; }
+.request-done summary { overflow: hidden; padding: 8px 10px; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.request-done summary:hover { color: var(--text-1); }
+.request-done details > :not(summary) { margin-left: 10px; margin-right: 10px; }
+.request-done details > :last-child { margin-bottom: 10px; }
+.request-add { margin-top: 14px; }
 .request-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .request-actions input { flex: 1; min-width: 120px; }
 .ticket-timeline { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
