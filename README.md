@@ -71,6 +71,43 @@ ssh -L 8001:127.0.0.1:8001 <ubuntu-user>@100.99.159.9
 
 운영 서비스: `deploy/five-eyes.service`는 SIEM에서 실제로 쓰는 유닛(계정 `five`, 경로 `/home/five/five-eyes`, 127.0.0.1:8001)과 같습니다. 다른 위치에 설치하면 계정과 경로를 고쳐 `/etc/systemd/system/five-eyes-soc.service`로 복사하고 `sudo systemctl daemon-reload`, `sudo systemctl enable --now five-eyes-soc`를 실행합니다. `.env`는 해당 계정만 읽도록 소유권/0600 권한을 부여합니다. CA 파일도 해당 계정이 읽을 수 있어야 합니다. Nginx는 `sudo nginx -t` 성공 후 적용합니다. 호스트 방화벽과 Tailscale ACL에서 승인된 관제 PC만 HTTPS에 접근하도록 제한하세요. 인증 실패 반복 제한은 운영 프록시에 추가하세요.
 
+티켓 저장소: 티켓은 SQLite(`SOC_DATA_DIR`, 기본 `/var/lib/five-eyes-soc`, 파일 `soc.db`, WAL 모드)에 저장하며 Splunk에는 쓰지 않습니다. 서비스는 `ProtectSystem=strict`라 이 경로에만 쓸 수 있고, 경로는 `deploy/five-eyes-soc.service.d/10-state.conf` 드롭인의 `StateDirectory`가 만듭니다. 저장소를 열 수 없으면 티켓 API만 503을 내고 관제 화면은 그대로 동작합니다.
+
+```bash
+sudo install -d -m 0755 /etc/systemd/system/five-eyes-soc.service.d
+sudo install -m 0644 deploy/five-eyes-soc.service.d/10-state.conf /etc/systemd/system/five-eyes-soc.service.d/10-state.conf
+sudo systemctl daemon-reload
+sudo systemctl restart five-eyes-soc
+```
+
+스키마는 `backend/migrations/NNNN_이름.sql`로만 바꿉니다. 서비스 시작 때 버전을 확인해 새 스크립트만 한 트랜잭션으로 적용하고, 기존 DB가 있으면 적용 전에 `/var/lib/five-eyes-soc/backups/`에 복사합니다. DB 버전이 코드보다 새로우면 티켓 API를 끕니다.
+
+티켓 DB 백업과 복원: 서비스는 홈 디렉터리에 쓸 수 없으므로 `five` 계정의 셸에서 실행합니다. `sqlite3` 명령 없이 표준 라이브러리만 씁니다. 서비스가 실행 중이어도 일관된 백업을 만듭니다.
+
+```bash
+cd /home/five/five-eyes
+.venv/bin/python scripts/soc_db.py backup                      # ~/fe-backup/soc-db/soc-YYYYMMDD-HHMMSS.db
+.venv/bin/python scripts/soc_db.py counts <파일>                # 무결성 검사와 표별 건수
+.venv/bin/python scripts/soc_db.py restore <백업> <새 경로>       # 새 경로에만 복원, 덮어쓰지 않음
+```
+
+정기 백업이 필요하면 `crontab -e`에 예시처럼 넣습니다(기본 설치에는 등록하지 않습니다).
+
+```cron
+0 3 * * * cd /home/five/five-eyes && .venv/bin/python scripts/soc_db.py backup >> /home/five/fe-backup/soc-db/backup.log 2>&1
+```
+
+운영 DB를 백업으로 되돌리는 절차입니다. 지금 DB를 지우지 않고 옆으로 옮겨 둡니다. `-wal`·`-shm` 파일도 함께 옮겨야 옛 로그가 복원본에 적용되지 않습니다.
+
+```bash
+sudo systemctl stop five-eyes-soc
+cd /var/lib/five-eyes-soc
+mkdir replaced-YYYYMMDD
+mv soc.db soc.db-wal soc.db-shm replaced-YYYYMMDD/ 2>/dev/null
+/home/five/five-eyes/.venv/bin/python /home/five/five-eyes/scripts/soc_db.py restore <백업> /var/lib/five-eyes-soc/soc.db
+sudo systemctl start five-eyes-soc
+```
+
 개발 시 백엔드는 8001로 실행하고 별도 터미널에서 `cd frontend && npx --yes pnpm@10.34.9 dev`를 실행합니다. Vite 5173이 `/api`만 백엔드로 프록시합니다. Splunk 자격증명은 Vite가 읽지 않습니다.
 
 ## 데모 확인
