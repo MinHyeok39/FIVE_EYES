@@ -64,12 +64,75 @@ export function elapsedText(seconds) {
   return `${Math.floor(hours / 24)}일 ${hours % 24}시간`;
 }
 
-/** The banner on an escalated ticket. Null when there is nothing to say. */
-export function escalationBanner(escalation, status) {
-  if (!escalation || status !== 'escalated') return null;
-  if (escalation.stage === 'replied') return {text: 'CERT 이관됨 · 회신 수신', overdue: false};
-  const ack = escalation.stage === 'acked' ? ' · 접수 확인' : '';
-  return {text: `CERT 이관됨${ack} · 회신 대기 ${elapsedText(escalation.elapsed_seconds)}`, overdue: escalation.overdue};
+// The reply API stores the moment it was recorded, which is not when the mail arrived.
+export const REPLY_TIME_LABEL = '회신 기록 시각';
+
+/** Which escalation card a ticket shows. A reopened ticket can escalate again, so it gets the card with the button. */
+export function certCardMode(ticket) {
+  if (ticket.status === 'escalated' || (ticket.status === 'closed' && ticket.escalated_at)) return 'after';
+  return ticket.status === 'closed' ? 'closed_without_escalation' : 'before';
+}
+
+export function certGuide(ticket) {
+  if (ticket.status === 'new') return '먼저 분석을 시작하세요';
+  return ticket.verdict === 'true_positive' ? '이관 사유를 적고 CERT로 넘깁니다' : '정탐 판정 후 이관할 수 있습니다';
+}
+
+export function certBadge(escalation) {
+  const stage = ESCALATION_STAGES[escalation.stage];
+  return {
+    text: escalation.stage === 'ack_wait' ? `${stage.label} · ${elapsedText(escalation.elapsed_seconds)}` : stage.label,
+    color: escalation.overdue ? 'var(--danger)' : stage.color,
+  };
+}
+
+/** Nothing under the stage while within the limit: the card's badge already says how long it has been. */
+export function stageNote(escalation) {
+  return escalation?.overdue ? `기준 ${escalation.wait_minutes}분 초과` : '';
+}
+
+/** Hours and minutes, with the date only when it differs from the day of the escalation. */
+function stepTime(at, base) {
+  return at.slice(0, 10) === base.slice(0, 10) ? at.slice(11, 16) : `${at.slice(5, 10)} ${at.slice(11, 16)}`;
+}
+
+export function certProgress(ticket) {
+  const {escalated_at: base, cert_ack_at: acked, cert_ack_by: by, cert_reply_at: replied} = ticket;
+  const step = (key, label, doneLabel, at, person = '') => (at
+    ? {key, done: true, label: doneLabel, time: stepTime(at, base), title: kstText(at), by: person}
+    : {key, done: false, label, time: '', title: '', by: ''});
+  return [step('escalated', '이관', '이관', base), step('acked', '접수 확인', '접수 확인', acked, by), step('replied', '회신', REPLY_TIME_LABEL, replied)];
+}
+
+export function recordHref(id, search = '') {
+  const params = new URLSearchParams(search);
+  params.set('ticket', id);
+  params.set('record', '1');
+  return `/console/escalations?${params}`;
+}
+
+/** What datetime-local shows, in KST whatever the browser's zone. */
+export const kstInputValue = (now = new Date()) => new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 16);
+
+export const RESPONSE_KINDS = {
+  ack: {label: '접수 확인', path: '/cert-ack', toast: '접수 확인 기록', recordedField: 'cert_ack_at', maxLength: 2000},
+  reply: {label: '회신', path: '/cert-reply', toast: '회신 기록', recordedField: 'cert_reply_at', maxLength: 4000},
+};
+
+export function newResponseDraft(row, now) {
+  return {ticketId: row.id, kind: row.cert_ack_at ? 'reply' : 'ack', by: row.cert_ack_by || '', when: kstInputValue(now), whenEdited: false, text: '', error: ''};
+}
+
+/** Why the record cannot be sent yet. The backend enforces the same rules. */
+export function responseBlock(draft) {
+  if (draft.kind === 'ack') return draft.by.trim() ? '' : 'CERT 담당자를 입력하세요';
+  return draft.text.trim() ? '' : '회신 내용을 입력하세요';
+}
+
+/** An untouched time goes as null so the server's clock decides: minutes alone can fall before an escalation in the same minute. */
+export function responseBody(draft) {
+  if (draft.kind === 'reply') return {text: draft.text.trim()};
+  return {received_by: draft.by.trim(), received_at: draft.whenEdited ? draft.when || null : null, note: draft.text.trim()};
 }
 
 /** Null means nothing has been closed yet: that is "no record", never zero. */
@@ -111,8 +174,6 @@ export function ticketRules(ticket, requests) {
     verdictLocked: status === 'escalated',
     requestBlock: notStarted || (closed ? '종결된 티켓입니다' : ''),
     escalateBlock: notStarted || (closed ? '종결된 티켓입니다' : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다' : ''),
-    canRecordReply: status === 'escalated',
-    canAck: status === 'escalated',
     closeBlock: notStarted || (closed ? '이미 종결되었습니다' : verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다` : ''),
     canReopen: closed,
   };

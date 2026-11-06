@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileNameFrom} from '../src/api.js';
-import {durationText, elapsedText, escalationBanner, eventDefaults, kstText, nextMenuIndex, reachedStages, reportName, reportUrl, ticketRules} from '../src/lib/tickets.js';
+import {ESCALATION_STAGES, certBadge, certCardMode, certGuide, certProgress, durationText, elapsedText, eventDefaults, kstText, newResponseDraft, nextMenuIndex, reachedStages, recordHref, reportName, reportUrl, responseBlock, responseBody, stageNote, ticketRules} from '../src/lib/tickets.js';
 
 const ticket = (status, verdict = 'pending') => ({status, verdict});
 
@@ -45,8 +45,6 @@ test('rules match the backend transitions', () => {
   assert.match(ticketRules(ticket('escalated', 'true_positive'), []).escalateBlock, /이미/);
   assert.match(ticketRules(ticket('investigating'), []).closeBlock, /판정/);
   assert.equal(ticketRules(ticket('investigating', 'benign'), []).closeBlock, '');
-  assert.equal(ticketRules(ticket('escalated', 'true_positive'), []).canRecordReply, true);
-  assert.equal(ticketRules(ticket('investigating', 'true_positive'), []).canRecordReply, false);
   assert.equal(ticketRules(ticket('escalated', 'true_positive'), []).verdictLocked, true);
   const closed = ticketRules(ticket('closed', 'benign'), []);
   assert.equal(closed.editable, false);
@@ -85,11 +83,73 @@ test('elapsed time reads in minutes and hours', () => {
   assert.equal(elapsedText(90000), '1일 1시간');
 });
 
-test('the banner follows the sub-steps of an escalation', () => {
-  const state = (stage, overdue = false) => ({stage, elapsed_seconds: 1800, overdue});
-  assert.deepEqual(escalationBanner(state('ack_wait', true), 'escalated'), {text: 'CERT 이관됨 · 회신 대기 30분', overdue: true});
-  assert.equal(escalationBanner(state('acked'), 'escalated').text, 'CERT 이관됨 · 접수 확인 · 회신 대기 30분');
-  assert.deepEqual(escalationBanner(state('replied'), 'escalated'), {text: 'CERT 이관됨 · 회신 수신', overdue: false});
-  assert.equal(escalationBanner(state('closed'), 'closed'), null);
-  assert.equal(escalationBanner(null, 'investigating'), null);
+test('the card follows the escalation, and a reopened ticket can escalate again', () => {
+  assert.equal(certCardMode(ticket('investigating')), 'before');
+  assert.equal(certCardMode({status: 'investigating', escalated_at: '2026-11-06T14:43:50+09:00'}), 'before');
+  assert.equal(certCardMode(ticket('escalated')), 'after');
+  assert.equal(certCardMode({status: 'closed', escalated_at: '2026-11-06T14:43:50+09:00'}), 'after');
+  assert.equal(certCardMode(ticket('closed')), 'closed_without_escalation');
+});
+
+test('the guide before escalating follows the verdict', () => {
+  assert.equal(certGuide(ticket('investigating')), '정탐 판정 후 이관할 수 있습니다');
+  assert.equal(certGuide(ticket('investigating', 'true_positive')), '이관 사유를 적고 CERT로 넘깁니다');
+  assert.equal(certGuide(ticket('new', 'true_positive')), '먼저 분석을 시작하세요');
+});
+
+test('four badges, and the warning color past the limit', () => {
+  const state = (stage, overdue = false) => ({stage, elapsed_seconds: 720, overdue});
+  assert.equal(certBadge(state('ack_wait')).text, '접수 대기 · 12분');
+  assert.equal(certBadge(state('acked')).text, '접수 확인됨');
+  assert.equal(certBadge(state('replied')).text, '회신 수신');
+  assert.equal(certBadge(state('closed')).text, '종결');
+  assert.equal(certBadge(state('ack_wait')).color, ESCALATION_STAGES.ack_wait.color);
+  assert.equal(certBadge(state('ack_wait', true)).color, 'var(--danger)');
+  assert.equal(certBadge(state('acked', true)).color, 'var(--danger)');
+});
+
+test('the stage shows a note only past the limit', () => {
+  assert.equal(stageNote({overdue: true, wait_minutes: 30}), '기준 30분 초과');
+  assert.equal(stageNote({overdue: false, wait_minutes: 30}), '');
+  assert.equal(stageNote(null), '');
+});
+
+test('the progress line shows finished steps with time and person', () => {
+  const at = '2026-11-06T14:43:50+09:00';
+  const [escalated, acked, replied] = certProgress({escalated_at: at, cert_ack_at: null, cert_ack_by: null, cert_reply_at: null});
+  assert.deepEqual([escalated.done, escalated.label, escalated.time, escalated.title], [true, '이관', '14:43', '2026-11-06 14:43:50']);
+  assert.deepEqual([acked.done, acked.label, acked.time], [false, '접수 확인', '']);
+  assert.deepEqual([replied.done, replied.label, replied.time], [false, '회신', '']);
+  const later = certProgress({escalated_at: at, cert_ack_at: '2026-11-06T14:50:00+09:00', cert_ack_by: '홍길동', cert_reply_at: '2026-11-07T09:05:00+09:00'});
+  assert.deepEqual([later[1].time, later[1].by], ['14:50', '홍길동']);
+  assert.deepEqual([later[2].label, later[2].time], ['회신 기록 시각', '11-07 09:05']);
+});
+
+test('the link to record a response keeps the filters', () => {
+  assert.equal(recordHref('FE-1'), '/console/escalations?ticket=FE-1&record=1');
+  assert.equal(recordHref('FE-1', '?range=24h'), '/console/escalations?range=24h&ticket=FE-1&record=1');
+});
+
+test('a new response starts at the step still missing', () => {
+  const now = new Date('2026-11-06T06:00:30Z');
+  const fresh = newResponseDraft({id: 'FE-1', cert_ack_at: null, cert_ack_by: null}, now);
+  assert.deepEqual([fresh.kind, fresh.by, fresh.when, fresh.whenEdited], ['ack', '', '2026-11-06T15:00', false]);
+  const acked = newResponseDraft({id: 'FE-1', cert_ack_at: 'x', cert_ack_by: '홍길동'}, now);
+  assert.deepEqual([acked.kind, acked.by], ['reply', '홍길동']);
+});
+
+test('an empty reply and an ack without a person are stopped', () => {
+  const draft = {kind: 'reply', by: '', when: '', whenEdited: false, text: '   '};
+  assert.match(responseBlock(draft), /회신 내용/);
+  assert.equal(responseBlock({...draft, text: '조치 완료'}), '');
+  assert.match(responseBlock({...draft, kind: 'ack', text: ''}), /담당자/);
+  assert.equal(responseBlock({...draft, kind: 'ack', by: '홍길동', text: ''}), '');
+});
+
+test('the body sends what each API takes, and an untouched time is left to the server', () => {
+  const draft = {kind: 'ack', by: ' 홍길동 ', when: '2026-11-06T15:00', whenEdited: false, text: ' 접수함 '};
+  assert.deepEqual(responseBody(draft), {received_by: '홍길동', received_at: null, note: '접수함'});
+  assert.equal(responseBody({...draft, whenEdited: true}).received_at, '2026-11-06T15:00');
+  assert.equal(responseBody({...draft, when: '', whenEdited: true}).received_at, null);
+  assert.deepEqual(responseBody({...draft, kind: 'reply'}), {text: '접수함'});
 });

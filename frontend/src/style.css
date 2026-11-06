@@ -468,9 +468,25 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .tab-link { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin-left: auto; padding: 0 12px; border: 1px solid var(--panel-border); border-radius: var(--radius); color: var(--accent); font-size: 12px; }
 .tab-link:hover { background: var(--btn-bg); }
 .dialog-actions { margin-top: 14px; }
-.cert-steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 12px; color: var(--text-3); }
-.cert-steps li + li::before { content: '→'; margin-right: 4px; color: var(--sep); }
-.cert-steps li.done { color: var(--accent); }
+.stage-note { display: block; margin-top: 2px; color: var(--danger); font-size: 11px; font-weight: 400; }
+.cert-card .panel-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cert-card .form-note { margin: 0; }
+.cert-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.cert-progress { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 12px; color: var(--text-3); }
+.cert-progress li + li::before { content: '—'; margin-right: 8px; color: var(--sep); }
+.cert-progress li.done { color: var(--accent); overflow-wrap: anywhere; }
+.cert-reason { margin-bottom: 4px; }
+.clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.text-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 12px; }
+.text-button:hover { text-decoration: underline; }
+.cert-link { margin: 10px 0 0; }
+.esc-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+.esc-table .esc-actions button, .esc-actions .tab-link { width: auto; min-height: 26px; margin: 0; padding: 0 8px; font-size: 11px; white-space: nowrap; }
+.esc-table .report-menu-list button { width: 100%; min-height: 34px; padding: 0 10px; font-size: 13px; }
+/* The title takes what the other columns leave, so a long title cannot push the table past the page. */
+.esc-table .ticket-title { width: 100%; max-width: 0; }
+.esc-form-row td { padding: 10px 12px 14px; background: #03070b; white-space: normal; }
+.esc-table .cert-response button { width: auto; min-height: 36px; padding: 0 12px; }
 .esc-summary { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 14px; }
 .esc-summary small { display: block; margin-bottom: 4px; color: var(--text-2); font-size: 12px; }
 .esc-summary b { font-size: 20px; font-weight: 500; }
@@ -478,7 +494,6 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .esc-group h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 500; }
 .esc-table td.overdue { color: var(--danger); font-weight: 500; }
 .esc-table tr.row-highlight td { background: var(--btn-bg); box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
-.esc-table td.report-cell button { width: auto; min-height: 26px; padding: 0 8px; margin-right: 4px; font-size: 11px; }
 .report-menu { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; }
 .report-menu-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 3; min-width: 220px; margin: 0; padding: 4px; border: 1px solid #1f5f73; border-radius: 3px; background: #03070b; list-style: none; box-shadow: 0 8px 24px #000c; }
 .report-menu-list.up { top: auto; bottom: calc(100% + 4px); }
