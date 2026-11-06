@@ -1,9 +1,10 @@
 import {useEffect, useState} from 'react';
-import {ArrowLeft, Download} from 'lucide-react';
-import {apiDownload, apiSend} from '../api';
+import {ArrowLeft} from 'lucide-react';
+import {apiSend} from '../api';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
+import ReportMenu from '../components/ReportMenu';
 import {RequestBadge, SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {ATTACK_RESULTS, HISTORY_ACTIONS, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, ticketRules} from '../lib/tickets';
@@ -139,11 +140,11 @@ function ResponsePanel({requests, rules, ticket, run, auth}) {
   );
 }
 
-function CertPanel({ticket, rules, run, download}) {
+function CertPanel({ticket, rules, run, reload}) {
   const [reason, setReason] = useState(''), [reply, setReply] = useState(ticket.cert_reply || '');
   useEffect(() => setReply(ticket.cert_reply || ''), [ticket.cert_reply]);
   return (
-    <Panel title="CERT 이관" action={<button onClick={download}><Download size={14} strokeWidth={1.5} />이관 보고서</button>}>
+    <Panel title="CERT 이관" action={<ReportMenu ticketId={ticket.id} onDownloaded={reload} />}>
       {ticket.escalation_reason ? <><h3 className="ticket-sub">이관 사유</h3><p className="ticket-text">{ticket.escalation_reason}</p></> : rules.escalateBlock && <p className="form-note">{rules.escalateBlock}</p>}
       {!rules.escalateBlock && (
         <form className="ticket-form" onSubmit={e => { e.preventDefault(); run(send => send('POST', '/escalate', {reason})).then(ok => { if (ok) setReason(''); }); }}>
@@ -219,7 +220,6 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
       return false;
     }
   }
-  const download = () => run(() => apiDownload(base + '/report', auth, `${ticketId}-report.md`));
   return (
     <>
       <Panel title={ticket.id} subtitle={ticket.title} action={<span className="badge-group"><SeverityBadge value={ticket.severity} /><StatusBadge value={ticket.status} /></span>}>
@@ -237,7 +237,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
           <BasicPanel ticket={ticket} rules={rules} run={run} />
           <VerdictPanel ticket={ticket} rules={rules} run={run} />
           <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} />
-          <CertPanel ticket={ticket} rules={rules} run={run} download={download} />
+          <CertPanel ticket={ticket} rules={rules} run={run} reload={reload} />
           <ClosePanel ticket={ticket} rules={rules} run={run} />
         </div>
       </div>

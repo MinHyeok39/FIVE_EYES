@@ -1,20 +1,23 @@
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import re
 import sqlite3
 import time
 from datetime import datetime
-from urllib.parse import parse_qs
+from pathlib import Path
+from urllib.parse import parse_qs, quote as url_quote
 
 import httpx
+import pypdf
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import main, ticket_pdf, ticket_report
 from app.settings_rules import KST
-from app.ticket_labels import duration_text
+from app.ticket_labels import duration_text, history_text
 from app.ticket_report import cell, fenced, inline, quote
 from app.tickets import RAW_EXCERPT_MAX, TicketDbError, TicketStore, make_event_key
 
@@ -638,7 +641,7 @@ def test_report_is_a_markdown_download_with_every_section(api):
     post(api, tid, 'escalate', reason='침해 여부 판단 요청')
     r = report(api, tid)
     assert r.headers['content-type'].startswith('text/markdown') and 'charset=utf-8' in r.headers['content-type']
-    assert r.headers['content-disposition'] == f'attachment; filename="{tid}-report.md"' and r.headers['cache-control'] == 'no-store'
+    assert r.headers['content-disposition'] == f'''attachment; filename="{tid}-report.md"; filename*=UTF-8''{url_quote(tid + '-이관보고서.md')}''' and r.headers['cache-control'] == 'no-store'
     text = r.text
     head = text.split('## 1.')[0]
     assert f'이관 보고서 {tid}' in head and '처리 계정: 공용' in head
@@ -755,6 +758,120 @@ def test_report_helpers():
     assert quote('') == '미입력' and quote('- x\n1. y') == '> \\- x\n>\n> \\1. y'
     assert fenced('a````b').startswith('`````text\n')
     assert duration_text(3725) == '1시간 2분 5초' and duration_text(0) == '0초' and duration_text(90061) == '1일 1시간 1분 1초'
+
+
+def pdf_text(content):
+    pages = pypdf.PdfReader(io.BytesIO(content)).pages
+    return [page.extract_text() for page in pages]
+
+
+def compact(text):
+    return re.sub(r'\s+', '', text)
+
+
+def full_ticket(api):
+    tid = at_status(api, 'response_requested')
+    patch(api, tid, attack_success='blocked', recommendation='웹 규칙 [점검] a+b', assignee='홍길동')
+    post(api, tid, 'escalate', reason='[긴급] 침해 판단 요청 <b>태그</b> & 기호')
+    return tid
+
+
+def test_pdf_download_is_a_real_pdf_with_korean_text(api):
+    tid = full_ticket(api)
+    r = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH)
+    assert r.status_code == 200 and r.content.startswith(b'%PDF-') and r.headers['content-type'] == 'application/pdf'
+    assert url_quote(tid + '-이관보고서.pdf') in r.headers['content-disposition'] and r.headers['cache-control'] == 'no-store'
+    text = compact(''.join(pdf_text(r.content)))
+    for expected in ('문서등급:내부용', '이관보고서' + tid, '처리계정:공용', '사고개요', '판정:정탐', '공격결과:차단됨', '보고서작성시각기준상태', '부록.근거이벤트키'):
+        assert expected in text, expected
+
+
+def test_pdf_and_markdown_carry_the_same_values(api):
+    tid = full_ticket(api)
+    record = detail(api, tid)
+    values = ticket_report.build_report(record, record['ticket']['updated_at'])
+    pdf = compact(''.join(pdf_text(ticket_pdf.render_pdf(values))))
+    md = compact(ticket_report.render_markdown(values)).replace('\\', '')
+    wanted = [str(v) for _, v in values['overview'] if v] + [values['verdict'], values['attack_result'], values['recommendation'], values['escalation_reason']]
+    wanted += [str(v) for row in values['requests'] + values['history'] + values['keys'] + values['events'] for v in row if v not in (None, '')]
+    wanted += [log['text'] for log in values['raw_logs']]
+    for value in wanted:
+        assert compact(value) in pdf, value
+        assert compact(value) in md, value
+
+
+def test_pdf_shows_markup_in_values_as_text_and_every_page_has_header_and_number(api):
+    api.splunk.rows[0] = row(0, raw='<para>&amp;<script>alert(1)</script> ' + 'x' * 3000)
+    tid = create(api, summary='<font color="red">빨강</font> <br/> &')
+    for n in range(1, 40):
+        post(api, tid, 'comments', text=f'메모 {n} ' * 30)
+    content = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content
+    pages = pdf_text(content)
+    assert len(pages) > 2
+    joined = compact(''.join(pages))
+    assert compact('<para>&amp;<script>alert(1)</script>') in joined and compact('<font color="red">빨강</font> <br/> &') in joined
+    for number, page in enumerate(pages, 1):
+        assert '내부용' in page and tid in page and '작성' in page and f'{number} / {len(pages)}' in page
+
+
+def test_pdf_long_history_table_repeats_its_head(api):
+    tid = create(api)
+    for n in range(120):
+        post(api, tid, 'comments', text=f'메모 {n}')
+    pages = pdf_text(api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content)
+    assert sum('내용' in page and '계정' in page and '동작' in page for page in pages) >= 2
+
+
+def test_pdf_survives_the_longest_allowed_values(api):
+    tid = at_status(api, 'investigating')
+    post(api, tid, 'response-requests', target=KALI, reason='긴사유' * 666)
+    post(api, tid, 'comments', text='x' * 4000)
+    patch(api, tid, recommendation='권고' * 2000)
+    post(api, tid, 'escalate', reason='사유' * 1000)
+    assert api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content.startswith(b'%PDF-')
+
+
+def test_pdf_holds_no_secret(api, monkeypatch):
+    token, password = 'splunk-token-sentinel-1234', 'splunk-password-sentinel-5678'
+    monkeypatch.setattr(main.settings, 'splunk_token', token)
+    monkeypatch.setattr(main.settings, 'splunk_password', password)
+    tid = full_ticket(api)
+    r = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH)
+    md = api.get(f'/api/tickets/{tid}/report', headers=AUTH).text
+    text = ''.join(pdf_text(r.content))
+    for secret in (token, password, PASSWORD):
+        assert secret not in text and secret.encode() not in r.content and secret not in md
+
+
+def test_export_history_records_the_format(api):
+    tid = create(api)
+    api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH)
+    api.get(f'/api/tickets/{tid}/report', params=dict(format='md'), headers=AUTH)
+    assert [(h['to_value'], h['text']) for h in detail(api, tid)['history'] if h['action'] == 'report_export'] == [('pdf', '형식: PDF'), ('md', '형식: Markdown')]
+
+
+def test_older_export_without_a_format_says_so():
+    assert history_text(dict(action='report_export', from_value=None, to_value=None, note=None), {}) == '형식 미기록'
+
+
+def test_unknown_report_format_is_422(api):
+    assert api.get(f'/api/tickets/{create(api)}/report', params=dict(format='docx'), headers=AUTH).status_code == 422
+
+
+def test_failed_pdf_says_so_and_leaves_no_history(api, monkeypatch):
+    tid = create(api)
+    before = detail(api, tid)['history']
+    with monkeypatch.context() as patched:
+        patched.setattr('app.ticket_pdf.render_pdf', lambda report: 1 / 0)
+        r = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH)
+    assert r.status_code == 503 and r.json()['code'] == 'pdf_failed' and 'Markdown' in r.json()['detail']
+    assert detail(api, tid)['history'] == before
+
+
+def test_bundled_fonts_and_license_are_there():
+    folder = Path(ticket_pdf.FONT_DIR)
+    assert (folder / 'NotoSansKR-Regular.ttf').stat().st_size > 1_000_000 and (folder / 'NotoSansKR-Bold.ttf').stat().st_size > 1_000_000
+    assert 'SIL Open Font License' in (folder / 'OFL.txt').read_text(encoding='utf8')
 
 
 # ---- list and stats

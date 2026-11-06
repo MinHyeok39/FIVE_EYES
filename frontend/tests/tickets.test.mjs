@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {durationText, eventDefaults, kstText, reachedStages, ticketRules} from '../src/lib/tickets.js';
+import {fileNameFrom} from '../src/api.js';
+import {durationText, eventDefaults, kstText, nextMenuIndex, reachedStages, reportName, reportUrl, ticketRules} from '../src/lib/tickets.js';
 
 const ticket = (status, verdict = 'pending') => ({status, verdict});
 
@@ -56,4 +57,22 @@ test('an unhandled block request stops closing', () => {
   const open = [{status: 'requested'}, {status: 'done'}];
   assert.match(ticketRules(ticket('response_requested', 'true_positive'), open).closeBlock, /1건/);
   assert.equal(ticketRules(ticket('response_requested', 'true_positive'), [{status: 'rejected'}]).closeBlock, '');
+});
+
+test('menu keys wrap around', () => {
+  assert.equal(nextMenuIndex(0, 1, 2), 1);
+  assert.equal(nextMenuIndex(1, 1, 2), 0);
+  assert.equal(nextMenuIndex(0, -1, 2), 1);
+});
+
+test('report names and urls', () => {
+  assert.equal(reportName('FE-20261106-001', 'pdf'), 'FE-20261106-001-이관보고서.pdf');
+  assert.equal(reportUrl('FE-20261106-001', 'md'), '/api/tickets/FE-20261106-001/report?format=md');
+});
+
+test('the Korean file name wins over the plain fallback', () => {
+  const header = `attachment; filename="FE-1-report.pdf"; filename*=UTF-8''${encodeURIComponent('FE-1-이관보고서.pdf')}`;
+  assert.equal(fileNameFrom(header, 'x'), 'FE-1-이관보고서.pdf');
+  assert.equal(fileNameFrom('attachment; filename="a.md"', 'x'), 'a.md');
+  assert.equal(fileNameFrom(null, 'x'), 'x');
 });

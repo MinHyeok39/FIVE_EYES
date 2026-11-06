@@ -1,14 +1,18 @@
 """Ticket API. Single shared login: the actor in history is the authenticated account name."""
 import ipaddress
+import logging
 from typing import Annotated, Literal
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from . import ticket_report
+from . import ticket_pdf, ticket_report
 from .tickets import MAX_EVENTS_PER_REQUEST, KEY_PATTERN, TicketError, epoch_to_kst, event_defaults, now_kst, snapshot_event
+
+log = logging.getLogger('five_eyes')
+REPORT_TYPES = dict(md='text/markdown; charset=utf-8', pdf='application/pdf')
 
 Severity = Literal['critical', 'high', 'medium', 'low']
 Verdict = Literal['pending', 'true_positive', 'false_positive', 'benign']
@@ -199,13 +203,23 @@ def create_router(analyst, verify_events, parse_time, is_demo):
         return tickets.reopen(ticket_id, body.reason, actor)
 
     @router.get('/tickets/{ticket_id}/report')
-    def report(ticket_id: TicketId, actor: str = Depends(analyst), tickets=Depends(store)):
-        """A plain GET the page fetches with its header; each export is recorded because the file leaves this system."""
+    def report(ticket_id: TicketId, format: Literal['md', 'pdf'] = 'md', actor: str = Depends(analyst), tickets=Depends(store)):
+        """A plain GET the page fetches with its header. Each export is recorded because the file leaves this system."""
         no_demo()
-        text = ticket_report.render_markdown(ticket_report.build_report(tickets.get(ticket_id), now_kst()))
-        tickets.record_report_export(ticket_id, 'md', actor)
-        return Response(text, media_type='text/markdown; charset=utf-8',
-                        headers={'Content-Disposition': f'attachment; filename="{ticket_id}-report.md"'})
+        values = ticket_report.build_report(tickets.get(ticket_id), now_kst())
+        if format == 'md':
+            content = ticket_report.render_markdown(values)
+        else:
+            try:
+                content = ticket_pdf.render_pdf(values)
+            except Exception:
+                log.exception('PDF report failed for %s', ticket_id)
+                raise TicketError(503, 'PDF 생성 실패 — Markdown으로 받아 주세요', 'pdf_failed')
+        tickets.record_report_export(ticket_id, format, actor)
+        # A header holds Latin-1 only: the Korean name goes in filename*, with a plain fallback.
+        name = quote(f'{ticket_id}-이관보고서.{format}')
+        return Response(content, media_type=REPORT_TYPES[format],
+                        headers={'Content-Disposition': f"""attachment; filename="{ticket_id}-report.{format}"; filename*=UTF-8''{name}"""})
 
     return router
 

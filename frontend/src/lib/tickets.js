@@ -35,6 +35,14 @@ export const HISTORY_ACTIONS = {
   response_update: '차단 요청 처리', escalate: 'CERT 이관', cert_reply: 'CERT 회신', close: '종결', reopen: '재개', report_export: '보고서 내보내기',
 };
 export const MAX_EVENTS = 50;
+export const REPORT_FORMATS = [
+  {id: 'md', icon: '📝', label: 'Markdown (.md)', failure: 'Markdown 생성 실패 — 다시 시도해 주세요'},
+  {id: 'pdf', icon: '📄', label: 'PDF (.pdf)', failure: 'PDF 생성 실패 — Markdown으로 받아 주세요'},
+];
+export const reportUrl = (id, format) => `/api/tickets/${id}/report?format=${format}`;
+export const reportName = (id, format) => `${id}-이관보고서.${format}`;
+/** Arrow keys wrap around the menu. */
+export const nextMenuIndex = (current, step, length) => (current + step + length) % length;
 
 export const ticketHref = (id, search = '') => `/console/tickets/${id}${search}`;
 export const kstText = iso => (iso ? iso.slice(0, 19).replace('T', ' ') : '—');

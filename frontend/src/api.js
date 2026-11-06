@@ -21,11 +21,18 @@ export async function apiSend(path, credential, method, body) {
   return r.json();
 }
 
+/** The Korean name is in filename*; the plain one is the fallback. */
+export function fileNameFrom(disposition, fallback) {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition || '')?.[1];
+  if (encoded) return decodeURIComponent(encoded);
+  return /filename="([^"]+)"/.exec(disposition || '')?.[1] || fallback;
+}
+
 /** A plain link cannot carry the credential header, so the file is fetched here and saved from memory. */
 export async function apiDownload(path, credential, fallbackName) {
   const r = await fetch(path, {headers: {Authorization: 'Basic ' + credential}});
   if (!r.ok) throw await failure(r);
-  const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || fallbackName;
+  const name = fileNameFrom(r.headers.get('content-disposition'), fallbackName);
   const url = URL.createObjectURL(await r.blob());
   const link = Object.assign(document.createElement('a'), {href: url, download: name});
   document.body.append(link);
