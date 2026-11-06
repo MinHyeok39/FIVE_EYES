@@ -649,7 +649,7 @@ def test_report_is_a_markdown_download_with_every_section(api):
     text = r.text
     head = text.split('## 1.')[0]
     assert f'이관 보고서 {tid}' in head and '처리 계정: 공용' in head
-    positions = [text.index(s) for s in ('## 1. 사고 개요', '## 2. 근거 이벤트', '## 3. 판정·공격 결과', '## 4. 1차 조치', '## 5. 권고 조치', '## 6. 처리 이력')]
+    positions = [text.index(s) for s in ('## 1. 사고 개요', '## 2. 근거 이벤트', '## 3. 판정·공격 결과', '## 4. 1차 조치', '## 5. 권고 조치', '## 6. CERT 응답', '## 7. 처리 이력')]
     assert positions == sorted(positions)
     assert '판정: 정탐' in text and '공격 결과: 차단됨' in text and '10.10.10.100' in text and '처리 대기' in text
     assert 'WAF 규칙 강화' in text and '침해 여부 판단 요청' in text and 'CUSTOM WEB SQLi' in text and '```text' in text
@@ -709,7 +709,7 @@ def test_report_history_reads_as_korean_like_the_timeline(api):
     post(api, tid, 'response-requests', target=KALI, reason='공격 출발지')
     post(api, tid, 'escalate', reason='판단 요청')
     text = report(api, tid).text
-    history = text.split('## 6. 처리 이력')[1].split('## 부록')[0]
+    history = text.split('## 7. 처리 이력')[1].split('## 부록')[0]
     for expected in ('판정: 확인 중 → 정탐', '공격 결과: 미확인 → 차단됨', '심각도: High → Low', '상태: 접수 → 분석 중', '상태: 분석 중 → 대응 요청', '상태: 대응 요청 → CERT 이관 · 판단 요청'):
         assert expected in history, expected
     for english in ('true_positive', 'investigating', 'escalated', 'attack_success', 'response_requested', '| status |'):
@@ -724,7 +724,7 @@ def test_event_key_is_only_in_the_appendix(api):
     text = report(api, tid).text
     body, appendix = text.split('## 부록. 근거 이벤트 키')
     assert key not in body and key in appendix
-    attach = body.split('## 6. 처리 이력')[1]
+    attach = body.split('## 7. 처리 이력')[1]
     assert re.search(r'근거 추가 \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(KST\) · Suricata · Drop[^·|]* · CUSTOM WEB SQLi', attach)
 
 
@@ -802,6 +802,66 @@ def test_pdf_and_markdown_carry_the_same_values(api):
     for value in wanted:
         assert compact(value) in pdf, value
         assert compact(value) in md, value
+
+
+def cert_section(text):
+    return text.split('## 6. CERT 응답')[1].split('## 7. 처리 이력')[0]
+
+
+def pdf_report(api, tid):
+    content = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content
+    return compact(''.join(pdf_text(content)))
+
+
+def test_cert_section_says_no_record_until_there_is_one(api):
+    tid = full_ticket(api)
+    section = cert_section(report(api, tid).text)
+    assert section.count('기록 없음') == 2 and '회신 기록 시각' not in section
+    pdf = pdf_report(api, tid)
+    assert compact('6. CERT 응답') in pdf and pdf.split(compact('6. CERT 응답'))[1].split(compact('7. 처리 이력'))[0].count('기록없음') == 2
+
+
+def test_cert_section_has_the_ack_and_the_recorded_reply_time(api):
+    tid = full_ticket(api)
+    post(api, tid, 'cert-ack', received_by='홍길동', note='메일로 접수')
+    post(api, tid, 'cert-reply', text='조치 완료')
+    ticket = detail(api, tid)['ticket']
+    section = cert_section(report(api, tid).text)
+    assert '- 담당자: 홍길동' in section and f"- 접수 시각: {ticket['cert_ack_at'][:19].replace('T', ' ')} (KST)" in section and '- 메모: 메일로 접수' in section
+    assert f"- 회신 기록 시각: {ticket['cert_reply_at'][:19].replace('T', ' ')} (KST)" in section and '> 조치 완료' in section
+    pdf = pdf_report(api, tid)
+    for value in ('담당자:홍길동', '메모:메일로접수', '회신기록시각:', '조치완료'):
+        assert value in pdf, value
+
+
+def test_ack_without_a_note_says_no_record_for_the_note_only(api):
+    tid = full_ticket(api)
+    post(api, tid, 'cert-ack', received_by='홍길동')
+    section = cert_section(report(api, tid).text)
+    assert '- 메모: 기록 없음' in section and section.count('기록 없음') == 2  # the note, and the reply not yet received
+
+
+@pytest.mark.parametrize('length', [301, 4000])
+def test_a_long_reply_is_whole_in_the_section_and_short_in_the_history(api, length):
+    tid = full_ticket(api)
+    filler = '회신전문' * 1000
+    reply = '첫줄표시' + filler[:length - 8] + '끝줄표시'
+    assert len(reply) == length
+    assert post(api, tid, 'cert-reply', text=reply).status_code == 200
+    text = report(api, tid).text
+    assert reply in cert_section(text)
+    history = text.split('## 7. 처리 이력')[1].split('## 부록')[0]
+    assert reply not in history and '첫줄표시' in history and '…' in history
+    # A reply longer than a page has the page header and number in the middle of the extracted text.
+    pdf = re.sub(r'\d+/\d+', '', re.sub(rf'내부용·{tid}작성[\d:-]+\(KST\)', '', pdf_report(api, tid)))
+    assert compact(reply) in pdf
+
+
+def test_a_reply_cannot_add_a_section_to_the_report(api):
+    tid = full_ticket(api)
+    post(api, tid, 'cert-reply', text='## 7. 처리 이력\n<b>x</b>')
+    text = report(api, tid).text
+    assert text.count('\n## 7. 처리 이력') == 1 and '> \\## 7. 처리 이력' in text and '\\<b>' in text
 
 
 def test_pdf_shows_markup_in_values_as_text_and_every_page_has_header_and_number(api):

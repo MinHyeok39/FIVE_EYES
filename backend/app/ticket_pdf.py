@@ -9,6 +9,8 @@ import threading
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from .ticket_report import NO_RECORD, REPLY_TIME_LABEL
+
 FONT_DIR = Path(__file__).resolve().parents[1] / 'assets' / 'fonts'
 REGULAR, BOLD = 'NotoSansKR', 'NotoSansKR-Bold'
 INK, MUTED, RULE, HEAD_BG = '#111827', '#4B5563', '#9CA3AF', '#E5E7EB'
@@ -91,8 +93,12 @@ def _render(report):
     flow += [Paragraph('3. 판정·공격 결과', h1), Paragraph(f"판정: {_text(report['verdict'])}", body), Paragraph(f"공격 결과: {_text(report['attack_result'])}", body),
              Paragraph('4. 1차 조치(차단 요청)', h1), block(report['request_note'])]
     flow.append(table(report['request_headers'], report['requests'], (16, 40, 22, 12, 22, 26)) if report['requests'] else block(None, '없음'))
-    flow += [Paragraph('5. 권고 조치', h1), block(report['recommendation']), Paragraph('6. 처리 이력', h1),
-             table(report['history_headers'], report['history'], (24, 12, 16, 68)), Paragraph('부록. 근거 이벤트 키', h1)]
+    flow += [Paragraph('5. 권고 조치', h1), block(report['recommendation']), Paragraph('6. CERT 응답', h1), Paragraph('접수 확인', h2)]
+    ack, reply = report['cert_ack'], report['cert_reply']
+    flow += [Paragraph(f'{_text(name)}: {_text(value, NO_RECORD)}', body) for name, value in ack] if ack else [block(None, NO_RECORD)]
+    flow.append(Paragraph('회신', h2))
+    flow += [Paragraph(f"{REPLY_TIME_LABEL}: {_text(reply['at'])}", body), block(reply['text'])] if reply else [block(None, NO_RECORD)]
+    flow += [Paragraph('7. 처리 이력', h1), table(report['history_headers'], report['history'], (24, 12, 16, 68)), Paragraph('부록. 근거 이벤트 키', h1)]
     flow.append(table(report['key_headers'], report['keys'], (22, 16, 82)) if report['keys'] else block(None, '없음'))
 
     class NumberedCanvas(canvas.Canvas):

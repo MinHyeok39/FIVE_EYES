@@ -8,6 +8,9 @@ DOCUMENT_GRADE = '내부용'
 ACCOUNT_NOTE = '공용'
 REQUEST_STATE_NOTE = '보고서 작성 시각 기준 상태입니다.'
 HISTORY_VALUE_MAX = 300
+NO_RECORD = '기록 없음'
+# The reply API stores the moment it was recorded, which is not when the mail arrived.
+REPLY_TIME_LABEL = '회신 기록 시각'
 
 
 def _short(text):
@@ -40,6 +43,8 @@ def build_report(record, generated_at):
         request_note=REQUEST_STATE_NOTE, request_headers=('대상', '요청 사유', '요청 시각', '처리 결과', '처리 시각', '처리 메모'),
         requests=[(r['target'], r['reason'], labels.kst_text(r['requested_at']), labels.REQUEST[r['status']], labels.kst_text(r['handled_at']), r['note']) for r in requests],
         recommendation=t['recommendation'],
+        cert_ack=[('담당자', t['cert_ack_by']), ('접수 시각', labels.kst_text(t['cert_ack_at'])), ('메모', t['cert_ack_note'])] if t.get('cert_ack_at') else None,
+        cert_reply=dict(at=labels.kst_text(t['cert_reply_at']), text=t['cert_reply']) if t.get('cert_reply_at') else None,
         history_headers=('시각', '계정', '동작', '내용'),
         history=[(labels.kst_text(h['at']), h['actor'], labels.ACTION.get(h['action'], h['action']), _short(labels.history_text(h, by_key))) for h in history],
         key_headers=('시각', '인덱스', 'event_key'),
@@ -108,10 +113,14 @@ def render_markdown(report):
             parts.append(fenced(log['text']))
     else:
         parts.append('없음')
+    ack, reply = report['cert_ack'], report['cert_reply']
     parts += ['## 3. 판정·공격 결과', f"- 판정: {report['verdict']}\n- 공격 결과: {report['attack_result']}",
               '## 4. 1차 조치(차단 요청)', report['request_note'],
               table(report['request_headers'], report['requests']) if report['requests'] else '없음',
               '## 5. 권고 조치', quote(report['recommendation']),
-              '## 6. 처리 이력', table(report['history_headers'], report['history']),
+              '## 6. CERT 응답',
+              '### 접수 확인', '\n'.join(f'- {name}: {inline(value, NO_RECORD)}' for name, value in ack) if ack else NO_RECORD,
+              '### 회신', f"- {REPLY_TIME_LABEL}: {reply['at']}\n\n{quote(reply['text'])}" if reply else NO_RECORD,
+              '## 7. 처리 이력', table(report['history_headers'], report['history']),
               '## 부록. 근거 이벤트 키', table(report['key_headers'], report['keys']) if report['keys'] else '없음']
     return '\n\n'.join(parts) + '\n'
