@@ -338,6 +338,15 @@ class TicketStore:
                     open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=by_status['closed'],
                     avg_close_seconds=round(average) if average is not None else None, escalations_waiting=waiting)
 
+    def day_records(self, until):
+        """Read only: every ticket created before until (KST ISO text) with its whole history, oldest entry first.
+        The daily report replays the history to get each ticket as it stood at a moment; later field changes are undone."""
+        with self._read() as conn:
+            tickets = [dict(r) for r in conn.execute('SELECT * FROM tickets WHERE created_at<? ORDER BY created_at, id', (until,))]
+            history = [dict(r) for r in conn.execute(
+                'SELECT h.* FROM ticket_history h JOIN tickets t ON t.id=h.ticket_id WHERE t.created_at<? ORDER BY h.id', (until,))]
+        return dict(tickets=tickets, history=history)
+
     def patch(self, ticket_id, changes, actor):
         at = now_kst()
         with self._write() as conn:

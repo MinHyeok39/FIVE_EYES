@@ -5,7 +5,7 @@ queries.py compiles the same rules to SPL. The Python side is used for DEMO data
 import ipaddress
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -18,6 +18,10 @@ IP_LIKE = re.compile(r'^[0-9a-fA-F:.]+$')
 SOURCETYPE_RE = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_:.-]{0,63}$')
 FILTERLOG = re.compile(r'filterlog(?:\[\d+\])?:\s*([^\r\n\x00]*)')
 NAT_UNKNOWN, UNVERIFIED, OTHER = 'nat_unknown', 'unverified_internal', 'other'
+# IDS alert scope (ids_scope). outside: neither side is the Victim or the WAN address, such as Artex talking to an HTTP server
+# outside the lab. server_response: raised on the Victim's or the WAN address's own reply. Anything else has no scope.
+IDS_OUTSIDE, IDS_SERVER_RESPONSE = 'outside', 'server_response'
+REPORT_SECTIONS = ('fw',)
 
 
 class ConfigError(RuntimeError):
@@ -64,6 +68,22 @@ class ThreatGroup:
 
 
 @dataclass(frozen=True)
+class QualityPeriod:
+    id: str
+    section: str
+    dates: tuple  # ('YYYY-MM-DD', ...)
+    text: str
+
+
+@dataclass(frozen=True)
+class DailyReport:
+    gap_bucket_seconds: int
+    gap_min_buckets: int
+    compare_min_count: int
+    quality_periods: tuple
+
+
+@dataclass(frozen=True)
 class Rules:
     attackers: tuple
     known_hosts: dict
@@ -88,6 +108,7 @@ class Rules:
     response_ports: tuple = ()
     response_signatures: tuple = ()
     web_sourcetypes: tuple = ()
+    daily_report: DailyReport = None
 
     @property
     def attacker_ids(self):
@@ -182,6 +203,20 @@ def _web_sourcetypes(values):
     return names
 
 
+def _daily_report(raw):
+    bucket, run, minimum = int(raw['gap_bucket_seconds']), int(raw['gap_min_buckets']), int(raw['compare_min_count'])
+    # A bucket must divide an hour, so every KST day starts on a bucket edge.
+    if not (60 <= bucket <= 3600 and 3600 % bucket == 0) or run < 1 or minimum < 1:
+        raise ConfigError('invalid daily_report gap or comparison values')
+    periods = []
+    for item in raw.get('quality_periods') or ():
+        days = tuple(date.fromisoformat(str(d)).isoformat() for d in item['dates'])
+        if not ID_RE.match(str(item['id'])) or item['section'] not in REPORT_SECTIONS or not days or not str(item['text']).strip():
+            raise ConfigError(f'invalid daily_report quality period: {item.get("id")}')
+        periods.append(QualityPeriod(str(item['id']), str(item['section']), days, str(item['text']).strip()))
+    return DailyReport(bucket, run, minimum, tuple(periods))
+
+
 def _lab(world):
     lab = world.get('lab') or {}
     if not (-90 <= float(lab['lat']) <= 90 and -180 <= float(lab['lon']) <= 180):
@@ -216,7 +251,8 @@ def load_rules(directory=CONFIG_DIR):
             priority_other_severity=str(rules['priority_other_severity']), world=world,
             response_ports=tuple(str(int(p)) for p in rules['response_direction']['source_ports']),
             response_signatures=tuple(re.compile(str(x)) for x in rules['response_direction']['signatures']),
-            web_sourcetypes=_web_sourcetypes(rules['web_sourcetypes']))
+            web_sourcetypes=_web_sourcetypes(rules['web_sourcetypes']),
+            daily_report=_daily_report(rules['daily_report']))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]
@@ -337,6 +373,18 @@ def is_response_direction(src, dst, sport, signature, attacker_id):
     return any(p.search(signature or '') for p in RULES.response_signatures)
 
 
+def ids_scope_of(src, dst, sport, signature, attacker_id):
+    """IDS_OUTSIDE, IDS_SERVER_RESPONSE or None for one parsed IDS alert. Same rule as the ids_scope field in queries.NORMALIZE."""
+    ends = (RULES.victim, RULES.wan_vip)
+    if not src or not dst:
+        return None
+    if src not in ends and dst not in ends:
+        return IDS_OUTSIDE
+    if src in ends and is_response_direction(src, dst, sport, signature, attacker_id):
+        return IDS_SERVER_RESPONSE
+    return None
+
+
 def normalize(row):
     """Python equivalent of queries.NORMALIZE for one event that already has the EXTRACT fields."""
     index, epoch = row.get('index'), float(row.get('_time') or 0)
@@ -371,5 +419,6 @@ def normalize(row):
                fp=1 if index == 'fiveeyes_ids' and threat == 'Exploit (CVE)' and uf_path else 0,
                candidate=1 if (index == 'fiveeyes_ids' and row.get('gid') == '120' and row.get('sid') == '3' and src_class == 'external'
                                and str(sport) in ('80', '443') and _in_any(dst, RULES.lab_cidrs)) else 0,
-               status_class=(str(row['http_status'])[0] + 'xx') if index == 'fiveeyes_web' and row.get('http_status') else None)
+               status_class=(str(row['http_status'])[0] + 'xx') if index == 'fiveeyes_web' and row.get('http_status') else None,
+               ids_scope=ids_scope_of(src, dst, sport, row.get('signature'), attacker_id) if index == 'fiveeyes_ids' else None)
     return out

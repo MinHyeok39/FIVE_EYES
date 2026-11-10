@@ -271,9 +271,11 @@ def action_label(action):
     return RULES.actions.get(action, {}).get('label') or action
 
 
-def detections(table, ids_ts, cross, cross_summary, f, win):
+def signature_groups(rows):
+    """One entry per engine, gid and sid of already selected sid_table rows, most alerts first. The detections screen
+    shows them all; the daily report ranks them."""
     grouped = {}
-    for row in select(table, f):
+    for row in rows:
         key = (row['engine'], row['gid'], row['sid'])
         item = grouped.setdefault(key, dict(
             engine=row['engine'], gid=row['gid'], sid=row['sid'], sid_label=sid_label(row['gid'], row['sid']),
@@ -292,6 +294,11 @@ def detections(table, ids_ts, cross, cross_summary, f, win):
         messages = item.pop('messages')
         signatures.append(dict(item, message=messages.most_common(1)[0][0], actions=dict(item['actions']),
                                action_labels={k: action_label(k) for k in item['actions']}, attackers=dict(item['attackers'])))
+    return signatures
+
+
+def detections(table, ids_ts, cross, cross_summary, f, win):
+    signatures = signature_groups(select(table, f))
     severity = Counter()
     for row in select(ids_ts, f):
         severity[row['severity']] += count(row)
@@ -305,19 +312,26 @@ def iface_label(name):
     return f'{RULES.interfaces[name]} · {name}' if name in RULES.interfaces else name
 
 
+def block_sources(rows):
+    """Every blocked source of already selected fw_cube rows, most blocks first. The firewall screen shows the first TOP."""
+    top_ips = {}
+    for row in rows:
+        if row['n_action'] == 'block' and real(row['n_src']):
+            top = top_ips.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
+            top['count'] += count(row)
+            top['last_seen'] = max(top['last_seen'], float(row['last_seen']))
+    return sorted(top_ips.values(), key=lambda x: -x['count'])
+
+
 def firewall(rows, f):
     # A firewall line has no engine or threat type, so it cannot match a filter on either.
     if f.engine or f.type:
         rows = []
     selected = select(rows, f)
-    interfaces, top_ips, ports, trackers = defaultdict(Counter), {}, Counter(), Counter()
+    interfaces, ports, trackers = defaultdict(Counter), Counter(), Counter()
     for row in selected:
         n = count(row)
         interfaces[row['n_iface']][row['n_action']] += n
-        if row['n_action'] == 'block' and real(row['n_src']):
-            top = top_ips.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
-            top['count'] += n
-            top['last_seen'] = max(top['last_seen'], float(row['last_seen']))
         if real(row['n_dport']):
             ports[row['n_dport']] += n
         if real(row['fw_tracker']):
@@ -329,7 +343,7 @@ def firewall(rows, f):
         return dict(actions)
     return dict(interfaces=[dict(id=k, label=iface_label(k), actions=dict(v)) for k, v in sorted(interfaces.items())],
                 action_ratio=dict(all=ratio(False), excluding_system=ratio(True)),
-                top_block_sources=sorted(top_ips.values(), key=lambda x: -x['count'])[:TOP],
+                top_block_sources=block_sources(selected)[:TOP],
                 top_ports=[dict(port=p, service=service_name(p), count=n) for p, n in ports.most_common(TOP)],
                 top_rules=[dict(tracker=t, count=n) for t, n in trackers.most_common(TOP)])
 
@@ -377,7 +391,8 @@ def attack_breakdown(rows):
                 web=total(r for r in rows if r.get('index') == 'fiveeyes_web'))
 
 
-def attacker_ip_top(cube):
+def attacker_ip_ranking(cube):
+    """Every attacker or external source with attack evidence, most first. The attackers screen shows the first 5."""
     by_ip = defaultdict(list)
     for row in cube:
         if row.get('src_class') in ATTACK_CLASSES and str(row.get('candidate')) != '1' and real(row.get('n_src')):
@@ -391,10 +406,17 @@ def attacker_ip_top(cube):
             label += ' · 옛 주소'
         if sum(parts.values()):
             ranked.append(dict(ip=ip, label=label, count=sum(parts.values()), by_layer=parts))
+    return sorted(ranked, key=lambda x: (-x['count'], x['ip']))
+
+
+def nat_row(cube):
     nat_rows = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
     nat_parts = attack_breakdown(nat_rows)
-    return dict(top=sorted(ranked, key=lambda x: (-x['count'], x['ip']))[:5],
-                nat_row=dict(ips=sorted({r['n_src'] for r in nat_rows}), label='출발지 불명(NAT)', count=sum(nat_parts.values()), by_layer=nat_parts, ranked=False),
+    return dict(ips=sorted({r['n_src'] for r in nat_rows}), label='출발지 불명(NAT)', count=sum(nat_parts.values()), by_layer=nat_parts, ranked=False)
+
+
+def attacker_ip_top(cube):
+    return dict(top=attacker_ip_ranking(cube)[:5], nat_row=nat_row(cube),
                 basis='Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청')
 
 

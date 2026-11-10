@@ -1,7 +1,7 @@
 import json
 from dataclasses import dataclass
 
-from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, all_attacker_ips
+from .settings_rules import IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, all_attacker_ips
 
 INDEXES = ('fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web')
 
@@ -141,6 +141,15 @@ FW_FIELDS = r""" | rex field=_raw "filterlog(?:\[\d+\])?:\s*(?<fw_csv>[^\r\n\x00
 | fields - fw_p fw_csv
 """
 
+def _ids_scope_spl():
+    """SPL side of settings_rules.ids_scope_of. Read only by the daily report: no dashboard function looks at it."""
+    ends = (RULES.victim, RULES.wan_vip)
+    reply = (f'NOT {_any_value("attacker_id", RULES.attacker_ids)} AND ((({_any_value("n_sport", RULES.response_ports)}) AND ({_any_cidr("n_dst", RULES.lab_cidrs)}))'
+             + ''.join(f' OR match(signature,{_q(p.pattern)})' for p in RULES.response_signatures) + ')')
+    scope = _case([(f'NOT {_any_value("n_src", ends)} AND NOT {_any_value("n_dst", ends)}', _q(IDS_OUTSIDE)),
+                   (f'{_any_value("n_src", ends)} AND {reply}', _q(IDS_SERVER_RESPONSE))])
+    return f'if(index="fiveeyes_ids" AND isnotnull(n_src) AND isnotnull(n_dst),{scope},null())'
+
 def _normalize_spl():
     source_class = _case([
         (_any_value('attacker_id', RULES.attacker_ids), '"attacker"'),
@@ -162,6 +171,7 @@ def _normalize_spl():
         + f''' | eval attacker_id={_attacker_spl()} | eval src_class={source_class}'''
         + f''' | eval threat_type=if(index="fiveeyes_ids",{_threat_spl()},null()) | eval severity=if(index="fiveeyes_ids",{_severity_spl()},null())'''
         + f''' | eval system_rule={_system_rule_spl()}'''
+        + f''' | eval ids_scope={_ids_scope_spl()}'''
         + f''' | eval to_victim=if({_any_value('n_dst', (RULES.victim, RULES.wan_vip))},1,0)'''
         + f''', target=case(n_dst={_q(RULES.victim)},"victim",n_dst={_q(RULES.wan_vip)},"wan_vip")'''
         + f''', fp=if(index="fiveeyes_ids" AND threat_type="Exploit (CVE)" AND {uf_path},1,0)'''
@@ -181,7 +191,7 @@ CUBES = {
     'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim target'),
     'event_ts': dict(base=PARSED_FULL, by='bucket index engine n_iface n_action system_rule attacker_id threat_type n_src', bucketed=True),
     'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
-    'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate'),
+    'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate ids_scope'),
     'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker'),
     'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type'),
     'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',

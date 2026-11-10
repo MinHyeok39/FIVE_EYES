@@ -61,6 +61,17 @@ response_direction:
   source_ports: [80, 443]
   signatures: ["many 404"]
 
+# Daily SOC report (P6-7). The gap rule was fixed 2026-11-07 from 5 running days: 5-minute buckets, a gap is this many empty
+# buckets in a row with neither firewall nor IDS syslog. Measure again 1-2 weeks later. A change needs a service restart.
+daily_report:
+  gap_bucket_seconds: 300
+  gap_min_buckets: 2
+  # Same rule as the dashboard cards (frontend lib/format.js deltaText): under this many in the previous day, no percentage.
+  compare_min_count: 10
+  # Known data quality periods: a warning under the named section only, the numbers stay as the dashboard shows them.
+  quality_periods:
+    - { id: fw_duplicate, section: fw, dates: ["2026-11-03", "2026-11-04"], text: "이 날 방화벽 건수에는 중복 수신분이 포함돼 있음(원인 미확인)" }
+
 # Firewall events hidden by default. Keys in one rule are ANDed. Attacker addresses are always exempt.
 system_traffic:
   - { id: ipv6_multicast_linklocal, label: IPv6 멀티캐스트·링크로컬, any: [ff02::/16, fe80::/10] }

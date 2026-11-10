@@ -2,9 +2,11 @@ import asyncio
 import ipaddress
 import json
 import logging
+import re
 import secrets
 import sqlite3
 import ssl
+import sys
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -22,14 +24,59 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from . import analytics
-from .queries import (FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, nat_rows_query,
+from . import analytics, daily_routes
+from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, nat_rows_query,
                       overview_queries, web_excluded_query, world_query)
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
 from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, parse_event_key
 
 log = logging.getLogger('five_eyes')
+
+
+class _Stderr(logging.StreamHandler):
+    """Writes to the current sys.stderr, which systemd sends to the service log. Looked up on each write, so a test runner's
+    replaced stderr is followed."""
+    @property
+    def stream(self):
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, value):
+        pass
+
+
+# uvicorn sets up its own loggers only, so without this INFO lines from this app (the daily report record) would be dropped.
+if not log.handlers:
+    _handler = _Stderr()
+    _handler.setFormatter(logging.Formatter('%(levelname)s:     %(name)s: %(message)s'))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
+
+REPO_DIR = Path(__file__).resolve().parents[2]
+
+
+def read_app_version(repo=REPO_DIR):
+    """Short commit hash of the checked out code, read from .git once at start. No git command: the service has a
+    read-only home and no reason to run one. None when it cannot be read; uncommitted changes cannot be seen this way."""
+    try:
+        git = repo / '.git'
+        head = (git / 'HEAD').read_text(encoding='ascii').strip()
+        sha = head
+        if head.startswith('ref: '):
+            ref = head[5:]
+            loose = git / ref
+            if loose.is_file():
+                sha = loose.read_text(encoding='ascii').strip()
+            else:
+                packed = (git / 'packed-refs').read_text(encoding='ascii').splitlines()
+                sha = next((line.split(' ', 1)[0] for line in packed if line.endswith(' ' + ref)), '')
+        return sha[:7] if re.fullmatch(r'[0-9a-f]{40}', sha) else None
+    except (OSError, UnicodeError):
+        return None
+
+
+APP_VERSION = read_app_version()
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
@@ -279,15 +326,25 @@ async def cached(key, load):
         result_cache.popitem(last=False)
     return rows
 
-async def dataset(name, window, spl, dport=0):
-    """DEMO rows only when DEMO_MODE is on. A live failure raises and never falls back to DEMO data."""
+async def dataset(name, window, spl, dport=0, span=0):
+    """DEMO rows only when DEMO_MODE is on. A live failure raises and never falls back to DEMO data.
+    span is in the key of a bucketed search only: the daily report reads one day in 5-minute buckets, the dashboard in hours."""
     if settings.demo_mode:
         from .demo import demo_dataset
         return demo_dataset(name, window)
-    return await cached((name, window.key, dport), lambda: search(spl, window.earliest, window.latest))
+    return await cached((name, window.key, dport, span), lambda: search(spl, window.earliest, window.latest))
 
 def cube_data(name, window, dport=0):
-    return dataset(name, window, cube_query(name, window.span if name != 'attacker_minutes' else 60, dport), dport)
+    span = window.span if name != 'attacker_minutes' else 60
+    return dataset(name, window, cube_query(name, span, dport), dport, span if CUBES[name].get('bucketed') else 0)
+
+async def report_rows(name, earliest, latest, span=0):
+    """One daily report search. The window key is the dashboard's custom range key, so a day already open on the dashboard
+    shares its cached cube searches. span is given for the bucketed event_ts only."""
+    window = Window(earliest, latest, span or bucket_for(latest - earliest), f'{earliest}-{latest}')
+    if name == 'web_excluded':
+        return await dataset('web_excluded', window, web_excluded_query())
+    return await cube_data(name, window)
 
 def previous_window(window):
     length = window.latest - window.earliest
@@ -493,6 +550,8 @@ async def data_quality(view: View = Depends(view_params)):
     return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error))
 
 app.include_router(create_router(analyst, verified_events, parse_time, lambda: settings.demo_mode))
+app.include_router(daily_routes.create_router(analyst, report_rows, lambda: settings.demo_mode, lambda: settings.escalation_wait_minutes,
+                                              APP_VERSION, SPLUNK_MAX_LOOKBACK_SECONDS - COMPARE_MARGIN_SECONDS))
 
 DIST = Path(settings.frontend_dist) if settings.frontend_dist else Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if DIST.exists():
