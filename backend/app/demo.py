@@ -35,7 +35,9 @@ def raw_demo_events(now, seconds):
     epoch_of = lambda i: now-i*seconds//360-1
     for i in range(360):
         source = ('fiveeyes_fw', 'fiveeyes_fw', 'fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web')[i%5]
-        row = {'_time': str(epoch_of(i)), 'index':source, 'host':'lab-sensor-01', 'sourcetype':source.removeprefix('fiveeyes_')}
+        # Web rows carry the access log sourcetype, the only one the dashboard reads from that index.
+        sourcetype = 'access_combined' if source == 'fiveeyes_web' else source.removeprefix('fiveeyes_')
+        row = {'_time': str(epoch_of(i)), 'index':source, 'host':'lab-sensor-01', 'sourcetype':sourcetype}
         if source == 'fiveeyes_fw':
             action = 'pass' if i%7 == 0 else 'block'
             row.update(interface='em'+str(i%4), fw_action=action, fw_direction='in',

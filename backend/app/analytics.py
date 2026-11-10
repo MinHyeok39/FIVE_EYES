@@ -515,7 +515,20 @@ def decorate(row, estimates=None):
     return out
 
 
-def data_quality(cube, missing):
+EXCLUDED_WEB_REASONS = {'apache_error': '시간대 설정 오류로 시각이 9시간 이름'}
+
+
+def excluded_web(rows, error=None):
+    """Web index lines left out of every dashboard count (rules.yaml web_sourcetypes), shown so the gap is visible."""
+    if error is not None:
+        return dict(total=None, sourcetypes=[], text=f'확인 실패 ({error})', error=error)
+    items = sorted((dict(sourcetype=r.get('sourcetype'), count=count(r)) for r in rows or ()), key=lambda x: (-x['count'], str(x['sourcetype'])))
+    total = sum(i['count'] for i in items)
+    notes = [i['sourcetype'] for i in items] + sorted({EXCLUDED_WEB_REASONS[i['sourcetype']] for i in items if i['sourcetype'] in EXCLUDED_WEB_REASONS})
+    return dict(total=total, sourcetypes=items, text=f'{total:,}건({", ".join(notes)})' if total else None, error=None)
+
+
+def data_quality(cube, missing, web_left_out=(), web_left_out_error=None):
     def source(key, label, rows, last_label):
         n = total(rows)
         ok = total(r for r in rows if str(r.get('parsed')) == '1')
@@ -545,4 +558,5 @@ def data_quality(cube, missing):
                 excluded_system=dict(total=sum(excluded.values()), rules=[dict(id=k, label=labels.get(k, k), count=v) for k, v in excluded.most_common()]),
                 ids_flags=dict(false_positive_suspect=total(r for r in ids_rows if str(r.get('fp')) == '1'),
                                system_candidate=total(r for r in ids_rows if str(r.get('candidate')) == '1')),
+                excluded_web=excluded_web(web_left_out, web_left_out_error),
                 note='세 인덱스의 데이터만으로 계산. IDS는 경보가 있을 때만 기록되므로 경보가 없다고 수신이 끊긴 것은 아님')

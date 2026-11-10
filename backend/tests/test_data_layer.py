@@ -516,7 +516,9 @@ def test_screen_apis_share_one_cube_search(live_client):
     splunk(handler)
     for path in ('/api/funnel', '/api/data-quality', '/api/funnel?exclude_system=false', '/api/funnel?attacker=kali&iface=em0&engine=snort&type=XSS&src=10.10.10.100'):
         assert live_client.get(path, headers=AUTH).status_code == 200
-    assert len(calls) == 1
+    # The data quality panel adds one small count of the web lines the dashboard leaves out.
+    cube = [c for c in calls if not c.startswith('search index=fiveeyes_web NOT ')]
+    assert len(cube) == 1 and len(calls) == 2
 
 
 def test_every_search_sends_a_time_range(live_client):
@@ -989,3 +991,106 @@ def test_no_internal_key_in_user_facing_text():
 def test_filter_errors_name_no_parameter(demo_client, query):
     detail = demo_client.get('/api/kpi?' + query, headers=AUTH).json()['detail']
     assert not re.search(r'\b(src|attacker|iface|engine|action|type|earliest|latest)\b', detail), detail
+
+
+# Web index: only rules.yaml web_sourcetypes reach the dashboard (apache_error lines run 9 hours early, source "[Sat")
+WEB_TERM = '(index=fiveeyes_web (sourcetype="access_combined"))'
+
+
+def test_web_sourcetypes_come_from_config():
+    from app.queries import INDEX_TERMS
+    assert RULES.web_sourcetypes == ('access_combined',) and INDEX_TERMS['fiveeyes_web'] == WEB_TERM
+
+
+@pytest.mark.parametrize('breaker', [
+    dict(rules=lambda d: d.update(web_sourcetypes=[])),
+    dict(rules=lambda d: d.update(web_sourcetypes=['access_combined" OR index=*'])),
+    dict(rules=lambda d: d.pop('web_sourcetypes')),
+])
+def test_invalid_web_sourcetypes_are_rejected(tmp_path, breaker):
+    with pytest.raises(ConfigError):
+        load_rules(write_config(tmp_path, **breaker))
+
+
+def every_dashboard_query():
+    from app.queries import evidence_query
+    queries = [BASE, *overview_queries('1h').values(), feed_query(Filters()), nat_rows_query()]
+    queries += [cube_query(name, 300) for name in CUBES]
+    queries += [event_query(source, term, 50, 0, Filters(), parsed, attack) for source in ('all', 'fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web')
+                for term in ('', 'php') for parsed in (False, True) for attack in (False, True)]
+    queries.append(evidence_query([('fiveeyes_web', 900000, 'b' * 64), ('fiveeyes_ids', 1000, 'a' * 64)]))
+    return queries
+
+
+def test_every_web_search_reads_the_access_log_only():
+    queries = every_dashboard_query()
+    web = [q for q in queries if 'fiveeyes_web' in q]
+    assert len(web) > 20
+    for query in web:
+        assert query.count('index=fiveeyes_web') == query.count('index=fiveeyes_web (sourcetype="access_combined")'), query[:200]
+    assert event_query('fiveeyes_web', '', 50, 0).startswith('search ' + WEB_TERM + SNORT_DEDUP + EXTRACT)
+    assert overview_queries('1h')['http'].startswith('search ' + WEB_TERM + EXTRACT)
+
+
+def test_excluded_web_query_counts_the_rest_by_sourcetype():
+    from app.queries import web_excluded_query
+    assert web_excluded_query() == ('search index=fiveeyes_web NOT (sourcetype="access_combined")'
+                                    ' | stats count min(_time) as first_seen max(_time) as last_seen by sourcetype')
+
+
+def apache_error_row(**kw):
+    return dict(dict(index='fiveeyes_web', sourcetype='apache_error', _time='1794000667',
+                     _raw="[Sat Nov 07 04:51:07.843003 2026] [php:error] [pid 27:tid 27] [client 10.10.10.101:55326] script not found"), **kw)
+
+
+def test_python_side_drops_other_web_sourcetypes_like_the_search():
+    access = normalize(dict(index='fiveeyes_web', sourcetype='access_combined', _time='1794000667', http_status='404', http_method='GET',
+                            _raw='10.10.10.101 - - [07/Nov/2026:13:51:07 +0900] "GET /phpinfo.php HTTP/1.1" 404 196'))
+    error = normalize(apache_error_row())
+    assert error['n_src'] == '[Sat' and error['src_class'] == 'unknown'
+    for name in ('cube', 'web_cube', 'event_ts', 'attacker_minutes'):
+        rows = group_rows(name, [access, error], 300)
+        assert sum(int(r['count']) for r in rows) == 1, name
+        assert all(r.get('n_src') != '[Sat' for r in rows)
+
+
+def test_demo_web_rows_are_access_log_rows():
+    from app.demo import raw_demo_events
+    web = [r for r in raw_demo_events(int(time.time()), 3600) if r['index'] == 'fiveeyes_web']
+    assert web and {r['sourcetype'] for r in web} == {'access_combined'}
+
+
+def test_excluded_web_summary():
+    summary = analytics.excluded_web([dict(sourcetype='apache_error', count='130')])
+    assert summary == dict(total=130, sourcetypes=[dict(sourcetype='apache_error', count=130)],
+                           text='130건(apache_error, 시간대 설정 오류로 시각이 9시간 이름)', error=None)
+    assert analytics.excluded_web([]) == dict(total=0, sourcetypes=[], text=None, error=None)
+    assert analytics.excluded_web(None, '조회 시간 초과')['text'] == '확인 실패 (조회 시간 초과)'
+
+
+def test_data_quality_shows_excluded_web_lines(live_client):
+    seen = []
+    def handler(request):
+        spl = sent_search(request)['search'][0]
+        seen.append(spl)
+        if spl.startswith('search index=fiveeyes_web NOT '):
+            return httpx.Response(200, text=jsonl([dict(sourcetype='apache_error', count='130', first_seen='1794000667', last_seen='1794002540')]))
+        return httpx.Response(200, text=jsonl([]))
+    splunk(handler)
+    body = live_client.get('/api/data-quality', headers=AUTH).json()
+    assert body['excluded_web']['total'] == 130 and 'apache_error' in body['excluded_web']['text'] and '9시간' in body['excluded_web']['text']
+    assert len(seen) == 2
+
+
+def test_data_quality_survives_a_failed_excluded_count(live_client):
+    def handler(request):
+        if sent_search(request)['search'][0].startswith('search index=fiveeyes_web NOT '):
+            return httpx.Response(500)
+        return httpx.Response(200, text=jsonl([]))
+    splunk(handler)
+    r = live_client.get('/api/data-quality', headers=AUTH)
+    assert r.status_code == 200 and r.json()['excluded_web']['error'] and r.json()['excluded_web']['text'].startswith('확인 실패')
+
+
+def test_demo_data_quality_has_no_excluded_web(demo_client):
+    assert demo_client.get('/api/data-quality', headers=AUTH).json()['excluded_web'] == dict(total=0, sourcetypes=[], text=None, error=None)

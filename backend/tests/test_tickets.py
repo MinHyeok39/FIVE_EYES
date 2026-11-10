@@ -412,7 +412,7 @@ def test_evidence_search_reads_each_second_and_bounds_its_rows():
     from app.queries import evidence_query
     keys = [('fiveeyes_ids', 1000, 'a' * 64), ('fiveeyes_web', 900000, 'b' * 64), ('fiveeyes_ids', 1000, 'c' * 64)]
     spl = evidence_query(keys)
-    assert spl.startswith('search (index=fiveeyes_ids earliest=1000 latest=1001) OR (index=fiveeyes_web earliest=900000 latest=900001) |')
+    assert spl.startswith('search (index=fiveeyes_ids earliest=1000 latest=1001) OR ((index=fiveeyes_web (sourcetype="access_combined")) earliest=900000 latest=900001) |')
     assert '| head 4 |' in spl
     assert '_raw' in spl.split('| table ')[1]
 

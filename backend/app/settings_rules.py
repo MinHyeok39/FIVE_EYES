@@ -15,6 +15,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
 ID_RE = re.compile(r'^[a-z][a-z0-9_-]*$')
 INDEX_RE = re.compile(r'^[a-z][a-z0-9_]*$')
 IP_LIKE = re.compile(r'^[0-9a-fA-F:.]+$')
+SOURCETYPE_RE = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_:.-]{0,63}$')
 FILTERLOG = re.compile(r'filterlog(?:\[\d+\])?:\s*([^\r\n\x00]*)')
 NAT_UNKNOWN, UNVERIFIED, OTHER = 'nat_unknown', 'unverified_internal', 'other'
 
@@ -86,6 +87,7 @@ class Rules:
     world: dict = field(default_factory=dict)
     response_ports: tuple = ()
     response_signatures: tuple = ()
+    web_sourcetypes: tuple = ()
 
     @property
     def attacker_ids(self):
@@ -173,6 +175,13 @@ def _threat_groups(raw, names):
     return tuple(groups)
 
 
+def _web_sourcetypes(values):
+    names = tuple(str(v) for v in values or ())
+    if not names or not all(SOURCETYPE_RE.match(n) for n in names):
+        raise ConfigError('web_sourcetypes must list at least one plain sourcetype name')
+    return names
+
+
 def _lab(world):
     lab = world.get('lab') or {}
     if not (-90 <= float(lab['lat']) <= 90 and -180 <= float(lab['lon']) <= 180):
@@ -206,7 +215,8 @@ def load_rules(directory=CONFIG_DIR):
             priority_severity={str(k): str(v) for k, v in rules['priority_severity'].items()},
             priority_other_severity=str(rules['priority_other_severity']), world=world,
             response_ports=tuple(str(int(p)) for p in rules['response_direction']['source_ports']),
-            response_signatures=tuple(re.compile(str(x)) for x in rules['response_direction']['signatures']))
+            response_signatures=tuple(re.compile(str(x)) for x in rules['response_direction']['signatures']),
+            web_sourcetypes=_web_sourcetypes(rules['web_sourcetypes']))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]

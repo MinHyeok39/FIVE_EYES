@@ -166,6 +166,7 @@ export function DataQuality({state}) {
         {d.sources.map(s => <span key={s.id}><b>{s.label}</b> {s.last_seen_label} <span className="mono">{stamp(s.last_seen)}</span> · 파싱 {pct(s.parse_rate)}</span>)}
         <span><b>출발지 불명(NAT)</b> Suricata의 {pct(d.nat_unknown.suricata_rate)}</span>
         <span title={d.excluded_system.rules.map(r => `${r.label} ${num(r.count)}`).join(' · ')}><b>제외된 시스템 이벤트</b> {num(d.excluded_system.total)}건</span>
+        {d.excluded_web?.text && <span title={d.excluded_web.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`).join(' · ') || undefined}><b>웹 인덱스에서 제외한 sourcetype</b> {d.excluded_web.text}</span>}
       </div>
     )}</Load>
   );

@@ -24,7 +24,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import analytics
 from .queries import (FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, nat_rows_query,
-                      overview_queries, world_query)
+                      overview_queries, web_excluded_query, world_query)
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
 from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, parse_event_key
@@ -478,10 +478,19 @@ async def filters():
                 types=list(RULES.threat_names),
                 threat_groups=[dict(id=g.id, label=g.label, color=g.color, types=list(g.types)) for g in RULES.threat_groups])
 
+async def excluded_web(window):
+    """(rows, error) for the web lines the dashboard leaves out. A failure here costs this one line, not the panel."""
+    if settings.demo_mode:
+        return [], None
+    try:
+        return await dataset('web_excluded', window, web_excluded_query()), None
+    except HTTPException as error:
+        return None, str(error.detail)
+
 @app.get('/api/data-quality', dependencies=[Depends(analyst)])
 async def data_quality(view: View = Depends(view_params)):
-    rows = await cube_data('cube', view.window)
-    return envelope(view, **analytics.data_quality(rows, missing_from(rows)))
+    rows, (excluded, excluded_error) = await asyncio.gather(cube_data('cube', view.window), excluded_web(view.window))
+    return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error))
 
 app.include_router(create_router(analyst, verified_events, parse_time, lambda: settings.demo_mode))
 

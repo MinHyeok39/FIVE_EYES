@@ -4,7 +4,21 @@ from dataclasses import dataclass
 from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, all_attacker_ips
 
 INDEXES = ('fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web')
-BASE = 'search (' + ' OR '.join('index=' + x for x in INDEXES) + ')'
+
+
+def _q(value):
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def _any_value(field, values):
+    return '(' + ' OR '.join(f'{field}={_q(v)}' for v in values) + ')'
+
+
+# Every search names an index through these terms. The web index keeps rules.yaml web_sourcetypes only: its Apache error
+# lines carry a time 9 hours early and a non-address first word, so they would add requests and a "[Sat" source.
+WEB_SOURCETYPES = _any_value('sourcetype', RULES.web_sourcetypes)
+INDEX_TERMS = {'fiveeyes_fw': 'index=fiveeyes_fw', 'fiveeyes_ids': 'index=fiveeyes_ids', 'fiveeyes_web': f'(index=fiveeyes_web {WEB_SOURCETYPES})'}
+BASE = 'search (' + ' OR '.join(INDEX_TERMS[x] for x in INDEXES) + ')'
 # pfSense sends each Snort alert twice with an identical _raw. keepempty keeps every row whose key is null,
 # so Suricata, firewall and web counts are untouched.
 SNORT_DEDUP = ' | eval snort_dedup_key=if(sourcetype="snort:syslog",_raw,null()) | dedup snort_dedup_key keepempty=true'
@@ -57,17 +71,11 @@ def overview_queries(span):
         'ids_actions': 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + ' | stats count by engine ids_action | sort -count',
         'ids_cross': 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + CROSS_PAIRING + CROSS_GROUPS,
         'ids_cross_summary': 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + CROSS_PAIRING + ' | stats count by engine paired',
-        'http': 'search index=fiveeyes_web' + EXTRACT + ' | eval http_status=coalesce(http_status,"unparsed"), http_method=coalesce(http_method,"unknown") | stats count by http_status http_method | sort -count',
+        'http': 'search ' + INDEX_TERMS['fiveeyes_web'] + EXTRACT + ' | eval http_status=coalesce(http_status,"unparsed"), http_method=coalesce(http_method,"unknown") | stats count by http_status http_method | sort -count',
     }
-
-def _q(value):
-    return json.dumps(str(value), ensure_ascii=False)
 
 def _any_cidr(field, cidrs):
     return ' OR '.join(f'cidrmatch({_q(c)},{field})' for c in cidrs)
-
-def _any_value(field, values):
-    return '(' + ' OR '.join(f'{field}={_q(v)}' for v in values) + ')'
 
 def _case(pairs, default=None):
     parts = [f'{test},{value}' for test, value in pairs]
@@ -165,7 +173,7 @@ NORMALIZE = _normalize_spl()
 PARSED_FULL = BASE + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
 PARSED_IDS = 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
 PARSED_FW = 'search index=fiveeyes_fw' + EXTRACT + FW_FIELDS + NORMALIZE
-PARSED_WEB = 'search index=fiveeyes_web' + EXTRACT + FW_FIELDS + NORMALIZE
+PARSED_WEB = 'search ' + INDEX_TERMS['fiveeyes_web'] + EXTRACT + FW_FIELDS + NORMALIZE
 
 # One stats search answers several panels, so a screen needs far fewer searches than panels.
 # Every "by" field is null-filled first: stats silently drops rows with a null group field.
@@ -217,7 +225,7 @@ def group_rows(name, rows, span=0):
     wanted = {'sid_table': 'fiveeyes_ids', 'ids_ts': 'fiveeyes_ids', 'fw_cube': 'fiveeyes_fw', 'web_cube': 'fiveeyes_web'}.get(name)
     fields = spec['by'].split()
     for row in rows:
-        if (wanted and row.get('index') != wanted) or not keep(row):
+        if (wanted and row.get('index') != wanted) or not keep(row) or not is_dashboard_row(row):
             continue
         epoch = float(row['_time'])
         values = dict(row, bucket=str(int(epoch // span * span)) if span else None)
@@ -226,6 +234,10 @@ def group_rows(name, rows, span=0):
         group['count'] += 1
         group['first_seen'], group['last_seen'] = min(group['first_seen'], epoch), max(group['last_seen'], epoch)
     return list(groups.values())
+
+def is_dashboard_row(row):
+    """Python side of INDEX_TERMS: a web line of another sourcetype is never read."""
+    return row.get('index') != 'fiveeyes_web' or row.get('sourcetype') in RULES.web_sourcetypes
 
 def filter_where(filters):
     tests = []
@@ -249,7 +261,7 @@ ATTACK_RELATED = (' | where index="fiveeyes_ids" OR ((src_class="attacker" OR sr
                   ' AND (index="fiveeyes_web" OR (index="fiveeyes_fw" AND to_victim=1 AND fw_direction="in")))')
 
 def event_query(source, term, limit, offset, filters=None, parsed=False, attack_only=False):
-    base = BASE if source == 'all' else 'search index=' + source
+    base = BASE if source == 'all' else 'search ' + INDEX_TERMS[source]
     # Literal match: split() takes a plain delimiter, so a JSON-quoted term cannot add SPL commands, wildcards or regex.
     # Splunk has no strpos(); it evaluates to null and silently matches nothing.
     if term:
@@ -280,13 +292,17 @@ def evidence_query(keys):
     Each clause reads only its own second, so far-apart events do not scan everything between them. Identical lines
     in one second are one snapshot with a count; a Snort line sent twice by pfSense still counts once.
     """
-    clauses = ' OR '.join(f'(index={index} earliest={second} latest={second + 1})' for index, second in sorted({(i, s) for i, s, _ in keys}))
+    clauses = ' OR '.join(f'({INDEX_TERMS[index]} earliest={second} latest={second + 1})' for index, second in sorted({(i, s) for i, s, _ in keys}))
     hashes = ' OR '.join(f'evidence_sha="{sha}"' for sha in sorted({h for _, _, h in keys}))
     return (f'search {clauses} | eval evidence_sha=sha256(_raw), evidence_sec=floor(_time) | where {hashes}'
             ' | eval snort_dedup_key=if(sourcetype="snort:syslog",evidence_sec."|".evidence_sha,null()) | dedup snort_dedup_key keepempty=true'
             + EXTRACT + FW_FIELDS + NORMALIZE
             + ' | eventstats count as occurrences by index evidence_sec evidence_sha | dedup index evidence_sec evidence_sha'
             + f' | head {len(keys) + 1} | eval epoch=_time | table ' + EVENT_TABLE + PARSED_TABLE + ' evidence_sha occurrences')
+
+def web_excluded_query():
+    """Web index lines the dashboard leaves out, by sourcetype: shown on the data quality panel so nothing is dropped silently."""
+    return f'search index=fiveeyes_web NOT {WEB_SOURCETYPES} | stats count min(_time) as first_seen max(_time) as last_seen by sourcetype'
 
 def world_query():
     world, cidrs = RULES.world, RULES.reserved_cidrs

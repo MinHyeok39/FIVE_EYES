@@ -5,6 +5,11 @@ interfaces:
   em2: LAN(관리)
   em3: SIEM(OPT2)
 
+# The only web index sourcetypes the dashboard reads, in every count and event list. The index also holds Apache error
+# lines (apache_error, 2026-11-07): their UTC time is read as KST, 9 hours early, and their first word ("[Sat") becomes the
+# source. Other sourcetypes are only counted on the data quality panel.
+web_sourcetypes: [access_combined]
+
 # IDS engine to interface, from the sensor placement. The log itself has no interface field.
 engine_interfaces:
   snort: em0
