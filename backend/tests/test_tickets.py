@@ -14,6 +14,7 @@ import httpx
 import pypdf
 import pytest
 from fastapi.testclient import TestClient
+from reportlab.pdfbase import pdfmetrics
 
 from app import main, ticket_pdf, ticket_report
 from app.settings_rules import KST
@@ -893,6 +894,72 @@ def test_pdf_survives_the_longest_allowed_values(api):
     patch(api, tid, recommendation='권고' * 2000)
     post(api, tid, 'escalate', reason='사유' * 1000)
     assert api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content.startswith(b'%PDF-')
+
+
+FILTERLOG_LINE = ('2026-11-06T10:00:00+09:00 fiveeyes-pfsense filterlog[30851]: 4,,,1000000103,em0,match,block,in,4,0x0,,64,51234,0,DF,6,tcp,60,'
+                  '10.10.10.100,10.10.10.128,35344,80,0,S,1520734120,,64240,,mss;sackOK;TS;nop;wscale,'
+                  + ','.join(f'192.168.{n}.{200 + n}' for n in range(16)))
+IPV4 = re.compile(r'\d{1,3}(?:\.\d{1,3}){3}')
+
+
+def section(text, start, end):
+    """Text between two headings, matched with any spacing, but the body itself is left as extracted: no compact()."""
+    return re.split(end, re.split(start, text, maxsplit=1)[1], maxsplit=1)[0]
+
+
+def test_pdf_log_wrap_breaks_only_after_a_space_or_a_comma():
+    measure = lambda s: 4.0 * len(s)
+    lines = ticket_pdf.wrap_log(FILTERLOG_LINE, measure, 200)
+    assert len(lines) > 3 and all(measure(line) <= 200 for line in lines)
+    position = 0
+    for line in lines:
+        start = FILTERLOG_LINE.index(line, position)
+        assert FILTERLOG_LINE[position:start].strip() == ''
+        position = start + len(line)
+        assert line.endswith(',') or FILTERLOG_LINE[position:position + 1] in ('', ' '), line
+    assert position == len(FILTERLOG_LINE)
+    for ip in IPV4.findall(FILTERLOG_LINE):
+        assert any(re.search(rf'(?<![\d.]){re.escape(ip)}(?![\d.])', line) for line in lines), ip
+    # A run with no space or comma is cut by character only because nothing else fits.
+    assert ticket_pdf.wrap_log('x' * 100, measure, 40) == ['x' * 10] * 10
+    assert ticket_pdf.wrap_log('a\x00b\r\nc\td\n\n', measure, 200) == ['a b', 'c d']
+    assert ticket_pdf.wrap_log('', measure, 200) == []
+
+
+def test_pdf_summary_drops_blank_lines_only_in_the_pdf():
+    assert ticket_pdf.without_blank_lines('첫 줄\n\n  \r\n둘째 줄\n') == '첫 줄\n둘째 줄'
+    assert ticket_pdf.without_blank_lines('') == '' and ticket_pdf.without_blank_lines(None) == ''
+    assert quote('첫 줄\n\n둘째 줄') == '> 첫 줄\n>\n> \n>\n> 둘째 줄'
+
+
+def test_pdf_evidence_table_has_fixed_widths_and_keeps_addresses_and_times_whole(api):
+    api.splunk.rows[0] = dict(row(0, raw='a line without any address'), n_src='255.255.255.255', n_dst='192.168.20.10')
+    tid = create(api)
+    record = detail(api, tid)
+    values = ticket_report.build_report(record, record['ticket']['updated_at'])
+    width = 510.24
+    headers, rows, widths = ticket_pdf.event_columns(values['event_headers'], values['events'], width)
+    assert headers == [h for h in values['event_headers'] if h != '인덱스'] and len(rows[0]) == len(headers)
+    assert abs(sum(widths) - width) < 0.01 and widths[headers.index('시그니처')] > 90
+    assert '| 시각 | 인덱스 | 엔진 |' in ticket_report.render_markdown(values)
+    text = ''.join(pdf_text(ticket_pdf.render_pdf(values)))
+    usable = ticket_pdf.EVENT_WIDTHS['출발지'] - 2 * ticket_pdf.CELL_PADDING
+    assert pdfmetrics.stringWidth('255.255.255.255', ticket_pdf.REGULAR, 7.5) <= usable
+    table = section(text, r'근거\s*이벤트\s*\(1건\)', r'원본\s*로그')
+    day, clock = values['events'][0][0].split()[:2]
+    for whole in ('255.255.255.255', '192.168.20.10', day, clock, '1000101'):
+        assert whole in table, whole
+    assert 'fiveeyes_ids' not in table
+
+
+def test_pdf_raw_log_keeps_every_address_whole(api):
+    api.splunk.rows[0] = row(0, raw=FILTERLOG_LINE, index='fiveeyes_fw')
+    tid = create(api)
+    text = ''.join(pdf_text(api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content))
+    log = section(text, r'원본\s*로그', r'3\.\s*판정')
+    assert compact(FILTERLOG_LINE) in compact(log)
+    for ip in IPV4.findall(FILTERLOG_LINE):
+        assert re.search(rf'(?<![\d.]){re.escape(ip)}(?![\d.])', log), ip
 
 
 def test_pdf_holds_no_secret(api, monkeypatch):
