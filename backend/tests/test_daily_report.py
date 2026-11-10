@@ -205,7 +205,7 @@ def test_change_and_percentage_follow_the_dashboard_rule():
     assert dr.change(15, 12, 10) == dict(value=15, previous=12, delta=3, pct=25.0)
     assert dr.change(15, 9, 10)['pct'] is None and dr.change(15, 9, 10)['delta'] == 6
     assert dr.change(5, None, 10) == dict(value=5, previous=None, delta=None, pct=None)
-    assert dr.pct_text(None) == '비교 불가' and dr.pct_text(-12.5) == '-12.5%' and dr.signed(-3) == '-3' and dr.signed(4) == '+4'
+    assert dr.pct_text(None) == '비교 불가' and dr.pct_text(-12.5) == '-12.5%' and dr.pct_text(0.0) == '0.0%' and dr.signed(-3) == '-3' and dr.signed(4) == '+4'
 
 
 def test_dashboard_and_report_share_the_comparison_minimum():

@@ -146,7 +146,9 @@ def signed(value):
 
 
 def pct_text(value):
-    return NOT_COMPARABLE if value is None else f'{value:+.1f}%'
+    if value is None:
+        return NOT_COMPARABLE
+    return '0.0%' if value == 0 else f'{value:+.1f}%'
 
 
 def clock(epoch):
@@ -575,15 +577,15 @@ def collection(period, day_cube, day_ts, compare_ts, excluded):
             first, last = min(b[0] for b in bounds.values()), max(b[1] for b in bounds.values())
             run = dict(first=first, last=last)
             lines.append(dict(level='info', text=f'가동 구간 {clock(first)} ~ {clock(last)}(방화벽·IDS 첫 수신 ~ 마지막 수신)'))
+            gaps = empty_runs(bounds, rules.gap_bucket_seconds, rules.gap_min_buckets)
+            for before, after in gaps:
+                lines.append(dict(level='warning', text=f'수집 공백 {clock(before)} ~ {clock(after)}({minutes(after - before)}): 방화벽·IDS syslog 수신 없음'))
             if first > period.start:
                 lines.append(dict(level='info', text=f'미가동 {clock(period.start)} ~ {clock(first)}(첫 수신 전, 정보)'))
             if period.today:
                 lines.append(dict(level='info', text=f'마지막 수신 후 {minutes(period.end - last)}(작성 기준 시각 {clock(period.end)}까지, 정보)'))
             elif last < period.end - 1:
                 lines.append(dict(level='info', text=f'미가동 {clock(last)} ~ 24:00:00(마지막 수신 후, 정보)'))
-            gaps = empty_runs(bounds, rules.gap_bucket_seconds, rules.gap_min_buckets)
-            for before, after in gaps:
-                lines.append(dict(level='warning', text=f'수집 공백 {clock(before)} ~ {clock(after)}({minutes(after - before)}): 방화벽·IDS syslog 수신 없음'))
             if not any(r.get('index') == 'fiveeyes_ids' for r in syslog):
                 lines.append(dict(level='info', text='IDS 경보 없음(정보, 공백 아님)'))
             outside = sum(analytics.count(r) for r in web if float(r['last_seen']) < first or float(r['first_seen']) > last)
@@ -645,7 +647,7 @@ def definitions(wait_minutes):
         ['알려진 데이터 품질 기간', f'{periods}. 숫자는 고치지 않고 해당 표 아래에 경고만 적는다'],
         ['웹 오류 로그', '웹 오류 로그(apache_error)는 시각이 9시간 이르게 저장되므로, 지난 날짜의 제외 건수가 나중에 늘 수 있다. 웹 요청 수에는 영향 없음'],
         ['티켓', f'상태·미종결·이관 회신 대기는 처리 이력으로 재구성한 하루 종료 시점(오늘은 작성 기준 시각) 값. 이관 회신 기준은 {wait_minutes}분. '
-                f'평균 처리 시간은 그날 종결한 티켓의 (그날 마지막 종결 − 생성) 평균. 종결 사유에 "{DUPLICATE_WORD}"가 있는 티켓은 목록에 표시만 하고 통계에는 포함'],
+                f'평균 처리 시간은 그날 종결한 티켓의 (그날 마지막 종결 − 생성) 평균. 종결 사유에 "{DUPLICATE_WORD}"이 들어간 티켓은 목록에 표시만 하고 통계에는 포함'],
     ]
 
 
