@@ -42,7 +42,7 @@ def test_other_sources_leave_out_replies_and_outside_traffic_and_count_them():
     listed = {s['ip']: s['count'] for s in view['other_sources']}
     # The WAN address keeps its own firewall blocks; its reply alerts, the Victim's replies and the outside server are not listed.
     assert listed == {WAN: 6, '203.0.113.9': 2}
-    assert view['other_sources_left_out'] == dict(outside=4, server_response=10)
+    assert view['other_sources_left_out'] == dict(outside=4, server_response=10, reply_block=0)
 
 
 def test_dashboard_counts_are_the_same_with_the_split():

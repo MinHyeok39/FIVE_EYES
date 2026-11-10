@@ -2,8 +2,8 @@
 from collections import Counter, defaultdict
 
 from .queries import CROSS_WINDOW_SECONDS, Filters
-from .settings_rules import (IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source, is_response_direction,
-                             service_name)
+from .settings_rules import (FW_REPLY_BLOCK, IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source,
+                             is_response_direction, service_name)
 
 ATTACK_CLASSES = ('attacker', 'external')
 NONE = '-'
@@ -272,10 +272,21 @@ def action_label(action):
     return RULES.actions.get(action, {}).get('label') or action
 
 
+def is_reply_block(row):
+    return row.get('fw_scope') == FW_REPLY_BLOCK
+
+
+def reply_block_label(peer_id, peer):
+    return f'응답 패킷 차단 · 상대 {attacker_label(real(peer_id), real(peer))}'
+
+
 def source_label(row):
-    """Who a signature row is credited to. A reply alert's recorded source is the server, so the other side is named."""
+    """Who a signature or block row is credited to. A reply alert's or a blocked reply packet's recorded source is the server,
+    so the other side is named."""
     if row.get('ids_scope') == IDS_SERVER_RESPONSE:
         return f'응답 기반 · 상대 {attacker_label(real(row.get("ids_peer_id")), real(row.get("ids_peer")))}'
+    if is_reply_block(row):
+        return reply_block_label(row.get('fw_peer_id'), row.get('fw_peer'))
     return attacker_label(row['attacker_id'], row.get('n_src'))
 
 
@@ -321,11 +332,13 @@ def iface_label(name):
 
 
 def block_sources(rows):
-    """Every blocked source of already selected fw_cube rows, most blocks first. The firewall screen shows the first TOP."""
+    """Every blocked source of already selected fw_cube rows, most blocks first. The firewall screen shows the first TOP.
+    A blocked reply packet is its own entry, named after the other side, even when its address also has blocks of its own."""
     top_ips = {}
     for row in rows:
         if row['n_action'] == 'block' and real(row['n_src']):
-            top = top_ips.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
+            label = source_label(row)
+            top = top_ips.setdefault((row['n_src'], label), dict(ip=row['n_src'], label=label, count=0, last_seen=0, **({'reply_block': True} if is_reply_block(row) else {})))
             top['count'] += count(row)
             top['last_seen'] = max(top['last_seen'], float(row['last_seen']))
     return sorted(top_ips.values(), key=lambda x: -x['count'])
@@ -337,8 +350,12 @@ def firewall(rows, f):
         rows = []
     selected = select(rows, f)
     interfaces, ports, trackers = defaultdict(Counter), Counter(), Counter()
+    blocks = reply_blocks = 0
     for row in selected:
         n = count(row)
+        if row['n_action'] == 'block':
+            blocks += n
+            reply_blocks += n if is_reply_block(row) else 0
         interfaces[row['n_iface']][row['n_action']] += n
         if real(row['n_dport']):
             ports[row['n_dport']] += n
@@ -353,7 +370,9 @@ def firewall(rows, f):
                 action_ratio=dict(all=ratio(False), excluding_system=ratio(True)),
                 top_block_sources=block_sources(selected)[:TOP],
                 top_ports=[dict(port=p, service=service_name(p), count=n) for p, n in ports.most_common(TOP)],
-                top_rules=[dict(tracker=t, count=n) for t, n in trackers.most_common(TOP)])
+                top_rules=[dict(tracker=t, count=n) for t, n in trackers.most_common(TOP)],
+                # Part of the blocks, not more blocks: the screen says "이 중".
+                reply_blocks=dict(blocks=blocks, reply=reply_blocks))
 
 
 STATUS_CLASSES = ('2xx', '3xx', '4xx', '5xx', 'unparsed')
@@ -453,20 +472,24 @@ def attackers_view(profile, minutes, cube, estimates, now):
             top_types=[dict(type=k, count=v) for k, v in types.most_common(3)],
             top_sids=[dict(sid=k[0], message=k[1], count=v) for k, v in sids.most_common(3)],
             layers=funnel(cube, Filters(attacker=attacker.id))['steps']))
-    # IDS alerts on traffic outside the lab and alerts on the Victim's or the WAN address's own replies have no attacker
-    # among these sources: they are counted here instead of being listed.
+    # IDS alerts on traffic outside the lab, alerts on the Victim's or the WAN address's own replies, and blocked reply packets
+    # have no attacker among these sources: they are counted here instead of being listed.
     others, left_out = {}, Counter()
     for row in cube:
         if row.get('attacker_id') in (OTHER, UNVERIFIED) and real(row.get('n_src')) and not real(row.get('system_rule')):
             if row.get('ids_scope') in (IDS_OUTSIDE, IDS_SERVER_RESPONSE):
                 left_out[row['ids_scope']] += count(row)
                 continue
+            if is_reply_block(row):
+                left_out[FW_REPLY_BLOCK] += count(row)
+                continue
             item = others.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
             item['count'] += count(row)
             item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
     nat = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
     return dict(profiles=cards, attacker_ips=attacker_ip_top(cube), other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
-                other_sources_left_out=dict(outside=left_out[IDS_OUTSIDE], server_response=left_out[IDS_SERVER_RESPONSE]),
+                other_sources_left_out=dict(outside=left_out[IDS_OUTSIDE], server_response=left_out[IDS_SERVER_RESPONSE],
+                                            reply_block=left_out[FW_REPLY_BLOCK]),
                 nat_unknown=dict(label='출발지 불명(NAT 변환됨)', events=total(nat), ips=sorted({r['n_src'] for r in nat}),
                                  by_layer={i: total(r for r in nat if r.get('index') == i) for i in sorted({r.get('index') for r in nat})}),
                 estimated=estimate_summary(estimates), active_count=sum(1 for c in cards if c['active']),
@@ -548,6 +571,12 @@ def decorate(row, estimates=None):
         label = attacker_label(other_id, out['n_dst'])
         out['actor'] = dict(ip=out['n_dst'], label=label, server=out.get('n_src'), port=out.get('n_sport'), service=service_name(out.get('n_sport')))
         out['summary'] = f'{head} · 응답 방향 · 상대 {label} {out["n_dst"]} (기록 출발지 {out.get("n_src") or "—"})'
+    elif is_reply_block(out):
+        # The source column keeps the recorded address and names what it is; the summary reads the way the packet went.
+        out['src_label'] = reply_block_label(out.get('fw_peer_id'), out.get('n_dst'))
+        label = attacker_label(real(out.get('fw_peer_id')), out.get('n_dst'))
+        sport = f':{out["n_sport"]}' if out.get('n_sport') else ''
+        out['summary'] = f'{head} · 응답 패킷 차단 · 상대 {label} {out.get("n_dst") or "—"}{port} (기록 출발지 {out.get("n_src") or "—"}{sport})'
     return out
 
 

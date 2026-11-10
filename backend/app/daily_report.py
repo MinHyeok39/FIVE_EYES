@@ -34,6 +34,9 @@ CUBE_NAMES = ('cube', 'fw_cube', 'sid_table', 'event_ts')
 SNORT_NOTE = 'Snort 행: 2026-11-10 IDS/IPS Suricata 단일화 결정 전 병행 운영 기간의 Snort 경보. 전일·당일 중 하루라도 Snort 경보가 있을 때만 표시'
 OUTSIDE_TEXT = '실습망 밖 HTTP 통신 경보'
 RESPONSE_TEXT = '응답 기반 탐지(Victim 응답)'
+REPLY_BLOCK_TEXT = '응답 패킷 차단'
+# Same words as the firewall screen (frontend lib/format.js replyBlockNote).
+REPLY_BLOCK_NOTE = '이 중 응답 패킷 차단 {n:,}건(상태 없는 응답, 공격 요청 차단 아님)'
 CHANGE_HEADERS = ('항목', '전일', '당일', '증감(건)', '증감률')
 RANK_HEADERS = ('순위', '항목', '당일', '전일', '증감', '비고')
 TICKET_HEADERS = ('항목', '전일', '당일', '증감')
@@ -242,6 +245,8 @@ def firewall_section(day, compare, period, minimum):
     if not compare.ok:
         notes.append(f'{period.compare_label} {failure(compare)}: 증감을 계산하지 않음')
     text = [compare_sentence('방화벽 차단', ch['block'], period.compare_label)]
+    if now['reply_blocks']['reply']:
+        text.append(f'{REPLY_BLOCK_NOTE.format(n=now["reply_blocks"]["reply"])}.')
     blocked = sorted(analytics.block_sources(analytics.select(day.rows, FILTERS)), key=lambda x: (-x['count'], x['ip']))
     if a['block'] and blocked:
         top = blocked[0]
@@ -432,11 +437,13 @@ def block_section(day, compare, period):
     rank = lambda rows: sorted(analytics.block_sources(analytics.select(rows, FILTERS)), key=lambda x: (-x['count'], x['ip']))
     items = rank(day.rows)
     previous = rank(compare.rows) if compare.ok else None
-    rows, values = rank_rows(items, previous, lambda x: x['ip'], lambda x: f'{x["ip"]} ({x["label"]})')
+    # A blocked reply packet is its own entry beside its address's own blocks.
+    key = lambda x: f'{x["ip"]} {REPLY_BLOCK_TEXT}' if x.get('reply_block') else x['ip']
+    rows, values = rank_rows(items, previous, key, lambda x: f'{x["ip"]} ({x["label"]})')
     text = [f'당일 1위는 {items[0]["ip"]}({items[0]["label"]}) {items[0]["count"]:,}건이다.'] if items else ['당일 차단 이벤트가 없다(잡음 제외 후).']
-    fresh = new_items(values)
+    fresh = list(dict.fromkeys(item['ip'] for item, value in zip(items, values) if value['previous'] == 0))
     if fresh:
-        text.append(f'신규 출발지 {len(fresh)}개({", ".join(v["key"] for v in fresh)}).')
+        text.append(f'신규 출발지 {len(fresh)}개({", ".join(fresh)}).')
     return section('top_blocks', chapter, title, [table(RANK_HEADERS, rows)], ['잡음(시스템 트래픽) 제외 후'], text, values=dict(rows=values))
 
 
@@ -639,6 +646,16 @@ def compare_line(period, result):
 
 
 # Appendix
+def reply_block_definition():
+    rule = RULES.reply_block
+    flags = ('SYN 없는 ' if rule.no_tcp_flags == ('S',) else f'플래그 {"·".join(rule.no_tcp_flags)} 없는 ') if rule.no_tcp_flags else ''
+    ends = ' 또는 '.join({'attacker': '공격자 주소', 'outside_lab': '실습망 밖'}[d] for d in rule.destinations)
+    return (f'{analytics.iface_label(rule.interface)}에서 나가는 방향({rule.direction})으로 {rule.action}된 {flags}{rule.proto.upper()} 패킷 중 '
+            f'출발지 {", ".join(rule.sources)}·출발 포트 {"·".join(rule.source_ports)}이고 목적지가 {ends}인 것(서버의 응답 패킷). '
+            '상태 없는 응답이며 공격 요청 차단이 아니다. 방화벽 차단 수에는 그대로 들어가고, 출발지가 공격자 주소인 이벤트는 넣지 않는다. '
+            '차단 출발지 표에는 "응답 패킷 차단 · 상대 …"로 표시')
+
+
 def definitions(wait_minutes):
     minimum = RULES.daily_report.compare_min_count
     rules = RULES.daily_report
@@ -654,6 +671,7 @@ def definitions(wait_minutes):
         ['웹 요청', 'Victim Apache 접근 로그(sourcetype access_combined) 건수. 상태 코드와 무관'],
         ['웹 4xx·5xx', next(l['basis'] for l in analytics.funnel([], FILTERS)['layers'] if l['id'] == 'l4_web_error')],
         [OUTSIDE_TEXT, '출발지·목적지 어느 쪽도 Victim(192.168.20.10)·pfSense WAN(10.10.10.128)이 아닌 IDS 경보. 시그니처 Top 5에서 빼고 건수를 표 아래에 적는다. IDS 경보 합계에는 대시보드와 같이 들어간다'],
+        [REPLY_BLOCK_TEXT, reply_block_definition()],
         [RESPONSE_TEXT, '서버 응답에서 난 IDS 경보(출발 포트 80·443이고 목적지가 실습망, 또는 시그니처 "many 404")로 기록 출발지가 Victim·WAN인 것. 공격 시도에는 들지 않고, 시그니처 Top 5에는 남기고 비고에 "응답 기반"으로 표시'],
         ['증감률', f'전일(또는 전일 동시간대)이 {minimum}건 미만이거나 조회에 실패하면 "{NOT_COMPARABLE}". 대시보드 카드와 같은 규칙'],
         ['Top 5', '당일 건수로 정렬(같으면 주소·SID 순). "신규"는 전일 0건, 순위 변동은 전일 전체 순위와 비교. 출발지 불명(NAT)은 공격자를 구분할 수 없어 순위에서 빼고 따로 적는다'],

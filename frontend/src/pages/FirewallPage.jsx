@@ -2,7 +2,7 @@ import {Donut, Legend, StackBar, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
-import {CHART, display, num, stamp} from '../lib/format';
+import {CHART, display, num, replyBlockNote, stamp} from '../lib/format';
 
 const colorOf = a => (a === 'block' ? CHART.block : a === 'pass' ? CHART.pass : CHART.other);
 const donutItems = actions => Object.entries(actions).map(([label, count]) => ({label: display(label), count, color: colorOf(label)}));
@@ -43,7 +43,12 @@ export default function FirewallPage() {
           }}</Load>
         </Panel>
         <Panel title="동작 비율" subtitle="로깅된 이벤트 기준">
-          <Load state={state}>{d => <div className="ratios"><Ratio title="잡음 제외 전" actions={d.action_ratio.all} /><Ratio title="잡음 제외 후" actions={d.action_ratio.excluding_system} /></div>}</Load>
+          <Load state={state}>{d => (
+            <>
+              <div className="ratios"><Ratio title="잡음 제외 전" actions={d.action_ratio.all} /><Ratio title="잡음 제외 후" actions={d.action_ratio.excluding_system} /></div>
+              {replyBlockNote(d.reply_blocks) && <p className="form-note left-out-note">{replyBlockNote(d.reply_blocks)}</p>}
+            </>
+          )}</Load>
         </Panel>
       </div>
       <Panel title="방화벽 세션 추이" subtitle="누적 · 빈 구간 0">
@@ -78,7 +83,7 @@ function TopBlockRows({rows}) {
   return (
     <table className="compact">
       <thead><tr><th>IP</th><th>라벨</th><th>마지막</th><th className="right">건수</th></tr></thead>
-      <tbody>{rows.map(r => <tr key={r.ip}><td className="mono"><Link to={eventsHref({src: r.ip}, {source: 'fiveeyes_fw'})}>{r.ip}</Link></td><td className="muted ellipsis-cell" title={r.label}>{r.label}</td><td className="mono">{stamp(r.last_seen)}</td><td className="mono num right">{num(r.count)}</td></tr>)}</tbody>
+      <tbody>{rows.map(r => <tr key={`${r.ip}|${r.label}`}><td className="mono"><Link to={eventsHref({src: r.ip}, {source: 'fiveeyes_fw'})}>{r.ip}</Link></td><td className="muted ellipsis-cell" title={r.label}>{r.label}</td><td className="mono">{stamp(r.last_seen)}</td><td className="mono num right">{num(r.count)}</td></tr>)}</tbody>
     </table>
   );
 }

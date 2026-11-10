@@ -21,6 +21,10 @@ NAT_UNKNOWN, UNVERIFIED, OTHER = 'nat_unknown', 'unverified_internal', 'other'
 # IDS alert scope (ids_scope). outside: neither side is the Victim or the WAN address, such as Artex talking to an HTTP server
 # outside the lab. server_response: raised on the Victim's or the WAN address's own reply. Anything else has no scope.
 IDS_OUTSIDE, IDS_SERVER_RESPONSE = 'outside', 'server_response'
+# Firewall event scope (fw_scope). reply_block: a server's own reply packet blocked on its way out (rules.yaml reply_block).
+FW_REPLY_BLOCK = 'reply_block'
+REPLY_BLOCK_DESTINATIONS = ('attacker', 'outside_lab')
+TCP_FLAG_LETTERS = 'SAFRPUEW'
 REPORT_SECTIONS = ('fw',)
 
 
@@ -76,6 +80,18 @@ class QualityPeriod:
 
 
 @dataclass(frozen=True)
+class ReplyBlock:
+    interface: str
+    direction: str
+    action: str
+    proto: str
+    sources: tuple
+    source_ports: tuple  # ('80', '443')
+    no_tcp_flags: tuple  # ('S',)
+    destinations: tuple  # subset of REPLY_BLOCK_DESTINATIONS
+
+
+@dataclass(frozen=True)
 class DailyReport:
     gap_bucket_seconds: int
     gap_min_buckets: int
@@ -109,6 +125,7 @@ class Rules:
     response_signatures: tuple = ()
     web_sourcetypes: tuple = ()
     daily_report: DailyReport = None
+    reply_block: ReplyBlock = None
 
     @property
     def attacker_ids(self):
@@ -217,6 +234,28 @@ def _daily_report(raw):
     return DailyReport(bucket, run, minimum, tuple(periods))
 
 
+def _reply_block(raw, interfaces, actions, attackers):
+    sources = tuple(_ip(x) for x in raw['sources'])
+    ports = tuple(int(p) for p in raw['source_ports'])
+    flags = tuple(str(f) for f in raw.get('no_tcp_flags') or ())
+    destinations = tuple(str(d) for d in raw['destinations'])
+    item = ReplyBlock(str(raw['interface']), str(raw['direction']).lower(), str(raw['action']), str(raw['proto']).lower(),
+                      sources, tuple(str(p) for p in ports), flags, destinations)
+    if item.interface not in interfaces or item.direction not in ('in', 'out') or item.action not in actions or item.proto not in ('tcp', 'udp'):
+        raise ConfigError('invalid reply_block interface, direction, action or proto')
+    if not sources or not ports or not all(0 < p < 65536 for p in ports):
+        raise ConfigError('reply_block needs sources and source ports')
+    if not all(len(f) == 1 and f in TCP_FLAG_LETTERS for f in flags) or (flags and item.proto != 'tcp'):
+        raise ConfigError('reply_block no_tcp_flags must be single TCP flag letters and needs proto tcp')
+    if not destinations or not set(destinations) <= set(REPLY_BLOCK_DESTINATIONS):
+        raise ConfigError(f'reply_block destinations must be some of {", ".join(REPLY_BLOCK_DESTINATIONS)}')
+    # The scope never covers an attacker's own events.
+    attacker_ips = {a.ip for a in attackers} | {p[0] for a in attackers for p in a.past_ips}
+    if attacker_ips & set(sources):
+        raise ConfigError('reply_block sources may not list an attacker address')
+    return item
+
+
 def _lab(world):
     lab = world.get('lab') or {}
     if not (-90 <= float(lab['lat']) <= 90 and -180 <= float(lab['lon']) <= 180):
@@ -252,7 +291,8 @@ def load_rules(directory=CONFIG_DIR):
             response_ports=tuple(str(int(p)) for p in rules['response_direction']['source_ports']),
             response_signatures=tuple(re.compile(str(x)) for x in rules['response_direction']['signatures']),
             web_sourcetypes=_web_sourcetypes(rules['web_sourcetypes']),
-            daily_report=_daily_report(rules['daily_report']))
+            daily_report=_daily_report(rules['daily_report']),
+            reply_block=_reply_block(rules['reply_block'], rules['interfaces'], rules['actions'], attackers))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]
@@ -280,8 +320,8 @@ def parse_filterlog(raw):
     p = match.group(1).split(',')
     at = lambda i: p[i] if i < len(p) else None
     ver = at(8)
-    offsets = {'4': (16, 18, 19, 20, 21), '6': (12, 15, 16, 17, 18)}.get(ver)
-    proto = src = dst = sport = dport = None
+    offsets = {'4': (16, 18, 19, 20, 21, 23), '6': (12, 15, 16, 17, 18, 20)}.get(ver)
+    proto = src = dst = sport = dport = flags = None
     if offsets:
         proto = (at(offsets[0]) or '').lower() or None
         src, dst = at(offsets[1]), at(offsets[2])
@@ -289,7 +329,10 @@ def parse_filterlog(raw):
             sport, dport = at(offsets[3]), at(offsets[4])
             sport = sport if sport and sport.isdigit() else None
             dport = dport if dport and dport.isdigit() else None
-    return dict(tracker=at(3), iface=at(4), action=at(6), direction=at(7), ipver=ver, proto=proto, src=src, dst=dst, sport=sport, dport=dport)
+        if proto == 'tcp':
+            flags = at(offsets[5]) or None
+    return dict(tracker=at(3), iface=at(4), action=at(6), direction=at(7), ipver=ver, proto=proto, src=src, dst=dst, sport=sport, dport=dport,
+                tcpflags=flags)
 
 
 def service_name(port):
@@ -385,17 +428,35 @@ def ids_scope_of(src, dst, sport, signature, attacker_id):
     return None
 
 
+def fw_scope_of(fw, epoch):
+    """FW_REPLY_BLOCK or None for one parsed filterlog line (parse_filterlog). Same rule as the fw_scope field in queries.NORMALIZE."""
+    rule, fw = RULES.reply_block, fw or {}
+    src, dst, flags = fw.get('src'), fw.get('dst'), fw.get('tcpflags')
+    if not rule or not src or not dst or not IP_LIKE.match(dst) or src in all_attacker_ips():
+        return None
+    if (fw.get('iface'), (fw.get('direction') or '').lower(), (fw.get('action') or '').lower(), fw.get('proto')) != (rule.interface, rule.direction, rule.action, rule.proto):
+        return None
+    if src not in rule.sources or str(fw.get('sport')) not in rule.source_ports:
+        return None
+    if rule.no_tcp_flags and (not flags or any(f in flags for f in rule.no_tcp_flags)):
+        return None
+    to_attacker = 'attacker' in rule.destinations and RULES.attacker(classify_source(dst, epoch)[0]) is not None
+    outside = 'outside_lab' in rule.destinations and not _in_any(dst, RULES.lab_cidrs)
+    return FW_REPLY_BLOCK if to_attacker or outside else None
+
+
 def normalize(row):
     """Python equivalent of queries.NORMALIZE for one event that already has the EXTRACT fields."""
     index, epoch = row.get('index'), float(row.get('_time') or 0)
     out = dict(row)
-    src = dst = sport = dport = proto = iface = action = direction = rule = threat = severity = None
+    src = dst = sport = dport = proto = iface = action = direction = rule = threat = severity = fw_scope = None
     parsed = 0
     if index == 'fiveeyes_fw':
         fw = parse_filterlog(row.get('_raw')) or {}
         src, dst, sport, dport, proto = fw.get('src'), fw.get('dst'), fw.get('sport'), fw.get('dport'), fw.get('proto')
         iface, action, direction = fw.get('iface'), (fw.get('action') or '').lower() or None, fw.get('direction')
-        out.update(fw_tracker=fw.get('tracker'), fw_ipver=fw.get('ipver'), fw_direction=direction)
+        out.update(fw_tracker=fw.get('tracker'), fw_ipver=fw.get('ipver'), fw_direction=direction, fw_tcpflags=fw.get('tcpflags'))
+        fw_scope = fw_scope_of(fw, epoch)
         rule = system_rule_of(src, dst, dport, proto, direction, action)
         parsed = 1 if src else 0
     elif index == 'fiveeyes_ids':
@@ -422,5 +483,6 @@ def normalize(row):
                                and str(sport) in ('80', '443') and _in_any(dst, RULES.lab_cidrs)) else 0,
                status_class=(str(row['http_status'])[0] + 'xx') if index == 'fiveeyes_web' and row.get('http_status') else None,
                ids_scope=scope, ids_peer=dst if scope == IDS_SERVER_RESPONSE else None,
-               ids_peer_id=classify_source(dst, epoch)[0] if scope == IDS_SERVER_RESPONSE else None)
+               ids_peer_id=classify_source(dst, epoch)[0] if scope == IDS_SERVER_RESPONSE else None,
+               fw_scope=fw_scope, fw_peer=dst if fw_scope else None, fw_peer_id=classify_source(dst, epoch)[0] if fw_scope else None)
     return out

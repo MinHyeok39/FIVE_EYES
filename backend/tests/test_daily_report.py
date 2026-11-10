@@ -27,8 +27,9 @@ OUTSIDE_SERVER = '192.200.0.106'
 SPAN = 300
 
 
-def fw(t, src, dst, action='block', dport='80', iface='em0', direction='in'):
-    raw = f'filterlog[1]: 1,6,,1000000103,{iface},match,{action},{direction},4,0x0,,64,0,0,DF,6,tcp,60,{src},{dst},40000,{dport},0,S'
+def fw(t, src, dst, action='block', dport='80', iface='em0', direction='in', sport='40000', flags='S', proto='tcp', tracker='1000000103'):
+    tail = f',0,{flags}' if proto == 'tcp' else ',0'
+    raw = f'filterlog[1]: 1,6,,{tracker},{iface},match,{action},{direction},4,0x0,,64,0,0,DF,{6 if proto == "tcp" else 17},{proto},60,{src},{dst},{sport},{dport}{tail}'
     return normalize(dict(index='fiveeyes_fw', _time=str(t), _raw=raw, sourcetype='pfsense:syslog'))
 
 
@@ -110,7 +111,7 @@ def test_ids_scope_spl_uses_the_configured_addresses_and_reply_rule():
 
 def test_only_the_signature_and_main_cubes_group_by_ids_scope():
     # sid_table: the report's Top 5 and the reply label; cube: the attackers screen's other sources (stage 6).
-    assert CUBES['sid_table']['by'].split()[-3:] == ['ids_scope', 'ids_peer', 'ids_peer_id'] and CUBES['cube']['by'].split()[-1] == 'ids_scope'
+    assert CUBES['sid_table']['by'].split()[-3:] == ['ids_scope', 'ids_peer', 'ids_peer_id'] and CUBES['cube']['by'].split()[-2:] == ['ids_scope', 'fw_scope']
     assert all('ids_scope' not in spec['by'] for name, spec in CUBES.items() if name not in ('sid_table', 'cube'))
     assert all('ids_peer' not in spec['by'] for name, spec in CUBES.items() if name != 'sid_table')
     assert 'by ' + CUBES['sid_table']['by'] in cube_query('sid_table')

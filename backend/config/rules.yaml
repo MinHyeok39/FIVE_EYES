@@ -61,6 +61,21 @@ response_direction:
   source_ports: [80, 443]
   signatures: ["many 404"]
 
+# Firewall blocks of a server's own reply packets (P6-7, 2026-11-10). 11-07 14:03-14:22: 156 blocks of 10.10.10.128:80 -> Artex
+# high ports, ACK only, em0 out, rule 1000000104: stateless replies, not blocked attack requests. Display only: they leave the
+# attackers screen's other sources and are named "응답 패킷 차단 · 상대 <peer>"; every firewall count stays as it is.
+# An event must match every line. destinations: attacker (an attacker address at that time) and/or outside_lab (not in
+# lab_cidrs). An event whose source is an attacker address never matches, and sources may not list one. Restart to apply.
+reply_block:
+  interface: em0
+  direction: out
+  action: block
+  proto: tcp
+  sources: [10.10.10.128]
+  source_ports: [80, 443]
+  no_tcp_flags: [S]
+  destinations: [attacker, outside_lab]
+
 # Daily SOC report (P6-7). The gap rule was fixed 2026-11-07 from 5 running days: 5-minute buckets, a gap is this many empty
 # buckets in a row with neither firewall nor IDS syslog. Measure again 1-2 weeks later. A change needs a service restart.
 daily_report:

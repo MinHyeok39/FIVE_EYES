@@ -41,13 +41,17 @@ export function deltaText(card) {
   return {text: `직전 기간 대비 ${card.delta > 0 ? '+' : ''}${card.delta_pct}%`, tone: card.delta > 0 ? 'up' : ''};
 }
 
-/** What the other-sources list leaves out: alerts with no attacker among those sources, counted instead of listed. */
+/** What the other-sources list leaves out: events with no attacker among those sources, counted instead of listed. */
 export function leftOutNotes(leftOut) {
   const notes = [];
   if (leftOut?.outside) notes.push(`실습망 밖 통신 ${num(leftOut.outside)}건(공격 대상 무관) · 목록에서 제외`);
   if (leftOut?.server_response) notes.push(`응답 기반 탐지 ${num(leftOut.server_response)}건 · 목록에서 제외(탐지 화면에 "응답 기반 · 상대 …"로 표시)`);
+  if (leftOut?.reply_block) notes.push(`응답 패킷 차단 ${num(leftOut.reply_block)}건 · 목록에서 제외(방화벽 화면에 "응답 패킷 차단 · 상대 …"로 표시)`);
   return notes;
 }
+
+/** Blocked reply packets are part of the blocks, never added to them. Empty when there are none. Same words as the daily report. */
+export const replyBlockNote = r => (r?.reply ? `차단 ${num(r.blocks)}건 — 이 중 응답 패킷 차단 ${num(r.reply)}건(상태 없는 응답, 공격 요청 차단 아님)` : '');
 
 const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱'};
 /** Placeholders from the API read as words on screen. */

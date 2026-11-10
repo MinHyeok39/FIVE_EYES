@@ -1,7 +1,7 @@
 import json
 from dataclasses import dataclass
 
-from .settings_rules import IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, all_attacker_ips
+from .settings_rules import FW_REPLY_BLOCK, IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, all_attacker_ips
 
 INDEXES = ('fiveeyes_fw', 'fiveeyes_ids', 'fiveeyes_web')
 
@@ -138,6 +138,7 @@ FW_FIELDS = r""" | rex field=_raw "filterlog(?:\[\d+\])?:\s*(?<fw_csv>[^\r\n\x00
 | eval fw_proto=lower(case(fw_ipver="4",mvindex(fw_p,16),fw_ipver="6",mvindex(fw_p,12))), fw_src=case(fw_ipver="4",mvindex(fw_p,18),fw_ipver="6",mvindex(fw_p,15)), fw_dst=case(fw_ipver="4",mvindex(fw_p,19),fw_ipver="6",mvindex(fw_p,16))
 | eval fw_sport=if(fw_proto="tcp" OR fw_proto="udp",case(fw_ipver="4",mvindex(fw_p,20),fw_ipver="6",mvindex(fw_p,17)),null()), fw_dport=if(fw_proto="tcp" OR fw_proto="udp",case(fw_ipver="4",mvindex(fw_p,21),fw_ipver="6",mvindex(fw_p,18)),null())
 | eval fw_sport=if(match(fw_sport,"^\d+$"),fw_sport,null()), fw_dport=if(match(fw_dport,"^\d+$"),fw_dport,null())
+| eval fw_tcpflags=if(fw_proto="tcp",case(fw_ipver="4",mvindex(fw_p,23),fw_ipver="6",mvindex(fw_p,20)),null())
 | fields - fw_p fw_csv
 """
 
@@ -149,6 +150,23 @@ def _ids_scope_spl():
     scope = _case([(f'NOT {_any_value("n_src", ends)} AND NOT {_any_value("n_dst", ends)}', _q(IDS_OUTSIDE)),
                    (f'{_any_value("n_src", ends)} AND {reply}', _q(IDS_SERVER_RESPONSE))])
     return f'if(index="fiveeyes_ids" AND isnotnull(n_src) AND isnotnull(n_dst),{scope},null())'
+
+def _fw_scope_spl():
+    """SPL side of settings_rules.fw_scope_of. Needs fw_peer_id (the destination's attacker id) already set on firewall rows."""
+    rule = RULES.reply_block
+    tests = ['index="fiveeyes_fw"', 'isnotnull(n_src)', 'isnotnull(n_dst)', 'match(n_dst,"^[0-9a-fA-F:.]+$")',
+             f'NOT {_any_value("n_src", all_attacker_ips())}',
+             f'n_iface={_q(rule.interface)}', f'lower(fw_direction)={_q(rule.direction)}', f'lower(n_action)={_q(rule.action)}',
+             f'n_proto={_q(rule.proto)}', _any_value('n_src', rule.sources), _any_value('n_sport', rule.source_ports)]
+    if rule.no_tcp_flags:
+        tests.append(f'isnotnull(fw_tcpflags) AND fw_tcpflags!="" AND NOT match(fw_tcpflags,{_q("[" + "".join(rule.no_tcp_flags) + "]")})')
+    ends = []
+    if 'attacker' in rule.destinations:
+        ends.append(_any_value('fw_peer_id', RULES.attacker_ids))
+    if 'outside_lab' in rule.destinations:
+        ends.append(f'NOT ({_any_cidr("n_dst", RULES.lab_cidrs)})')
+    tests.append('(' + ' OR '.join(ends) + ')')
+    return f'if({" AND ".join(tests)},{_q(FW_REPLY_BLOCK)},null())'
 
 def _normalize_spl():
     source_class = _case([
@@ -174,6 +192,9 @@ def _normalize_spl():
         + f''' | eval ids_scope={_ids_scope_spl()}'''
         # The other side of a reply alert, the way the event screens name it: its address and who that address is.
         + f''' | eval ids_peer=if(ids_scope={_q(IDS_SERVER_RESPONSE)},n_dst,null()), ids_peer_id=if(ids_scope={_q(IDS_SERVER_RESPONSE)},{_attacker_spl('n_dst')},null())'''
+        # A server's own reply packet blocked on its way out, and who it was going to (rules.yaml reply_block).
+        + f''' | eval fw_peer_id=if(index="fiveeyes_fw",{_attacker_spl('n_dst')},null()) | eval fw_scope={_fw_scope_spl()}'''
+        + f''' | eval fw_peer=if(fw_scope={_q(FW_REPLY_BLOCK)},n_dst,null()), fw_peer_id=if(fw_scope={_q(FW_REPLY_BLOCK)},fw_peer_id,null())'''
         + f''' | eval to_victim=if({_any_value('n_dst', (RULES.victim, RULES.wan_vip))},1,0)'''
         + f''', target=case(n_dst={_q(RULES.victim)},"victim",n_dst={_q(RULES.wan_vip)},"wan_vip")'''
         + f''', fp=if(index="fiveeyes_ids" AND threat_type="Exploit (CVE)" AND {uf_path},1,0)'''
@@ -190,11 +211,11 @@ PARSED_WEB = 'search ' + INDEX_TERMS['fiveeyes_web'] + EXTRACT + FW_FIELDS + NOR
 # One stats search answers several panels, so a screen needs far fewer searches than panels.
 # Every "by" field is null-filled first: stats silently drops rows with a null group field.
 CUBES = {
-    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim target ids_scope'),
+    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim target ids_scope fw_scope'),
     'event_ts': dict(base=PARSED_FULL, by='bucket index engine n_iface n_action system_rule attacker_id threat_type n_src', bucketed=True),
     'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
     'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate ids_scope ids_peer ids_peer_id'),
-    'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker'),
+    'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker fw_scope fw_peer fw_peer_id'),
     'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type'),
     'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',
                              where='src_class="attacker"', python=lambda r: r.get('src_class') == 'attacker'),
@@ -266,7 +287,7 @@ def filter_where(filters):
     return ' | where ' + ' AND '.join(tests) if tests else ''
 
 EVENT_TABLE = 'epoch index host sourcetype _raw interface fw_action fw_direction engine ids_action gid sid rev signature classification priority proto src_ip src_port dest_ip dest_port http_method http_path http_status'
-PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver target'
+PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver target fw_scope fw_peer_id'
 
 # Same rule as analytics.is_attack_related.
 ATTACK_RELATED = (' | where index="fiveeyes_ids" OR ((src_class="attacker" OR src_class="external") AND candidate=0 AND isnotnull(n_src)'

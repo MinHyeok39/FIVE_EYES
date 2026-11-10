@@ -233,7 +233,7 @@ export function TopBlocks({rows}) {
     <div className="table-wrap"><table className="compact">
       <thead><tr><th>IP</th><th>라벨</th><th className="right">건수</th></tr></thead>
       <tbody>{rows.map(r => (
-        <tr key={r.ip}>
+        <tr key={`${r.ip}|${r.label}`}>
           <td className="mono"><Link to={eventsHref({src: r.ip}, {source: 'fiveeyes_fw'})}>{r.ip}</Link></td>
           <td className="muted ellipsis-cell" title={r.label}>{r.label}</td>
           <td className="mono num right">{num(r.count)}</td>
