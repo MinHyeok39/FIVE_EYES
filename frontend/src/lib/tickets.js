@@ -43,6 +43,14 @@ export const reportUrl = (id, format) => `/api/tickets/${id}/report?format=${for
 export const reportName = (id, format) => `${id}-이관보고서.${format}`;
 /** Arrow keys wrap around the menu. */
 export const nextMenuIndex = (current, step, length) => (current + step + length) % length;
+/** What a key does in a report menu: {close}, {open}, {focus: index}, or null when the menu leaves it alone.
+ * Escape on a closed menu is left to what holds it, such as a dialog that closes. */
+export function menuKey(key, open, current, length) {
+  if (key === 'Escape') return open ? {close: true} : null;
+  if (key !== 'ArrowDown' && key !== 'ArrowUp') return null;
+  if (!open) return {open: true};
+  return {focus: nextMenuIndex(current, key === 'ArrowDown' ? 1 : -1, length)};
+}
 
 export const ticketHref = (id, search = '') => `/console/tickets/${id}${search}`;
 export const kstText = iso => (iso ? iso.slice(0, 19).replace('T', ' ') : '—');

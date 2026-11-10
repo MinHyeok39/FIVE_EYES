@@ -32,6 +32,21 @@ export function fileNameFrom(disposition, fallback) {
 export async function apiDownload(path, credential, fallbackName) {
   const r = await fetch(path, {headers: {Authorization: 'Basic ' + credential}});
   if (!r.ok) throw await failure(r);
+  await save(r, fallbackName);
+}
+
+/** A file made from a request body (the daily report), with the header the backend's cross-site check looks for. */
+export async function apiDownloadPost(path, credential, body, fallbackName) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: {Authorization: 'Basic ' + credential, 'X-FE-Request': '1', 'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw await failure(r);
+  await save(r, fallbackName);
+}
+
+async function save(r, fallbackName) {
   const name = fileNameFrom(r.headers.get('content-disposition'), fallbackName);
   const url = URL.createObjectURL(await r.blob());
   const link = Object.assign(document.createElement('a'), {href: url, download: name});

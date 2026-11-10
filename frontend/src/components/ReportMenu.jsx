@@ -2,13 +2,15 @@ import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {Download} from 'lucide-react';
 import {apiDownload} from '../api';
 import {useConsole} from '../lib/console';
-import {REPORT_FORMATS, nextMenuIndex, reportName, reportUrl} from '../lib/tickets';
+import {REPORT_FORMATS, menuKey, reportName, reportUrl} from '../lib/tickets';
 
-/** Stays open while the file is made, so "생성 중…" and a failure have somewhere to appear. Closes on success. */
-export default function ReportMenu({ticketId, onDownloaded, label = '이관 보고서', floating = false}) {
+/** Stays open while the file is made, so "생성 중…" and a failure have somewhere to appear. Closes on success.
+ * With ticketId it downloads that ticket's escalation report; any other report passes download(formatId) and its names. */
+export default function ReportMenu({ticketId, download, onDownloaded, label = '이관 보고서', name, menuName = '이관 보고서 형식', floating = false, disabled = false}) {
   const {auth} = useConsole();
   const [open, setOpen] = useState(false), [up, setUp] = useState(false), [place, setPlace] = useState(null), [busy, setBusy] = useState(''), [error, setError] = useState('');
   const box = useRef(null), toggle = useRef(null), list = useRef(null), id = useId();
+  const fetchFile = download || (format => apiDownload(reportUrl(ticketId, format), auth, reportName(ticketId, format)));
 
   const items = () => [...(list.current?.querySelectorAll('[role=menuitem]') || [])];
   const close = () => { setOpen(false); setError(''); };
@@ -40,7 +42,7 @@ export default function ReportMenu({ticketId, onDownloaded, label = '이관 보�
     setBusy(format.id);
     setError('');
     try {
-      await apiDownload(reportUrl(ticketId, format.id), auth, reportName(ticketId, format.id));
+      await fetchFile(format.id);
       close();
       toggle.current?.focus();
       onDownloaded?.();
@@ -52,25 +54,30 @@ export default function ReportMenu({ticketId, onDownloaded, label = '이관 보�
   }
 
   function onKey(e) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
+    const all = items();
+    const action = menuKey(e.key, open, all.indexOf(document.activeElement), all.length);
+    if (!action) return;
+    e.preventDefault();
+    if (action.close) {
+      // An open menu takes Escape for itself: a dialog holding it stays open.
+      e.stopPropagation();
       close();
       toggle.current?.focus();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!open) return setOpen(true);
-      const all = items();
-      all[nextMenuIndex(all.indexOf(document.activeElement), e.key === 'ArrowDown' ? 1 : -1, all.length)]?.focus();
+    } else if (action.open) {
+      setOpen(true);
+    } else {
+      all[action.focus]?.focus();
     }
   }
 
   return (
     <div className="report-menu" ref={box} onKeyDown={onKey}>
-      <button ref={toggle} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={`${ticketId} 이관 보고서`} onClick={() => (open ? close() : setOpen(true))}>
+      <button ref={toggle} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={name || `${ticketId} 이관 보고서`}
+              disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
         <Download size={14} strokeWidth={1.5} />{label} ▾
       </button>
       {open && (
-        <ul ref={list} id={id} role="menu" aria-label="이관 보고서 형식" className={'report-menu-list' + (up ? ' up' : '')} style={place || undefined}>
+        <ul ref={list} id={id} role="menu" aria-label={menuName} className={'report-menu-list' + (up ? ' up' : '')} style={place || undefined}>
           {REPORT_FORMATS.map(format => (
             <li key={format.id} role="none">
               <button role="menuitem" tabIndex={-1} disabled={Boolean(busy) && busy !== format.id} aria-busy={busy === format.id} onClick={() => choose(format)}>

@@ -519,3 +519,29 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
   .bottom-row { grid-template-columns: minmax(0, 1fr) minmax(420px, 24%); }
   .path-map { height: 420px; }
 }
+
+/* Daily SOC report window */
+.modal.daily-report { max-width: 980px; display: flex; flex-direction: column; gap: 12px; padding-bottom: 0; }
+.daily-report .modal-head { margin-bottom: 0; }
+.daily-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.daily-controls input[type=date] { min-height: 30px; }
+.daily-preview { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--sep); }
+.daily-preview h3 { margin: 10px 0 0; font-size: 14px; }
+.daily-preview h4 { margin: 6px 0 0; font-size: 13px; }
+.daily-preview h5 { margin: 4px 0; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.daily-header { display: grid; grid-template-columns: 110px 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 12px; }
+.daily-header dt { color: var(--text-2); }
+.daily-header dd { margin: 0; overflow-wrap: anywhere; }
+.daily-lines, .daily-notes { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.daily-lines li { color: var(--text-2); overflow-wrap: anywhere; }
+.daily-lines li.warning { color: #e2a23b; }
+.daily-lines b { margin-right: 4px; font-weight: 700; }
+.daily-notes li { color: var(--text-2); overflow-wrap: anywhere; }
+.daily-notes li::before { content: '· '; }
+.daily-text { margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.daily-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--sep); border-radius: var(--radius); }
+.daily-table h5 { padding: 6px 8px 0; }
+.daily-table table { white-space: normal; }
+.daily-table td { height: auto; overflow-wrap: anywhere; }
+.daily-comment { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.daily-actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--panel-border); background: #03070b; }

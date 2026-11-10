@@ -39,7 +39,7 @@ function optionLists(options) {
   };
 }
 
-export default function FilterBar({filters, options, onChange, onReset, loading, onRefresh}) {
+export default function FilterBar({filters, options, onChange, onReset, loading, onRefresh, extra = null}) {
   const lists = optionLists(options);
   const [customOpen, setCustomOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -87,6 +87,7 @@ export default function FilterBar({filters, options, onChange, onReset, loading,
         </div>
         <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen(o => !o)}>상세 필터 ▾</button>
         <button type="button" className="icon-button square" aria-label="새로고침" title="새로고침" disabled={loading} onClick={onRefresh}><RefreshCw size={15} strokeWidth={1.5} className={loading ? 'spin' : ''} /></button>
+        {extra}
       </div>
       {customOpen && (
         <form className="filter-row detail" onSubmit={applyCustom}>

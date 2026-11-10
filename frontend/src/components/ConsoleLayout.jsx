@@ -1,5 +1,5 @@
-import {Suspense, lazy, useCallback, useEffect, useMemo, useState} from 'react';
-import {AlertTriangle} from 'lucide-react';
+import {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {AlertTriangle, FileText} from 'lucide-react';
 import DetailModal from './DetailModal';
 import ErrorBoundary from './ErrorBoundary';
 import FilterBar from './FilterBar';
@@ -7,6 +7,7 @@ import TopBar, {MENU} from './TopBar';
 import {ConsoleContext} from '../lib/console';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
+import {reportDates} from '../lib/dailyReport';
 import {date, sidTerm} from '../lib/format';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
@@ -23,6 +24,8 @@ const TicketsPage = lazy(() => import('../pages/TicketsPage'));
 const TicketDetailPage = lazy(() => import('../pages/TicketDetailPage'));
 const EVENTS_PATH = '/console/events';
 const EscalationsPage = lazy(() => import('../pages/EscalationsPage'));
+const DailyReportDialog = lazy(() => import('./DailyReportDialog'));
+const DASHBOARD_PATH = '/console';
 const ESCALATIONS_PATH = '/console/escalations';
 const TICKET_PATH = /^\/console\/tickets(?:\/([^/]+))?$/;
 const TOAST_MS = 7000;
@@ -40,6 +43,10 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const ticketStats = useApi('/api/tickets/stats', auth, `${tick}-${ticketTick}`);
   const ticketsChanged = useCallback(() => setTicketTick(t => t + 1), []);
   const [toast, setToast] = useState(null);
+  // The draft outlives the window, so closing it by mistake keeps the day and the typed comment.
+  const [dailyOpen, setDailyOpen] = useState(false), [dailyDraft, setDailyDraft] = useState(() => ({day: reportDates().yesterday, comment: ''}));
+  const dailyButton = useRef(null);
+  const closeDaily = useCallback(() => { setDailyOpen(false); dailyButton.current?.focus(); }, []);
   const showToast = useCallback((text, tone = 'ok') => setToast({text, tone}), []);
   useEffect(() => {
     if (!toast) return;
@@ -104,7 +111,8 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>
                 </span>
               </div>
-              {!storeRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)} />}
+              {!storeRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)}
+                                         extra={pathname === DASHBOARD_PATH && <button ref={dailyButton} type="button" aria-haspopup="dialog" onClick={() => setDailyOpen(true)}><FileText size={14} strokeWidth={1.5} />일일 보고서</button>} />}
             </div>
           </div>
           {mode === 'demo' && <div className="warning">데모 데이터입니다. 실제 환경과 연결되지 않았습니다.</div>}
@@ -119,6 +127,11 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
           <footer>FIVE_EYES / SECURITY OPERATIONS <span>pfSense · Snort · Suricata · Apache</span></footer>
         </main>
         {toast && <div className={'toast ' + toast.tone} role="status">{toast.text}</div>}
+        {dailyOpen && (
+          <Suspense fallback={null}>
+            <DailyReportDialog draft={dailyDraft} onDraft={setDailyDraft} onClose={closeDaily} />
+          </Suspense>
+        )}
         {detail && (
           <DetailModal
             detail={detail.row} isCross={detail.isCross} evidence={detail.evidence} onClose={closeDetail}
