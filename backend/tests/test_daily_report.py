@@ -224,6 +224,7 @@ def test_firewall_table_counts_after_noise_and_says_what_was_left_out():
     assert section['notes'][0] == '잡음 제외 전 총 19건 중 4건 제외(시스템 트래픽 규칙)'
     assert section['text'][0] == '당일 방화벽 차단은 12건으로 전일(15건) 대비 3건 감소했다.'
     assert section['text'][1] == f'차단의 100%(12건)는 {ARTEX}(Artex)에서 발생했다.'
+    assert (dr.share(2523, 2531), dr.share(1, 2000), dr.share(56, 58), dr.share(5, 5), dr.share(0, 5), dr.share(1, 0)) == ('99.7%', '0.1%', '97%', '100%', '0%', '0%')
     assert section['text'][2] == '허용의 100%(3건)는 WAN · em0에서 기록됐다.'
 
 
@@ -314,6 +315,9 @@ def test_signature_top5_leaves_out_outside_traffic_and_marks_replies():
     assert rows[0][5] == '신규 · 응답 기반' and rows[1][5] == '신규 · 응답 기반 2건' and rows[2][5] == '신규 · 오탐 의심'
     assert section['notes'][0].startswith('실습망 밖 HTTP 통신 경보 9건 제외(120:3 9건)')
     assert section['values']['outside'] == {'120:3': 9}
+    # The Victim is the recorded source of a reply, never named as who raised it.
+    assert section['text'][1] == ('신규 시그니처 3개: 1000602(Scan / Recon, 응답 기반), 1201(기타, Artex, 응답 기반 2건), '
+                                  '2010(Exploit (CVE), Victim).')
     assert by_id(build(day, []), 'detect')['values']['outside'] == 9
 
 

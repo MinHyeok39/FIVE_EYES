@@ -202,7 +202,14 @@ def compare_sentence(subject, ch, compare_label):
 
 
 def share(part, whole):
-    return round(part / whole * 100) if whole else 0
+    """Percent text. Never rounded to 100% or 0% when it is not: 2,523 of 2,531 reads 99.7%."""
+    if not whole:
+        return '0%'
+    value = part / whole * 100
+    rounded = round(value)
+    if (rounded == 100 and part < whole) or (rounded == 0 and part > 0):
+        return f'{value:.1f}%'
+    return f'{rounded}%'
 
 
 def section(id, chapter, title, tables=(), notes=(), text=(), failed=None, values=None):
@@ -238,10 +245,10 @@ def firewall_section(day, compare, period, minimum):
     blocked = sorted(analytics.block_sources(analytics.select(day.rows, FILTERS)), key=lambda x: (-x['count'], x['ip']))
     if a['block'] and blocked:
         top = blocked[0]
-        text.append(f'차단의 {share(top["count"], a["block"])}%({top["count"]:,}건)는 {top["ip"]}({top["label"]})에서 발생했다.')
+        text.append(f'차단의 {share(top["count"], a["block"])}({top["count"]:,}건)는 {top["ip"]}({top["label"]})에서 발생했다.')
     passed = sorted(((i['label'], i['actions'].get('pass', 0)) for i in now['interfaces']), key=lambda x: (-x[1], x[0]))
     if a['pass_'] and passed and passed[0][1]:
-        text.append(f'허용의 {share(passed[0][1], a["pass_"])}%({passed[0][1]:,}건)는 {passed[0][0]}에서 기록됐다.')
+        text.append(f'허용의 {share(passed[0][1], a["pass_"])}({passed[0][1]:,}건)는 {passed[0][0]}에서 기록됐다.')
     values = {k.rstrip('_'): v for k, v in ch.items()}
     return section('fw', chapter, title, [table(CHANGE_HEADERS, rows)], notes, text, values=values)
 
@@ -360,13 +367,17 @@ def signature_ranking(rows):
     """Signatures without the alerts of traffic outside the lab (decision 4), ties in a fixed order. Each item also counts
     its reply-based and suspected false positive alerts, shown as the dashboard's badges."""
     kept = [r for r in analytics.select(rows, FILTERS) if r.get('ids_scope') != IDS_OUTSIDE]
-    response = Counter()
+    response, actors = Counter(), defaultdict(Counter)
     for row in kept:
+        key = (row['engine'], row['gid'], row['sid'])
         if row.get('ids_scope') == IDS_SERVER_RESPONSE:
-            response[(row['engine'], row['gid'], row['sid'])] += analytics.count(row)
+            response[key] += analytics.count(row)
+        else:
+            actors[key][analytics.attacker_label(row['attacker_id'], row.get('n_src'))] += analytics.count(row)
     items = analytics.signature_groups(kept)
     for item in items:
-        item['response'] = response[(item['engine'], item['gid'], item['sid'])]
+        key = (item['engine'], item['gid'], item['sid'])
+        item['response'], item['actors'] = response[key], dict(actors[key])
     return sorted(items, key=lambda x: (-x['count'], x['engine'], x['sid_label']))
 
 
@@ -407,7 +418,11 @@ def signature_section(day, compare, period):
 
 
 def top_attacker(item):
-    return max(item['attackers'].items(), key=lambda x: (x[1], x[0]))[0] if item['attackers'] else '—'
+    """Who raised a signature. A reply-based alert's recorded source is the server, so it is never named as the actor."""
+    if item['response'] == item['count']:
+        return '응답 기반'
+    actor = max(item['actors'].items(), key=lambda x: (x[1], x[0]))[0] if item['actors'] else '—'
+    return f'{actor}, 응답 기반 {item["response"]:,}건' if item['response'] else actor
 
 
 def block_section(day, compare, period):
