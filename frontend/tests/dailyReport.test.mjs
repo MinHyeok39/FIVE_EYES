@@ -4,7 +4,7 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {COMMENT_MAX, dailyBody, dailyFileName, dailyPreviewUrl, dateProblem, failedTables, kstDate, reportDates, shiftDate} from '../src/lib/dailyReport.js';
+import {COMMENT_MAX, changeDay, dailyBody, dailyFileName, dailyPreviewUrl, dateProblem, failedTables, kstDate, reportDates, shiftDate} from '../src/lib/dailyReport.js';
 import {REPORT_FORMATS, menuKey} from '../src/lib/tickets.js';
 
 let server, ReportMenu, Dialog, ConsoleContext, ConsoleLayout;
@@ -42,6 +42,13 @@ test('today sends the preview window back; a past day does not', () => {
   assert.deepEqual(dailyBody('2026-11-10', 'pdf', '메모', today), {date: '2026-11-10', format: 'pdf', comment: '메모', as_of: 1794280000});
   assert.deepEqual(dailyBody('2026-11-09', 'md', '', {date: '2026-11-09', today: false, as_of: 1794200000}), {date: '2026-11-09', format: 'md', comment: ''});
   assert.equal(dailyBody('2026-11-09', 'md', '', today).as_of, undefined);
+});
+
+test('a new day clears the comment; the same day keeps it', () => {
+  const draft = {day: '2026-11-07', comment: '11/07 특이사항'};
+  assert.deepEqual(changeDay(draft, '2026-11-06'), {day: '2026-11-06', comment: ''});
+  assert.equal(changeDay(draft, '2026-11-07'), draft);
+  assert.deepEqual(changeDay(draft, ''), {day: '', comment: ''});
 });
 
 test('names, urls and the failed tables line', () => {

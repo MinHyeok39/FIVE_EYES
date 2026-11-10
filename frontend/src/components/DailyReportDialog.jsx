@@ -3,7 +3,7 @@ import {AlertTriangle, X} from 'lucide-react';
 import ReportMenu from './ReportMenu';
 import {api, apiDownloadPost} from '../api';
 import {useConsole} from '../lib/console';
-import {COMMENT_MAX, DAILY_PATH, TODAY_NOTE, dailyBody, dailyFileName, dailyPreviewUrl, dateProblem, failedTables, levelLabel, reportDates} from '../lib/dailyReport';
+import {COMMENT_MAX, DAILY_PATH, TODAY_NOTE, changeDay, dailyBody, dailyFileName, dailyPreviewUrl, dateProblem, failedTables, levelLabel, reportDates} from '../lib/dailyReport';
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
@@ -98,7 +98,7 @@ export default function DailyReportDialog({draft, onDraft, onClose}) {
         </div>
         <div className="daily-controls">
           <label className="field">대상일 (KST)
-            <input ref={dateField} className="mono" type="date" value={day} min={dates.min} max={dates.max} onChange={e => onDraft({...draft, day: e.target.value})} />
+            <input ref={dateField} className="mono" type="date" value={day} min={dates.min} max={dates.max} onChange={e => onDraft(changeDay(draft, e.target.value))} />
           </label>
           <span className="form-note">기본값은 어제입니다. 하루는 00:00:00 ~ 23:59:59, 비교는 전일입니다.</span>
         </div>
@@ -111,7 +111,7 @@ export default function DailyReportDialog({draft, onDraft, onClose}) {
         <div className="daily-comment">
           <label htmlFor={commentId}>특이사항·관제 의견 (선택)</label>
           <textarea id={commentId} rows={4} maxLength={COMMENT_MAX} value={comment} onChange={e => onDraft({...draft, comment: e.target.value})} />
-          <span className="form-note">{COMMENT_MAX - comment.length}자 남음 · 비워 두면 "특이사항 없음"으로 들어갑니다. 파일에만 들어가고 서버에 저장되지 않습니다.</span>
+          <span className="form-note">{COMMENT_MAX - comment.length}자 남음 · 비워 두면 "특이사항 없음"으로 들어갑니다. 날짜를 바꾸면 비워집니다. 파일에만 들어가고 서버에 저장되지 않습니다.</span>
         </div>
         <div className="daily-actions">
           <span className="form-note">{state.data ? `보고서 ${state.data.id}` : '미리보기가 나오면 내려받을 수 있습니다.'}</span>

@@ -24,6 +24,9 @@ export function dateProblem(day, dates) {
   return '';
 }
 
+/** A new day starts with an empty comment, so one day's remarks never end up in another day's report. */
+export const changeDay = (draft, day) => (day === draft.day ? draft : {day, comment: ''});
+
 export const dailyPreviewUrl = day => `${DAILY_PATH}?date=${encodeURIComponent(day)}`;
 export const dailyFileName = (day, format) => `FIVE_EYES-일일관제보고서-${day}.${format}`;
 
