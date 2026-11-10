@@ -2,7 +2,8 @@
 from collections import Counter, defaultdict
 
 from .queries import CROSS_WINDOW_SECONDS, Filters
-from .settings_rules import NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source, is_response_direction, service_name
+from .settings_rules import (IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source, is_response_direction,
+                             service_name)
 
 ATTACK_CLASSES = ('attacker', 'external')
 NONE = '-'
@@ -271,6 +272,13 @@ def action_label(action):
     return RULES.actions.get(action, {}).get('label') or action
 
 
+def source_label(row):
+    """Who a signature row is credited to. A reply alert's recorded source is the server, so the other side is named."""
+    if row.get('ids_scope') == IDS_SERVER_RESPONSE:
+        return f'응답 기반 · 상대 {attacker_label(real(row.get("ids_peer_id")), real(row.get("ids_peer")))}'
+    return attacker_label(row['attacker_id'], row.get('n_src'))
+
+
 def signature_groups(rows):
     """One entry per engine, gid and sid of already selected sid_table rows, most alerts first. The detections screen
     shows them all; the daily report ranks them."""
@@ -285,7 +293,7 @@ def signature_groups(rows):
         item['count'] += n
         item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
         item['actions'][row['n_action']] += n
-        item['attackers'][attacker_label(row['attacker_id'], row.get('n_src'))] += n
+        item['attackers'][source_label(row)] += n
         item['messages'][row['signature']] += n
         item['false_positive_suspect'] += n if str(row.get('fp')) == '1' else 0
         item['system_candidate'] += n if str(row.get('candidate')) == '1' else 0
@@ -445,14 +453,20 @@ def attackers_view(profile, minutes, cube, estimates, now):
             top_types=[dict(type=k, count=v) for k, v in types.most_common(3)],
             top_sids=[dict(sid=k[0], message=k[1], count=v) for k, v in sids.most_common(3)],
             layers=funnel(cube, Filters(attacker=attacker.id))['steps']))
-    others = {}
+    # IDS alerts on traffic outside the lab and alerts on the Victim's or the WAN address's own replies have no attacker
+    # among these sources: they are counted here instead of being listed.
+    others, left_out = {}, Counter()
     for row in cube:
         if row.get('attacker_id') in (OTHER, UNVERIFIED) and real(row.get('n_src')) and not real(row.get('system_rule')):
+            if row.get('ids_scope') in (IDS_OUTSIDE, IDS_SERVER_RESPONSE):
+                left_out[row['ids_scope']] += count(row)
+                continue
             item = others.setdefault(row['n_src'], dict(ip=row['n_src'], label=attacker_label(row['attacker_id'], row['n_src']), count=0, last_seen=0))
             item['count'] += count(row)
             item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
     nat = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
     return dict(profiles=cards, attacker_ips=attacker_ip_top(cube), other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
+                other_sources_left_out=dict(outside=left_out[IDS_OUTSIDE], server_response=left_out[IDS_SERVER_RESPONSE]),
                 nat_unknown=dict(label='출발지 불명(NAT 변환됨)', events=total(nat), ips=sorted({r['n_src'] for r in nat}),
                                  by_layer={i: total(r for r in nat if r.get('index') == i) for i in sorted({r.get('index') for r in nat})}),
                 estimated=estimate_summary(estimates), active_count=sum(1 for c in cards if c['active']),

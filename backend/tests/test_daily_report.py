@@ -108,9 +108,11 @@ def test_ids_scope_spl_uses_the_configured_addresses_and_reply_rule():
     assert NORMALIZE.index(' | eval attacker_id=') < NORMALIZE.index(' | eval ids_scope=')
 
 
-def test_only_the_signature_cube_groups_by_ids_scope():
-    assert CUBES['sid_table']['by'].split()[-1] == 'ids_scope'
-    assert all('ids_scope' not in spec['by'] for name, spec in CUBES.items() if name != 'sid_table')
+def test_only_the_signature_and_main_cubes_group_by_ids_scope():
+    # sid_table: the report's Top 5 and the reply label; cube: the attackers screen's other sources (stage 6).
+    assert CUBES['sid_table']['by'].split()[-3:] == ['ids_scope', 'ids_peer', 'ids_peer_id'] and CUBES['cube']['by'].split()[-1] == 'ids_scope'
+    assert all('ids_scope' not in spec['by'] for name, spec in CUBES.items() if name not in ('sid_table', 'cube'))
+    assert all('ids_peer' not in spec['by'] for name, spec in CUBES.items() if name != 'sid_table')
     assert 'by ' + CUBES['sid_table']['by'] in cube_query('sid_table')
 
 
@@ -119,12 +121,15 @@ def test_detections_screen_is_the_same_with_or_without_the_split():
     events = [ids(START + i, '1201', 'GPL WEB_SERVER 403 Forbidden', VICTIM, ARTEX, sport='80') for i in range(3)]
     events += [ids(START + 10 + i, '1201', 'GPL WEB_SERVER 403 Forbidden', VICTIM, ARTEX, sport='41000') for i in range(2)]
     split = group_rows('sid_table', events)
-    merged = group_rows('sid_table', [dict(e, ids_scope=None) for e in events])
+    merged = group_rows('sid_table', [dict(e, ids_scope=None, ids_peer=None, ids_peer_id=None) for e in events])
     assert len(split) > len(merged)
     win = main.Window(START, START + 86400, 3600, 'k')
     a = analytics.detections(split, [], [], [], dr.FILTERS, win)
     b = analytics.detections(merged, [], [], [], dr.FILTERS, win)
-    assert a['signatures'] == b['signatures']
+    strip = lambda sigs: [{k: v for k, v in s.items() if k != 'attackers'} for s in sigs]
+    assert strip(a['signatures']) == strip(b['signatures'])
+    # Stage 6: only the source label of the reply alerts changes, to the other side.
+    assert a['signatures'][0]['attackers'] == {'응답 기반 · 상대 Artex': 3, 'Victim': 2} and b['signatures'][0]['attackers'] == {'Victim': 5}
 
 
 def test_full_rankings_keep_the_dashboard_top_lists():

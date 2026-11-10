@@ -108,14 +108,14 @@ def _system_rule_spl():
     exempt = _any_value('n_src', ips) + ' OR ' + _any_value('n_dst', ips)
     return f'if(index="fiveeyes_fw" AND NOT ({exempt}),{_case(pairs)},null())'
 
-def _attacker_spl():
+def _attacker_spl(field='n_src'):
     pairs = []
     for attacker in RULES.attackers:
-        pairs.append((f'n_src={_q(attacker.ip)}', _q(attacker.id)))
+        pairs.append((f'{field}={_q(attacker.ip)}', _q(attacker.id)))
         for ip, until, _ in attacker.past_ips:
-            pairs.append((f'n_src={_q(ip)} AND _time<={until}', _q(attacker.id)))
-            pairs.append((f'n_src={_q(ip)}', _q(UNVERIFIED)))
-    pairs.append((_any_value('n_src', RULES.nat_unknown_ips), _q(NAT_UNKNOWN)))
+            pairs.append((f'{field}={_q(ip)} AND _time<={until}', _q(attacker.id)))
+            pairs.append((f'{field}={_q(ip)}', _q(UNVERIFIED)))
+    pairs.append((_any_value(field, RULES.nat_unknown_ips), _q(NAT_UNKNOWN)))
     return _case(pairs, _q(OTHER))
 
 def _threat_spl():
@@ -172,6 +172,8 @@ def _normalize_spl():
         + f''' | eval threat_type=if(index="fiveeyes_ids",{_threat_spl()},null()) | eval severity=if(index="fiveeyes_ids",{_severity_spl()},null())'''
         + f''' | eval system_rule={_system_rule_spl()}'''
         + f''' | eval ids_scope={_ids_scope_spl()}'''
+        # The other side of a reply alert, the way the event screens name it: its address and who that address is.
+        + f''' | eval ids_peer=if(ids_scope={_q(IDS_SERVER_RESPONSE)},n_dst,null()), ids_peer_id=if(ids_scope={_q(IDS_SERVER_RESPONSE)},{_attacker_spl('n_dst')},null())'''
         + f''' | eval to_victim=if({_any_value('n_dst', (RULES.victim, RULES.wan_vip))},1,0)'''
         + f''', target=case(n_dst={_q(RULES.victim)},"victim",n_dst={_q(RULES.wan_vip)},"wan_vip")'''
         + f''', fp=if(index="fiveeyes_ids" AND threat_type="Exploit (CVE)" AND {uf_path},1,0)'''
@@ -188,10 +190,10 @@ PARSED_WEB = 'search ' + INDEX_TERMS['fiveeyes_web'] + EXTRACT + FW_FIELDS + NOR
 # One stats search answers several panels, so a screen needs far fewer searches than panels.
 # Every "by" field is null-filled first: stats silently drops rows with a null group field.
 CUBES = {
-    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim target'),
+    'cube': dict(base=PARSED_FULL, by='index engine n_iface n_action fw_direction n_src src_class attacker_id threat_type severity system_rule candidate fp status_class parsed to_victim target ids_scope'),
     'event_ts': dict(base=PARSED_FULL, by='bucket index engine n_iface n_action system_rule attacker_id threat_type n_src', bucketed=True),
     'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
-    'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate ids_scope'),
+    'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate ids_scope ids_peer ids_peer_id'),
     'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker'),
     'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type'),
     'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',

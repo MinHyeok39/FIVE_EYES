@@ -411,6 +411,7 @@ def normalize(row):
         src, dst = first or None, RULES.victim
         parsed = 1 if row.get('http_status') else 0
     attacker_id, src_class = classify_source(src, epoch)
+    scope = ids_scope_of(src, dst, sport, row.get('signature'), attacker_id) if index == 'fiveeyes_ids' else None
     uf_path = {src, dst} == {RULES.victim, RULES.siem} and '9997' in (str(sport), str(dport))
     out.update(n_src=src, n_dst=dst, n_sport=sport, n_dport=dport, n_proto=proto, n_iface=iface, n_action=action,
                attacker_id=attacker_id, src_class=src_class, threat_type=threat, severity=severity, system_rule=rule, parsed=parsed,
@@ -420,5 +421,6 @@ def normalize(row):
                candidate=1 if (index == 'fiveeyes_ids' and row.get('gid') == '120' and row.get('sid') == '3' and src_class == 'external'
                                and str(sport) in ('80', '443') and _in_any(dst, RULES.lab_cidrs)) else 0,
                status_class=(str(row['http_status'])[0] + 'xx') if index == 'fiveeyes_web' and row.get('http_status') else None,
-               ids_scope=ids_scope_of(src, dst, sport, row.get('signature'), attacker_id) if index == 'fiveeyes_ids' else None)
+               ids_scope=scope, ids_peer=dst if scope == IDS_SERVER_RESPONSE else None,
+               ids_peer_id=classify_source(dst, epoch)[0] if scope == IDS_SERVER_RESPONSE else None)
     return out

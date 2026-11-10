@@ -3,7 +3,7 @@ import {Legend, StackedBars} from '../components/Charts';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
-import {ATTACKER_COLORS, TYPE_COLORS, num, stamp, typeColor} from '../lib/format';
+import {ATTACKER_COLORS, TYPE_COLORS, num, stamp, typeColor, leftOutNotes} from '../lib/format';
 
 function Profile({p, color}) {
   const {eventsHref} = useConsole();
@@ -113,12 +113,17 @@ export default function AttackersPage() {
       {ids.length > 0 && <Timelines key={ids.join()} ids={ids} attackers={attackers} />}
       <div className="two-even">
         <Panel title="그 밖의 출발지" subtitle="공격자 목록 밖 Top 10">
-          <Load state={view}>{d => (d.other_sources.length ? (
-            <table className="compact">
-              <thead><tr><th>IP</th><th>라벨</th><th>마지막</th><th className="right">건수</th></tr></thead>
-              <tbody>{d.other_sources.map(s => <tr key={s.ip}><td className="mono"><Link to={eventsHref({src: s.ip})}>{s.ip}</Link></td><td className="muted ellipsis-cell" title={s.label}>{s.label}</td><td className="mono">{stamp(s.last_seen)}</td><td className="mono num right">{num(s.count)}</td></tr>)}</tbody>
-            </table>
-          ) : <p className="empty">해당 출발지가 없습니다.</p>)}</Load>
+          <Load state={view}>{d => (
+            <>
+              {d.other_sources.length ? (
+                <table className="compact">
+                  <thead><tr><th>IP</th><th>라벨</th><th>마지막</th><th className="right">건수</th></tr></thead>
+                  <tbody>{d.other_sources.map(s => <tr key={s.ip}><td className="mono"><Link to={eventsHref({src: s.ip})}>{s.ip}</Link></td><td className="muted ellipsis-cell" title={s.label}>{s.label}</td><td className="mono">{stamp(s.last_seen)}</td><td className="mono num right">{num(s.count)}</td></tr>)}</tbody>
+                </table>
+              ) : <p className="empty">해당 출발지가 없습니다.</p>}
+              {leftOutNotes(d.other_sources_left_out).map(note => <p key={note} className="form-note left-out-note">{note}</p>)}
+            </>
+          )}</Load>
         </Panel>
         <Panel title="출발지 불명(NAT 변환됨)" subtitle="순위에서 제외">
           <Load state={view}>{d => (

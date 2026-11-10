@@ -545,3 +545,4 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .daily-table td { height: auto; overflow-wrap: anywhere; }
 .daily-comment { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .daily-actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--panel-border); background: #03070b; }
+.left-out-note { margin-top: 8px; }

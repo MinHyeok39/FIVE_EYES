@@ -41,6 +41,14 @@ export function deltaText(card) {
   return {text: `직전 기간 대비 ${card.delta > 0 ? '+' : ''}${card.delta_pct}%`, tone: card.delta > 0 ? 'up' : ''};
 }
 
+/** What the other-sources list leaves out: alerts with no attacker among those sources, counted instead of listed. */
+export function leftOutNotes(leftOut) {
+  const notes = [];
+  if (leftOut?.outside) notes.push(`실습망 밖 통신 ${num(leftOut.outside)}건(공격 대상 무관) · 목록에서 제외`);
+  if (leftOut?.server_response) notes.push(`응답 기반 탐지 ${num(leftOut.server_response)}건 · 목록에서 제외(탐지 화면에 "응답 기반 · 상대 …"로 표시)`);
+  return notes;
+}
+
 const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱'};
 /** Placeholders from the API read as words on screen. */
 export const display = v => RAW_VALUES[v] ?? v;
