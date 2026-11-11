@@ -1,0 +1,4 @@
+{
+  "_note": "P7-1 A: country name positions that the largest-piece centroid gets wrong. Keys are world-atlas countries-110m names. Empty until a name is seen in the wrong place.",
+  "positions": {}
+}

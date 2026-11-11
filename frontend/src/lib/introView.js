@@ -10,6 +10,9 @@ export const NAT_TITLE = 'NAT로 공격자를 구분할 수 없는 건수. 순�
 
 // Defence layer strips: the colours the console charts already use for the same source.
 export const LAYER_COLORS = {l1_block: CHART.block, l2_snort: CHART.snort, l3_suricata: CHART.suricata, l3_drop: VERDICT_COLORS.Drop, l4_web_error: CHART.apache};
+// The number may be lighter than its strip so it reads on the intro panel (4.5:1 at worst, panel over the lit sea).
+// L4: #B5653A was 3.9:1; #C26F42 is the darkest of the same hue and saturation that reaches 4.5 (4.51). The strip keeps #B5653A.
+export const LAYER_NUMBER_COLORS = {l4_web_error: '#C26F42'};
 
 export function topAttacks(data) {
   const grouped = new Map();
@@ -49,7 +52,10 @@ export function targetRows(data) {
 
 /** Layers log different things (events, alerts, requests), so they get a colour strip and no bar length (decision B-2). */
 export function layerRows(data) {
-  return data.layers.map(l => ({key: l.id, label: `${l.layer} ${l.label}`, value: l.count, title: l.basis, color: LAYER_COLORS[l.id] || CHART.other}));
+  return data.layers.map(l => {
+    const color = LAYER_COLORS[l.id] || CHART.other;
+    return {key: l.id, label: `${l.layer} ${l.label}`, value: l.count, title: l.basis, color, numberColor: LAYER_NUMBER_COLORS[l.id] || color};
+  });
 }
 
 /** The KPI card's comparison in the intro's words: the intro always compares one day with the day before. */

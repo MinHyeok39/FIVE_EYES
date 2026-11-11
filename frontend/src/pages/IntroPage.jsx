@@ -1,12 +1,13 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {CircleHelp, Eye, EyeOff, Minus, Pause, Play, Plus} from 'lucide-react';
+import {CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
+import AttackMap, {TrailKey} from '../components/AttackMap';
 import {Legend, StackedArea} from '../components/Charts';
-import GlobeCanvas from '../components/GlobeCanvas';
 import Link from '../components/Link';
 import {PanelHead} from '../components/Panel';
-import {arcsFromWorld} from '../lib/globeMath';
 import {CHART, num} from '../lib/format';
 import {NO_DATA, attackRows, attackerRows, introDelta, layerRows, targetRows} from '../lib/introView';
+import {mapViewOf, perfOn, withMapView, withoutIntroKeys} from '../lib/mapQuery';
+import {navigate} from '../lib/router';
 import {INTRO_STATUS, connectionStatus, modeOf} from '../lib/status';
 import {useApi} from '../lib/useApi';
 
@@ -68,9 +69,9 @@ function RankRow({ip, label, value, title, flag, ratio}) {
 }
 
 /** A defence layer: a colour strip, the name and the count. No bar length (decision B-2). */
-function LayerRow({label, value, title, color}) {
+function LayerRow({label, value, title, color, numberColor}) {
   return (
-    <div className="hud-layer" style={{'--strip': color}} title={title}>
+    <div className="hud-layer" style={{'--strip': color, '--strip-number': numberColor}} title={title}>
       <span>{label}</span>
       <b className="hud-num">{shown(value)}</b>
     </div>
@@ -121,15 +122,25 @@ function Trends({state}) {
   );
 }
 
-function Controls({renderer, status, panelsHidden, onTogglePanels, helpOpen, onToggleHelp}) {
+const SIM_ON_TEXT = '시연용 가상 데이터';
+const SIM_OFF_TEXT = '가상 공격 꺼짐 · 센서 미연결';
+
+/** Right edge, top to bottom: globe | flat, simulation on/off, pause, zoom in, zoom out, help, hide panels. */
+function Controls({stage, status, view, onView, simOn, onSim, panelsHidden, onTogglePanels, helpOpen, onToggleHelp}) {
   const paused = status.paused;
   return (
     <div className="hud-tools">
-      <button className="round" disabled={status.reduced} aria-label={paused ? '자동 회전 재개' : '자동 회전 일시정지'} title={paused ? '자동 회전 재개' : '자동 회전 일시정지'} onClick={() => renderer.current?.setPaused(!paused)}>
+      <div className="view-toggle" role="group" aria-label="지도 보기">
+        <button aria-pressed={view === 'globe'} aria-label="지구본" title="지구본" onClick={() => onView('globe')}><Globe size={14} strokeWidth={1.5} /></button>
+        <button aria-pressed={view === 'flat'} aria-label="평면도" title="평면도" onClick={() => onView('flat')}><MapIcon size={14} strokeWidth={1.5} /></button>
+      </div>
+      {/* The simulation's state shows here, pressed or not, since the top badge was removed (10-6). */}
+      <button className="round" aria-pressed={simOn} aria-label="가상 공격" title={simOn ? '가상 공격 켜짐 · 누르면 끔' : '가상 공격 꺼짐 · 누르면 켬'} onClick={() => onSim(!simOn)}><Radar size={14} strokeWidth={1.5} /></button>
+      <button className="round" disabled={status.reduced} aria-label={paused ? '지도 재개' : '지도 일시정지'} title={paused ? '지도 재개' : '지도 일시정지'} onClick={() => stage.current?.setPaused(!paused)}>
         {paused ? <Play size={14} strokeWidth={1.5} /> : <Pause size={14} strokeWidth={1.5} />}
       </button>
-      <button className="round" aria-label="확대" title="확대" onClick={() => renderer.current?.setZoom(1.15)}><Plus size={14} strokeWidth={1.5} /></button>
-      <button className="round" aria-label="축소" title="축소" onClick={() => renderer.current?.setZoom(1 / 1.15)}><Minus size={14} strokeWidth={1.5} /></button>
+      <button className="round" aria-label="확대" title="확대" onClick={() => stage.current?.setZoom(1.15)}><Plus size={14} strokeWidth={1.5} /></button>
+      <button className="round" aria-label="축소" title="축소" onClick={() => stage.current?.setZoom(1 / 1.15)}><Minus size={14} strokeWidth={1.5} /></button>
       <button className="round" aria-label="도움말" aria-expanded={helpOpen} title="도움말" onClick={onToggleHelp}><CircleHelp size={14} strokeWidth={1.5} /></button>
       <button className="eye" aria-pressed={panelsHidden} aria-label={panelsHidden ? '패널 보이기' : '패널 숨기기'} title={panelsHidden ? '패널 보이기' : '패널 숨기기'} onClick={onTogglePanels}>
         {panelsHidden ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
@@ -138,30 +149,41 @@ function Controls({renderer, status, panelsHidden, onTogglePanels, helpOpen, onT
   );
 }
 
-function Help({renderer, status}) {
-  const [report, setReport] = useState(null);
+const LOAD_ARCS = 200;
+
+function Help({stage, status, perf}) {
+  const [report, setReport] = useState(null), [load, setLoad] = useState(false);
   useEffect(() => {
-    const read = () => setReport(renderer.current?.frameReport() || null);
+    const read = () => setReport(stage.current?.frameReport() || null);
     read();
     const timer = setInterval(read, 1000);
     return () => clearInterval(timer);
-  }, [renderer]);
+  }, [stage]);
+  useEffect(() => () => stage.current?.setLoad(0), [stage]);
+  const toggleLoad = () => {
+    stage.current?.setLoad(load ? 0 : LOAD_ARCS);
+    setLoad(!load);
+  };
   return (
     <div className="hud-help" role="status">
-      <p>수치는 Splunk 실데이터입니다. 사설 IP는 지도에 올리지 않고, World 센서가 연결되면 궤적이 표시됩니다.</p>
-      <p>눈 버튼은 발표용으로 패널을 숨기고, 확대·축소는 지구본 크기를 15%씩 바꿉니다.</p>
+      <p>수치는 Splunk 실데이터입니다. 공격 지도의 궤적과 지역 숫자(SIM)는 시연용 가상 데이터이며, 실데이터 패널에는 섞지 않습니다.</p>
+      <p>궤적 색: <TrailKey /></p>
+      <p>눈 버튼은 발표용으로 패널을 숨기고, 확대·축소는 지도 크기를 15%씩 바꿉니다. 지구본은 끌어서 돌릴 수 있습니다.</p>
       <dl>
         <dt>상태</dt><dd>{status.label}</dd>
         <dt>프레임당 그리기</dt><dd className="mono">{report?.frames ? `평균 ${report.average.toFixed(1)} ms · p95 ${report.p95.toFixed(1)} ms · 최대 ${report.max.toFixed(1)} ms (${report.frames}프레임)` : '기록 없음'}</dd>
       </dl>
+      {perf && <button type="button" className="perf-button" aria-pressed={load} onClick={toggleLoad}>{load ? `부하 시험 ${LOAD_ARCS} 끄기` : `부하 시험 ${LOAD_ARCS}`}</button>}
     </div>
   );
 }
 
 export default function IntroPage({auth, search}) {
   const [tick, setTick] = useState(0), [panelsHidden, setPanelsHidden] = useState(false), [helpOpen, setHelpOpen] = useState(false);
-  const [status, setStatus] = useState({paused: false, reduced: false, label: ''});
-  const renderer = useRef(null);
+  const [status, setStatus] = useState({paused: false, reduced: false, label: ''}), [simOn, setSimOn] = useState(true);
+  const stage = useRef(null);
+  const view = mapViewOf(search), perf = perfOn(search);
+  const setView = next => navigate('/intro' + withMapView(search, next), {replace: true});
   useEffect(() => {
     const timer = setInterval(() => setTick(t => t + 1), 60000);
     return () => clearInterval(timer);
@@ -176,11 +198,11 @@ export default function IntroPage({auth, search}) {
   const lab = world.data?.lab;
   const online = world.data?.status === 'online';
   const marker = useMemo(() => (lab?.lat != null ? {lat: Number(lab.lat), lon: Number(lab.lon), label: lab.label, online} : null), [lab?.lat, lab?.lon, lab?.label, online]);
-  const arcs = useMemo(() => arcsFromWorld(world.data), [world.data]);
   const onChange = useRef(() => {
-    const r = renderer.current;
-    if (r) setStatus({paused: r.flags.paused || r.flags.tooSlow, reduced: r.flags.reduced, label: r.stateLabel});
+    const s = stage.current;
+    if (s) setStatus({paused: s.flags.paused || s.flags.tooSlow, reduced: s.flags.reduced, label: s.stateLabel});
   }).current;
+  const mapText = simOn ? SIM_ON_TEXT : SIM_OFF_TEXT;
 
   // Same rule as the console top bar: only a failed search or lost connection is a disconnect.
   const states = [kpi, attackers, detections, funnel, trend, world];
@@ -191,15 +213,16 @@ export default function IntroPage({auth, search}) {
 
   return (
     <div className={'intro' + (panelsHidden ? ' presenting' : '')}>
-      <GlobeCanvas rendererRef={renderer} marker={marker} arcs={arcs} onChange={onChange} />
-      <Controls renderer={renderer} status={status} panelsHidden={panelsHidden} onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
-      {helpOpen && <Help renderer={renderer} status={status} />}
+      <AttackMap stageRef={stage} view={view} simOn={simOn} marker={marker} onChange={onChange} />
+      <Controls stage={stage} status={status} view={view} onView={setView} simOn={simOn} onSim={setSimOn} panelsHidden={panelsHidden}
+                onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
+      {helpOpen && <Help stage={stage} status={status} perf={perf} />}
       {!panelsHidden && (
         <div className="hud">
           <div className="hud-brand-block">
             <p className="hud-brand">FIVE_EYES <b>SIEM</b></p>
             <Clock />
-            <span className={'hud-status' + (statusTone ? ' ' + statusTone : '')}><i />{statusText} · {sensorText}</span>
+            <span className={'hud-status' + (statusTone ? ' ' + statusTone : '')}><i />{statusText} · 공격 지도: {mapText}</span>
           </div>
           <div className="hud-col hud-col-left">
             <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events">
@@ -221,7 +244,7 @@ export default function IntroPage({auth, search}) {
             <HudPanel title="공격명" subtitle="Top5">
               <Rows state={detections} rows={d => attackRows(d).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
-            <Link className="enter-button" to={'/console' + search}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
+            <Link className="enter-button" to={'/console' + withoutIntroKeys(search)}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
           </div>
           <div className="hud-bottom">
             <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
@@ -229,10 +252,14 @@ export default function IntroPage({auth, search}) {
             </HudPanel>
             <Trends state={trend} />
           </div>
-          <p className="hud-footnote">FIVE_EYES Security · 데이터 Splunk ({WORLD_INDEXES}) · {sensorText} · 지도 데이터: Natural Earth</p>
+          <p className="hud-footnote">
+            <span>FIVE_EYES Security · 데이터 Splunk ({WORLD_INDEXES}) · {sensorText} · 지도 데이터: Natural Earth</span>
+            <span>공격 지도는 시연용 가상 데이터</span>
+          </p>
         </div>
       )}
-      {panelsHidden && <p className="hud-footnote">지도 데이터: Natural Earth</p>}
+      {/* Presenting: the map is labelled simulated on the credit line, as there is no badge (10-6). */}
+      {panelsHidden && <p className="hud-footnote">지도 데이터: Natural Earth · 공격 지도: {mapText}</p>}
     </div>
   );
 }

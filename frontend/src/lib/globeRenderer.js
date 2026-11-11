@@ -1,10 +1,11 @@
-import {geoGraticule, geoOrthographic, geoPath} from 'd3-geo';
-import {BASE_SPEED, CENTER_Y_RATIO, INITIAL_ROTATE, RADIUS_RATIO, arcPoints, frameTier, isFront, seededStars, visibleArcs} from './globeMath';
+import {geoOrthographic, geoPath} from 'd3-geo';
+import {CENTER_Y_RATIO, INITIAL_ROTATE, RADIUS_RATIO, ROUTE_SEGMENTS, liftOf, projectVector, unitVector, viewCos, viewRotation} from './globeMath';
+import {LABEL_ALPHA, limbAlpha, placeLabels} from './mapLabels';
+import {ArcBatch, DARK, drawMarker, drawRegion, labBox, lineStep, regionBox, rippleStep} from './mapDraw';
 
-const MAX_DPR = 1.5;
-const MIN_ZOOM = 0.55, MAX_ZOOM = 1.75;
-const GRATICULE = geoGraticule().step([15, 15])();
-const STARS = seededStars();
+export const MIN_ZOOM = 0.55, MAX_ZOOM = 1.75;
+// Land sits on its own shadow, offset away from the light (upper left), so it looks slightly raised (10-4).
+const LAND_SHADOW_PX = 1.5;
 
 function layer(width, height) {
   const canvas = document.createElement('canvas');
@@ -14,326 +15,190 @@ function layer(width, height) {
 }
 
 /**
- * Two canvases: the sky is drawn once per size, the globe only when its rotation, size or data changes.
- * Ocean, atmosphere and night shading are sprites, so a frame costs one projection of land and graticule.
- * With nothing to animate no requestAnimationFrame callback stays scheduled, so the loop costs nothing.
+ * The globe view of the attack map, dark tone (P7-1 directives 10-2, 10-4), Canvas 2D only. Lit from the upper left:
+ * a brighter grey-green there, darker away from it and at the edge, a faint highlight; near-black land raised on a small
+ * shadow, a coastline brighter on the lit side, faint borders; a green-teal atmosphere, thicker on the lit side.
+ * Continent names only (country names are on the flat view), with the simulated count above while the simulation is on.
+ * Sprites are made per size; a frame projects land and borders once each.
  */
-export class GlobeRenderer {
-  constructor(sky, globe, land, onChange = () => {}) {
-    this.sky = sky;
-    this.globe = globe;
-    this.land = land;
-    this.onChange = onChange;
-    this.context = globe.getContext('2d');
+export class GlobeView {
+  constructor(canvas, map) {
+    this.canvas = canvas;
+    this.context = canvas.getContext('2d');
+    this.map = map;
     this.projection = geoOrthographic().rotate(INITIAL_ROTATE).clipAngle(90).precision(0.7);
     this.path = geoPath(this.projection, this.context);
     this.rotate = [...INITIAL_ROTATE];
     this.zoom = 1;
-    this.marker = null;
-    this.arcs = [];
-    this.flags = {paused: false, hidden: document.hidden, reduced: false, tooSlow: false};
-    this.raf = null;
-    this.redrawQueued = null;
-    this.average = 0;
-    this.tier = frameTier(0);
-    this.times = [];
-    this.stats = {skyDraws: 0, spriteBuilds: 0, globeDraws: 0, loops: 0};
-    this.tick = this.tick.bind(this);
-    this.onVisibility = () => this.setFlag('hidden', document.hidden);
-    document.addEventListener('visibilitychange', this.onVisibility);
-    this.motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    this.onMotion = () => this.setFlag('reduced', this.motion.matches);
-    this.motion.addEventListener('change', this.onMotion);
-    this.flags.reduced = this.motion.matches;
+    this.labelState = new Map();
+    this.draws = 0;
   }
 
-  get running() {
-    const {paused, hidden, reduced, tooSlow} = this.flags;
-    return !paused && !hidden && !reduced && !tooSlow;
-  }
-
-  /** Why the globe is still, for the screen and the help panel. */
-  get stateLabel() {
-    if (this.flags.reduced) return '회전 없음(모션 줄이기 설정)';
-    if (this.flags.tooSlow) return '회전 정지(그리기가 느려 자동 정지)';
-    if (this.flags.paused) return '일시정지';
-    if (this.flags.hidden) return '탭 숨김으로 정지';
-    return this.tier.speed < 1 ? '회전 중(자동 감속)' : '회전 중';
-  }
-
-  setFlag(name, value) {
-    if (this.flags[name] === value) return;
-    this.flags[name] = value;
-    this.sync();
-  }
-
-  /** Resuming also clears an automatic stop, so the user can always try again. */
-  setPaused(paused) {
-    if (!paused) {
-      this.flags.tooSlow = false;
-      this.average = 0;
-      this.tier = frameTier(0);
-      this.times = [];
-    }
-    this.flags.paused = paused;
-    this.sync();
-  }
-
-  sync() {
-    if (this.running && this.raf === null) {
-      this.last = this.lastDraw = performance.now();
-      this.raf = requestAnimationFrame(this.tick);
-    } else if (!this.running && this.raf !== null) {
-      cancelAnimationFrame(this.raf);
-      this.raf = null;
-    }
-    this.onChange();
-  }
-
-  tick(now) {
-    this.stats.loops++;
-    this.raf = requestAnimationFrame(this.tick);
-    if (now - this.lastDraw < this.tier.interval - 1) return;
-    const seconds = Math.min((now - this.lastDraw) / 1000, 0.5);
-    this.lastDraw = now;
-    this.rotate = [this.rotate[0] + BASE_SPEED * this.tier.speed * seconds, this.rotate[1]];
-    const spent = this.draw();
-    this.average = this.average ? this.average * 0.8 + spent * 0.2 : spent;
-    const next = frameTier(this.average);
-    const changed = next.speed !== this.tier.speed;
-    this.tier = next;
-    if (next.stop && this.times.length >= 5) {
-      this.flags.tooSlow = true;
-      this.sync();
-    } else if (changed) {
-      this.onChange();
-    }
-  }
-
-  /** One redraw for a change while the loop may be stopped. */
-  requestRedraw() {
-    if (this.raf !== null || this.redrawQueued !== null) return;
-    this.redrawQueued = requestAnimationFrame(() => {
-      this.redrawQueued = null;
-      this.draw();
-    });
-  }
-
-  resize(width, height) {
-    if (!width || !height) return;
+  resize(width, height, dpr) {
     this.width = width;
     this.height = height;
-    this.dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-    for (const canvas of [this.sky, this.globe]) {
-      canvas.width = Math.round(width * this.dpr);
-      canvas.height = Math.round(height * this.dpr);
-    }
-    this.drawSky();
+    this.dpr = dpr;
+    this.canvas.width = Math.round(width * dpr);
+    this.canvas.height = Math.round(height * dpr);
     this.buildSprites();
-    this.requestRedraw();
   }
 
   setZoom(factor) {
     this.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.zoom * factor));
     this.buildSprites();
-    this.requestRedraw();
-  }
-
-  setMarker(marker) {
-    this.marker = marker;
-    this.requestRedraw();
-  }
-
-  setArcs(arcs) {
-    this.arcs = visibleArcs(arcs);
-    this.requestRedraw();
   }
 
   get geometry() {
     return {cx: this.width / 2, cy: this.height * CENTER_Y_RATIO, r: Math.min(this.width, this.height) * RADIUS_RATIO * this.zoom};
   }
 
-  drawSky() {
-    this.stats.skyDraws++;
-    const c = this.sky.getContext('2d'), {width: w, height: h, dpr} = this;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Deep navy with a soft light in the middle, from the ocean colours below (no new colour).
-    c.fillStyle = '#040C22';
-    c.fillRect(0, 0, w, h);
-    for (const [x, y, rx, ry, color, alpha] of [[0.5, 0.45, 0.48, 0.46, '11,33,80', 0.6], [0.21, 0.29, 0.29, 0.24, '30,58,95', 0.35], [0.82, 0.69, 0.26, 0.27, '59,42,95', 0.22]]) {
-      c.save();
-      c.translate(x * w, y * h);
-      c.scale(rx * w, ry * h);
-      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-      g.addColorStop(0, `rgba(${color},${alpha})`);
-      g.addColorStop(1, `rgba(${color},0)`);
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(0, 0, 1, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
-    }
-    for (const s of STARS) {
-      if (s.bright) {
-        const g = c.createRadialGradient(s.x * w, s.y * h, 0, s.x * w, s.y * h, 5);
-        g.addColorStop(0, 'rgba(255,255,255,.55)');
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        c.fillStyle = g;
-        c.fillRect(s.x * w - 5, s.y * h - 5, 10, 10);
-      }
-      c.fillStyle = `rgba(229,236,245,${s.alpha})`;
-      c.beginPath();
-      c.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-
   buildSprites() {
     if (!this.width) return;
-    this.stats.spriteBuilds++;
-    const {r} = this.geometry, size = r * 2.3, half = size / 2, d = this.dpr;
+    const {cx, cy, r} = this.geometry, size = r * 2.5, half = size / 2, d = this.dpr;
+    const lx = half - r * 0.35, ly = half - r * 0.38;
     const base = layer(size * d, size * d), b = base.getContext('2d');
     b.scale(d, d);
-    const atmosphere = b.createRadialGradient(half, half, r * 0.98, half, half, r * 1.09);
-    atmosphere.addColorStop(0, 'rgba(96,165,250,.32)');
-    atmosphere.addColorStop(1, 'rgba(96,165,250,0)');
-    b.fillStyle = atmosphere;
-    b.beginPath();
-    b.arc(half, half, r * 1.09, 0, Math.PI * 2);
-    b.fill();
-    const ocean = b.createRadialGradient(half + r * 0.24, half - r * 0.32, 0, half + r * 0.24, half - r * 0.32, r * 1.44);
-    ocean.addColorStop(0, '#173B7A');
-    ocean.addColorStop(0.55, '#0B2150');
-    ocean.addColorStop(1, '#040C22');
+    // Atmosphere: an even thin ring, and a second one moved towards the light, so it is thicker on the lit side.
+    for (const [ox, oy, inner, outer, alpha] of [[0, 0, 0.97, 1.13, 0.2], [-0.06, -0.07, 0.95, 1.18, 0.16]]) {
+      const x = half + ox * r, y = half + oy * r;
+      const glow = b.createRadialGradient(x, y, r * inner, x, y, r * outer);
+      glow.addColorStop(0, `rgba(${DARK.atmosphere},${alpha})`);
+      glow.addColorStop(1, `rgba(${DARK.atmosphere},0)`);
+      b.fillStyle = glow;
+      b.beginPath();
+      b.arc(x, y, r * outer, 0, Math.PI * 2);
+      b.fill();
+    }
+    const ocean = b.createRadialGradient(lx, ly, 0, lx, ly, r * 1.55);
+    ocean.addColorStop(0, DARK.oceanLight);
+    ocean.addColorStop(0.45, DARK.oceanMid);
+    ocean.addColorStop(1, DARK.oceanEdge);
     b.fillStyle = ocean;
     b.beginPath();
     b.arc(half, half, r, 0, Math.PI * 2);
     b.fill();
+    // Over land and sea: darker away from the light and at the edge, a faint highlight near the light, a thin rim.
     const shade = layer(size * d, size * d), s = shade.getContext('2d');
     s.scale(d, d);
-    const night = s.createRadialGradient(half + r * 0.32, half - r * 0.36, 0, half + r * 0.32, half - r * 0.36, r * 1.56);
-    night.addColorStop(0.35, 'rgba(0,0,0,0)');
-    night.addColorStop(0.8, 'rgba(0,0,0,.85)');
-    night.addColorStop(1, 'rgba(0,0,0,.85)');
-    s.fillStyle = night;
+    const dark = s.createRadialGradient(lx, ly, 0, lx, ly, r * 1.65);
+    dark.addColorStop(0.35, 'rgba(0,0,0,0)');
+    dark.addColorStop(0.8, DARK.shadeMid);
+    dark.addColorStop(1, DARK.shadeEdge);
+    s.fillStyle = dark;
     s.beginPath();
     s.arc(half, half, r, 0, Math.PI * 2);
     s.fill();
-    s.strokeStyle = 'rgba(147,197,253,.35)';
+    const shine = s.createRadialGradient(lx + r * 0.05, ly + r * 0.05, 0, lx + r * 0.05, ly + r * 0.05, r * 0.55);
+    shine.addColorStop(0, `rgba(${DARK.specular},.09)`);
+    shine.addColorStop(1, `rgba(${DARK.specular},0)`);
+    s.fillStyle = shine;
+    s.fill();
+    s.strokeStyle = DARK.rim;
     s.lineWidth = 1;
     s.stroke();
-    const {cx, cy} = this.geometry;
-    const land = this.context.createLinearGradient(cx + r * 0.6, cy - r * 0.8, cx - r * 0.8, cy + r * 0.8);
-    land.addColorStop(0, '#4F8EF7');
-    land.addColorStop(0.55, '#2563EB');
-    land.addColorStop(1, '#173E9E');
-    this.sprites = {base, shade, size, land};
+    // Coastline brighter on the lit side.
+    const coast = this.context.createLinearGradient(cx - r * 0.7, cy - r * 0.75, cx + r * 0.7, cy + r * 0.75);
+    coast.addColorStop(0, DARK.coastLit);
+    coast.addColorStop(0.5, DARK.coastMid);
+    coast.addColorStop(1, DARK.coastDark);
+    this.sprites = {base, shade, size, coast};
   }
 
-  draw() {
-    if (!this.width || !this.sprites) return 0;
-    const started = performance.now();
-    const c = this.context, {cx, cy, r} = this.geometry, {base, shade, size, land} = this.sprites, half = size / 2, d = this.dpr;
+  /** scene: {flow, sim, arcs, marker, regions, counts, textSize}. Returns false before the first size. */
+  draw(scene) {
+    if (!this.width || !this.sprites) return false;
+    this.draws++;
+    const c = this.context, {cx, cy, r} = this.geometry, {base, shade, size, coast} = this.sprites, half = size / 2, d = this.dpr;
     c.setTransform(d, 0, 0, d, 0, 0);
     c.clearRect(0, 0, this.width, this.height);
     c.drawImage(base, cx - half, cy - half, size, size);
     this.projection.rotate(this.rotate).scale(r).translate([cx, cy]);
+    const land = new Path2D();
+    geoPath(this.projection, land)(this.map.land);
     c.save();
     c.beginPath();
     c.arc(cx, cy, r, 0, Math.PI * 2);
     c.clip();
-    c.beginPath();
-    this.path(GRATICULE);
-    c.strokeStyle = 'rgba(59,130,246,.16)';
+    c.translate(LAND_SHADOW_PX, LAND_SHADOW_PX);
+    c.fillStyle = DARK.landShadow;
+    c.fill(land);
+    c.translate(-LAND_SHADOW_PX, -LAND_SHADOW_PX);
+    c.fillStyle = DARK.land;
+    c.fill(land);
+    c.strokeStyle = coast;
     c.lineWidth = 0.8;
-    c.stroke();
+    c.stroke(land);
     c.beginPath();
-    this.path(this.land);
-    c.globalAlpha = 0.92;
-    c.fillStyle = land;
-    c.fill();
-    c.globalAlpha = 1;
-    c.strokeStyle = 'rgba(147,197,253,.55)';
-    c.lineWidth = 0.8;
+    this.path(this.map.borders);
+    c.strokeStyle = DARK.border;
+    c.lineWidth = 0.5;
     c.stroke();
     c.restore();
     c.drawImage(shade, cx - half, cy - half, size, size);
-    this.drawArcs(c, r, cx, cy);
-    this.drawMarker(c);
-    const spent = performance.now() - started;
-    this.stats.globeDraws++;
-    this.times.push(spent);
-    if (this.times.length > 240) this.times.shift();
-    return spent;
+
+    if (scene.arcs) this.drawLines(c, scene.flow, viewRotation(this.rotate), r, cx, cy);
+    const {shown, lab} = this.placeTexts(c, scene);
+    for (const box of shown) if (box.kind === 'region') drawRegion(c, box);
+    if (lab) drawMarker(c, scene.marker, lab);
+    return true;
   }
 
-  drawMarker(c) {
-    const m = this.marker;
-    if (!m || !isFront([m.lon, m.lat], this.rotate)) return;
-    const point = this.projection([m.lon, m.lat]);
-    if (!point) return;
-    const color = m.online ? '#22D3EE' : '#94A3B8';
-    c.fillStyle = color;
-    c.beginPath();
-    c.arc(point[0], point[1], 3.5, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = color;
-    c.lineWidth = 1;
-    c.setLineDash(m.online ? [] : [3, 3]);
-    c.beginPath();
-    c.arc(point[0], point[1], 11, 0, Math.PI * 2);
-    c.stroke();
-    c.setLineDash([]);
-    c.font = "11px 'Roboto Mono', monospace";
-    c.fillStyle = '#CBD5E1';
-    c.fillText(m.label, point[0] + 15, point[1] + 4);
-  }
-
-  /** A wide faint stroke under the line gives the glow; canvas blur is too slow on a software renderer. */
-  drawArcs(c, r, cx, cy) {
-    for (const arc of this.arcs) {
-      const points = arcPoints(arc.from, arc.to, this.rotate, r, cx, cy);
-      for (const [width, alpha] of [[4.4, 0.18], [1.6, 0.9]]) {
-        c.beginPath();
-        let drawing = false;
-        for (const p of points) {
-          if (!p.front) { drawing = false; continue; }
-          if (drawing) c.lineTo(p.x, p.y); else c.moveTo(p.x, p.y);
-          drawing = true;
-        }
-        c.strokeStyle = arc.color;
-        c.lineWidth = width;
-        c.globalAlpha = alpha * arc.alpha;
-        c.stroke();
-      }
-      c.globalAlpha = arc.alpha;
-      if (points[0].front) {
-        c.fillStyle = arc.color;
-        c.beginPath();
-        c.arc(points[0].x, points[0].y, 3, 0, Math.PI * 2);
-        c.fill();
-        if (arc.label) {
-          c.font = "10px 'Roboto Mono', monospace";
-          c.fillText(arc.label, points[0].x + 6, points[0].y - 6);
-        }
-      }
-      c.globalAlpha = 1;
+  /** LAB first, then continent names (with their simulated count, larger count first); only the front side, fading at the edge. */
+  placeTexts(c, scene) {
+    const items = [];
+    let lab = null;
+    const m = scene.marker;
+    if (m && viewCos([m.lon, m.lat], this.rotate) > 0) {
+      lab = this.projection([m.lon, m.lat]);
+      items.push(labBox(c, m, lab));
     }
+    const regions = [];
+    for (const [key, region] of Object.entries(scene.regions)) {
+      const alpha = limbAlpha(viewCos([region.lon, region.lat], this.rotate)) / LABEL_ALPHA;
+      if (alpha < 0.03) continue;
+      const p = this.projection([region.lon, region.lat]), count = scene.sim ? scene.counts[key] || 0 : null;
+      const box = regionBox(c, key, region, count, scene.textSize + 1, p[0], p[1]);
+      box.alpha = alpha;
+      regions.push([count || 0, box]);
+    }
+    regions.sort((a, b) => b[0] - a[0]).forEach(([, box]) => items.push(box));
+    return {shown: placeLabels(items, this.labelState), lab};
   }
 
-  /** Draw time of recent frames in milliseconds. */
-  frameReport() {
-    const sorted = [...this.times].sort((a, b) => a - b);
-    if (!sorted.length) return {frames: 0};
-    const pick = q => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
-    return {frames: sorted.length, average: sorted.reduce((a, b) => a + b, 0) / sorted.length, p95: pick(0.95), max: sorted[sorted.length - 1]};
-  }
-
-  destroy() {
-    if (this.raf !== null) cancelAnimationFrame(this.raf);
-    if (this.redrawQueued !== null) cancelAnimationFrame(this.redrawQueued);
-    this.raf = this.redrawQueued = null;
-    document.removeEventListener('visibilitychange', this.onVisibility);
-    this.motion.removeEventListener('change', this.onMotion);
+  /**
+   * Each attack is a line that grows from the source to the target, stays whole, then fades (10-4). Points the globe hides
+   * (behind it and inside its disc) are not drawn, so a line from the far side comes into view from behind the globe's edge.
+   */
+  drawLines(c, flow, rot, r, cx, cy) {
+    const batch = new ArcBatch();
+    flow.arcs.forEach((arc, i) => {
+      const dim = flow.dim(i), phase = flow.phase(arc), v = arc.path;
+      const end = phase.stage === 'grow' ? phase.t : 1, last = Math.floor(end * ROUTE_SEGMENTS);
+      let prev = null;
+      for (let k = 0; k <= last; k++) {
+        const o = k * 4, p = projectVector(rot, v[o], v[o + 1], v[o + 2], v[o + 3], r, cx, cy);
+        if (prev?.visible && p.visible) batch.segment(arc.color, lineStep(phase, k / ROUTE_SEGMENTS, end, dim), prev.x, prev.y, p.x, p.y);
+        prev = p;
+      }
+      if (end * ROUTE_SEGMENTS > last) {
+        const [x, y, z] = unitVector(arc.route(end)), p = projectVector(rot, x, y, z, liftOf(arc.distance, end), r, cx, cy);
+        if (prev?.visible && p.visible) batch.segment(arc.color, lineStep(phase, end, end, dim), prev.x, prev.y, p.x, p.y);
+        prev = p;
+      }
+      if (phase.stage === 'grow' && prev?.visible && !dim) batch.head(arc.color, prev.x, prev.y);
+      if (phase.stage !== 'fade') {
+        const s = projectVector(rot, v[0], v[1], v[2], 1, r, cx, cy);
+        if (s.visible) batch.source(arc.color, s.x, s.y);
+      }
+      if (phase.ripple != null) {
+        const o = ROUTE_SEGMENTS * 4, p = projectVector(rot, v[o], v[o + 1], v[o + 2], 1, r, cx, cy);
+        if (!p.visible) return;
+        const step = dim ? 0 : rippleStep(phase.ripple);
+        batch.ring(arc.color, step, p.x, p.y, 3 + 14 * phase.ripple);
+        const dx = p.x - cx, dy = p.y - cy, len = Math.hypot(dx, dy) || 1, pillar = 18 * (1 - phase.ripple);
+        batch.segment(arc.color, step, p.x, p.y, p.x + (dx / len) * pillar, p.y + (dy / len) * pillar);
+      }
+    });
+    batch.flush(c);
   }
 }

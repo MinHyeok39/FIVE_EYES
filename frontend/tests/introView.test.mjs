@@ -99,3 +99,25 @@ test('every defence layer has a strip colour from the existing chart colours', (
   assert.deepEqual(layerRows(funnel).map(r => r.color), funnel.layers.map(l => LAYER_COLORS[l.id]));
   assert.ok(layerRows(funnel).every(r => /^#[0-9A-F]{6}$/i.test(r.color)));
 });
+
+// 14:2x: the L4 number gets the darkest colour of its strip's hue and saturation that reads at 4.5:1 on the intro panel at
+// worst (panel rgb(15 23 34 / .85) over the lit sea #3A4756 = rgb(21, 30, 42)). The strip and the console keep #B5653A.
+import {CHART} from '../src/lib/format.js';
+import {LAYER_NUMBER_COLORS} from '../src/lib/introView.js';
+
+const channel = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const luminance = hex => { const [r, g, b] = [1, 3, 5].map(i => channel(parseInt(hex.slice(i, i + 2), 16))); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const WORST = luminance('#151E2A'); // rgb(21, 30, 42)
+const contrast = hex => (luminance(hex) + 0.05) / (WORST + 0.05);
+
+test('the L4 number reads at 4.5:1 at worst and is the darkest such colour; its strip stays as it was', () => {
+  const rows = layerRows(funnel), l4 = rows.find(r => r.key === 'l4_web_error');
+  assert.equal(l4.color, '#B5653A');
+  assert.equal(l4.numberColor, '#C26F42');
+  assert.equal(LAYER_NUMBER_COLORS.l4_web_error, '#C26F42');
+  assert.ok(contrast('#B5653A') < 4.5, String(contrast('#B5653A')));
+  assert.ok(contrast('#C26F42') >= 4.5, String(contrast('#C26F42')));
+  assert.ok(contrast('#C26E41') < 4.5, 'one step darker (L 50.9%, same hue and saturation) is under 4.5');
+  for (const r of rows.filter(r => r.key !== 'l4_web_error')) assert.equal(r.numberColor, r.color, r.key);
+  assert.equal(CHART.apache, '#B5653A', 'the console chart colour is unchanged');
+});
