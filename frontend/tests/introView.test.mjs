@@ -75,9 +75,18 @@ test('attack name rows keep the SID grouping, the top five cut and the false pos
   assert.equal(attackRows(detections)[2].flag, '오탐 의심');
 });
 
-test('victim and defence layer rows are unchanged', () => {
+test('victim rows are unchanged', () => {
   assert.deepEqual(pick(targetRows(funnel), ['ip', 'label', 'value']), before.targets(funnel));
-  assert.deepEqual(pick(layerRows(funnel), ['label', 'value', 'title']), before.layers(funnel));
+});
+
+// 10-7 changed the response status rows ("대응 현황", was "방어 계층"): no L1-L3 prefix, and the intro leaves out the web
+// 4xx/5xx row. Counts and their basis are the API's, as before; the Snort row stays.
+test('response status rows: four rows without the L prefix or the web row, same counts and basis', () => {
+  const expected = before.layers(funnel).filter((_, i) => funnel.layers[i].id !== 'l4_web_error')
+    .map(r => ({...r, label: r.label.replace(/^L\d /, '')}));
+  assert.deepEqual(pick(layerRows(funnel), ['label', 'value', 'title']), expected);
+  assert.deepEqual(layerRows(funnel).map(r => r.label), ['방화벽 차단', 'Snort 경계 탐지', 'Suricata 내부 탐지', 'Suricata Drop 판정']);
+  assert.ok(layerRows(funnel).every(r => !/^L\d/.test(r.label)));
 });
 
 test('the day comparison reads as before', () => {
@@ -96,28 +105,20 @@ test('bars compare a row with the first row of its own list; the NAT row and the
 });
 
 test('every defence layer has a strip colour from the existing chart colours', () => {
-  assert.deepEqual(layerRows(funnel).map(r => r.color), funnel.layers.map(l => LAYER_COLORS[l.id]));
+  assert.deepEqual(layerRows(funnel).map(r => r.color), funnel.layers.filter(l => l.id !== 'l4_web_error').map(l => LAYER_COLORS[l.id]));
   assert.ok(layerRows(funnel).every(r => /^#[0-9A-F]{6}$/i.test(r.color)));
 });
 
-// 14:2x: the L4 number gets the darkest colour of its strip's hue and saturation that reads at 4.5:1 on the intro panel at
-// worst (panel rgb(15 23 34 / .85) over the lit sea #3A4756 = rgb(21, 30, 42)). The strip and the console keep #B5653A.
-import {CHART} from '../src/lib/format.js';
-import {LAYER_NUMBER_COLORS} from '../src/lib/introView.js';
 
-const channel = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-const luminance = hex => { const [r, g, b] = [1, 3, 5].map(i => channel(parseInt(hex.slice(i, i + 2), 16))); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-const WORST = luminance('#151E2A'); // rgb(21, 30, 42)
-const contrast = hex => (luminance(hex) + 0.05) / (WORST + 0.05);
+// 15:2x: both victim tiles put their "(…)" note on a second line, so a 1280px column breaks them the same way.
+import {splitTileLabel} from '../src/lib/introView.js';
 
-test('the L4 number reads at 4.5:1 at worst and is the darkest such colour; its strip stays as it was', () => {
-  const rows = layerRows(funnel), l4 = rows.find(r => r.key === 'l4_web_error');
-  assert.equal(l4.color, '#B5653A');
-  assert.equal(l4.numberColor, '#C26F42');
-  assert.equal(LAYER_NUMBER_COLORS.l4_web_error, '#C26F42');
-  assert.ok(contrast('#B5653A') < 4.5, String(contrast('#B5653A')));
-  assert.ok(contrast('#C26F42') >= 4.5, String(contrast('#C26F42')));
-  assert.ok(contrast('#C26E41') < 4.5, 'one step darker (L 50.9%, same hue and saturation) is under 4.5');
-  for (const r of rows.filter(r => r.key !== 'l4_web_error')) assert.equal(r.numberColor, r.color, r.key);
-  assert.equal(CHART.apache, '#B5653A', 'the console chart colour is unchanged');
+test('a victim label splits into the name and its trailing note; the text itself is unchanged', () => {
+  assert.deepEqual(splitTileLabel('Victim 웹(NAT 이후)'), ['Victim 웹', '(NAT 이후)']);
+  assert.deepEqual(splitTileLabel('pfSense WAN(NAT 이전)'), ['pfSense WAN', '(NAT 이전)']);
+  assert.deepEqual(splitTileLabel('pfSense WAN (NAT 이전)'), ['pfSense WAN', '(NAT 이전)']);
+  assert.deepEqual(splitTileLabel('Victim'), ['Victim', '']);
+  assert.deepEqual(splitTileLabel('(NAT)'), ['(NAT)', ''], 'a note alone is not split into an empty name');
+  assert.deepEqual(splitTileLabel(undefined), ['', '']);
+  for (const t of targetRows(funnel)) assert.equal(splitTileLabel(t.label).join(''), t.label.replace(/\s+\(/, '('));
 });

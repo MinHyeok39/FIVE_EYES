@@ -8,11 +8,10 @@ export const NO_DATA = '데이터 없음';
 export const NAT_LABEL = '출발지 불명(NAT)';
 export const NAT_TITLE = 'NAT로 공격자를 구분할 수 없는 건수. 순위에 넣지 않음';
 
-// Defence layer strips: the colours the console charts already use for the same source.
-export const LAYER_COLORS = {l1_block: CHART.block, l2_snort: CHART.snort, l3_suricata: CHART.suricata, l3_drop: VERDICT_COLORS.Drop, l4_web_error: CHART.apache};
-// The number may be lighter than its strip so it reads on the intro panel (4.5:1 at worst, panel over the lit sea).
-// L4: #B5653A was 3.9:1; #C26F42 is the darkest of the same hue and saturation that reaches 4.5 (4.51). The strip keeps #B5653A.
-export const LAYER_NUMBER_COLORS = {l4_web_error: '#C26F42'};
+// Response status ("대응 현황") strips: the colours the console charts already use for the same source.
+export const LAYER_COLORS = {l1_block: CHART.block, l2_snort: CHART.snort, l3_suricata: CHART.suricata, l3_drop: VERDICT_COLORS.Drop};
+// The intro leaves out the web 4xx/5xx layer (10-7); the console, the API and the reports keep it.
+export const INTRO_HIDDEN_LAYERS = ['l4_web_error'];
 
 export function topAttacks(data) {
   const grouped = new Map();
@@ -50,12 +49,22 @@ export function targetRows(data) {
   return data.targets.map(t => ({key: t.id, ip: t.ip, label: t.label, value: t.count}));
 }
 
-/** Layers log different things (events, alerts, requests), so they get a colour strip and no bar length (decision B-2). */
+/**
+ * A victim tile's label in two lines: the name, then a trailing "(…)" note ("pfSense WAN" / "(NAT 이전)"), so both tiles
+ * break the same way at any width. A label without a trailing note stays one line.
+ */
+export function splitTileLabel(label) {
+  const match = /^(.*?)\s*(\([^()]*\))$/.exec(label || '');
+  return match && match[1] ? [match[1], match[2]] : [label || '', ''];
+}
+
+/**
+ * The response status rows. Layers log different things (events, alerts, requests), so they get a colour strip and no bar
+ * length (decision B-2). Named without the L1-L3 prefix and without the web 4xx/5xx row (10-7).
+ */
 export function layerRows(data) {
-  return data.layers.map(l => {
-    const color = LAYER_COLORS[l.id] || CHART.other;
-    return {key: l.id, label: `${l.layer} ${l.label}`, value: l.count, title: l.basis, color, numberColor: LAYER_NUMBER_COLORS[l.id] || color};
-  });
+  return data.layers.filter(l => !INTRO_HIDDEN_LAYERS.includes(l.id))
+    .map(l => ({key: l.id, label: l.label, value: l.count, title: l.basis, color: LAYER_COLORS[l.id] || CHART.other}));
 }
 
 /** The KPI card's comparison in the intro's words: the intro always compares one day with the day before. */

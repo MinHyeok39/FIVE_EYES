@@ -5,8 +5,8 @@ import {Legend, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
 import {PanelHead} from '../components/Panel';
 import {CHART, num} from '../lib/format';
-import {NO_DATA, attackRows, attackerRows, introDelta, layerRows, targetRows} from '../lib/introView';
-import {mapViewOf, perfOn, withMapView, withoutIntroKeys} from '../lib/mapQuery';
+import {NO_DATA, attackRows, attackerRows, introDelta, layerRows, splitTileLabel, targetRows} from '../lib/introView';
+import {TREND_RANGES, mapViewOf, perfOn, trendFix, trendLabel, trendRangeOf, withMapView, withTrendRange, withoutIntroKeys} from '../lib/mapQuery';
 import {navigate} from '../lib/router';
 import {INTRO_STATUS, connectionStatus, modeOf} from '../lib/status';
 import {useApi} from '../lib/useApi';
@@ -68,21 +68,23 @@ function RankRow({ip, label, value, title, flag, ratio}) {
   );
 }
 
-/** A defence layer: a colour strip, the name and the count. No bar length (decision B-2). */
-function LayerRow({label, value, title, color, numberColor}) {
+/** A response status row: a colour strip, the name and the count. No bar length (decision B-2). */
+function LayerRow({label, value, title, color}) {
   return (
-    <div className="hud-layer" style={{'--strip': color, '--strip-number': numberColor}} title={title}>
+    <div className="hud-layer" style={{'--strip': color}} title={title}>
       <span>{label}</span>
       <b className="hud-num">{shown(value)}</b>
     </div>
   );
 }
 
+/** Number, name, "(note)" and address; the two tiles share rows (CSS subgrid), so their address lines always line up. */
 function TargetTile({ip, label, value}) {
+  const [name, note] = splitTileLabel(label);
   return (
     <div className="hud-tile">
       <b className="hud-num">{shown(value)}</b>
-      <span className="hud-tile-label">{label}</span>
+      <span className="hud-tile-label">{name}{note && <span className="hud-tile-note">{note}</span>}</span>
       <span className="mono hud-tile-ip">{ip}</span>
     </div>
   );
@@ -95,10 +97,10 @@ const TRENDS = [
   {id: 'firewall', title: '방화벽 세션 추이', tab: '방화벽 세션', pick: d => d.firewall, series: FIREWALL_SERIES},
 ];
 
-function TrendPanel({title, state, pick, series, selected}) {
+function TrendPanel({title, period, state, pick, series, selected}) {
   return (
     <section className={'hud-panel hud-chart' + (selected ? ' selected' : '')} aria-label={title}>
-      <PanelHead title={title} subtitle="최근 24시간" tone="hud" />
+      <PanelHead title={title} subtitle={period} tone="hud" />
       {state.error ? <p className="hud-empty" role="alert">{NO_DATA} (조회 실패)</p> : !state.data ? <p className="hud-empty">조회 중…</p> : (
         <>
           <div className="hud-chart-plot"><StackedArea trend={pick(state.data)} series={series} height="100%" /></div>
@@ -109,15 +111,23 @@ function TrendPanel({title, state, pick, series, selected}) {
   );
 }
 
-/** Side by side; on a narrow screen one at a time, picked by the two buttons (decision B-1). */
-function Trends({state}) {
+/**
+ * Side by side; on a narrow screen one at a time, picked by the two buttons (decision B-1). The period buttons (10-7) apply
+ * to these two charts only; every other intro panel stays on the last 24 hours.
+ */
+function Trends({state, range, onRange}) {
   const [shown, setShown] = useState(TRENDS[0].id);
   return (
     <div className="hud-trends">
-      <div className="hud-tabs" aria-label="추이 차트 선택">
-        {TRENDS.map(t => <button key={t.id} type="button" aria-pressed={shown === t.id} onClick={() => setShown(t.id)}>{t.tab}</button>)}
+      <div className="hud-trend-bar">
+        <div className="hud-trend-range" role="group" aria-label="추이 차트 기간">
+          {TREND_RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => onRange(key)}>{label}</button>)}
+        </div>
+        <div className="hud-tabs" aria-label="추이 차트 선택">
+          {TRENDS.map(t => <button key={t.id} type="button" aria-pressed={shown === t.id} onClick={() => setShown(t.id)}>{t.tab}</button>)}
+        </div>
       </div>
-      {TRENDS.map(t => <TrendPanel key={t.id} title={t.title} state={state} pick={t.pick} series={t.series} selected={shown === t.id} />)}
+      {TRENDS.map(t => <TrendPanel key={t.id} title={t.title} period={trendLabel(range)} state={state} pick={t.pick} series={t.series} selected={shown === t.id} />)}
     </div>
   );
 }
@@ -182,8 +192,14 @@ export default function IntroPage({auth, search}) {
   const [tick, setTick] = useState(0), [panelsHidden, setPanelsHidden] = useState(false), [helpOpen, setHelpOpen] = useState(false);
   const [status, setStatus] = useState({paused: false, reduced: false, label: ''}), [simOn, setSimOn] = useState(true);
   const stage = useRef(null);
-  const view = mapViewOf(search), perf = perfOn(search);
+  const view = mapViewOf(search), perf = perfOn(search), trendRange = trendRangeOf(search);
   const setView = next => navigate('/intro' + withMapView(search, next), {replace: true});
+  const setTrendRange = next => navigate('/intro' + withTrendRange(search, next), {replace: true});
+  // A wrong ?trend= shows 24h; the address then says 24h too, replacing the entry rather than adding one.
+  useEffect(() => {
+    const fixed = trendFix(search);
+    if (fixed) navigate('/intro' + fixed, {replace: true});
+  }, [search]);
   useEffect(() => {
     const timer = setInterval(() => setTick(t => t + 1), 60000);
     return () => clearInterval(timer);
@@ -192,7 +208,8 @@ export default function IntroPage({auth, search}) {
   const attackers = useIntroData('/api/attackers', auth, tick);
   const detections = useIntroData('/api/detections', auth, tick);
   const funnel = useIntroData('/api/funnel', auth, tick);
-  const trend = useIntroData('/api/timeseries', auth, tick);
+  // The console's own endpoint and ranges, so the buckets follow the console's rule (1h: 1 min, 24h and 7d: 1 h).
+  const trend = useApi(`/api/timeseries?range=${trendRange}&exclude_system=true`, auth, tick);
   const world = useIntroData('/api/world', auth, tick);
 
   const lab = world.data?.lab;
@@ -230,7 +247,7 @@ export default function IntroPage({auth, search}) {
                 <strong className="hud-num">{kpi.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
                 {total && <span className={'hud-delta ' + delta.tone}>{delta.text}</span>}
               </div>
-              <p className="hud-subhead">방어 계층</p>
+              <p className="hud-subhead">대응 현황</p>
               <Rows state={funnel} rows={d => layerRows(d).map(r => <LayerRow key={r.key} {...r} />)} />
             </HudPanel>
             <HudPanel title="최근 경보" subtitle="LAB 실제 경보" className="hud-recent">
@@ -241,16 +258,16 @@ export default function IntroPage({auth, search}) {
             <HudPanel title="공격자 IP" subtitle="Top5">
               <Rows state={attackers} rows={d => attackerRows(d).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
+            <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
+              <Rows state={funnel} rows={d => targetRows(d).map(t => <TargetTile key={t.key} {...t} />)} />
+            </HudPanel>
             <HudPanel title="공격명" subtitle="Top5">
               <Rows state={detections} rows={d => attackRows(d).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
             <Link className="enter-button" to={'/console' + withoutIntroKeys(search)}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
           </div>
           <div className="hud-bottom">
-            <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
-              <Rows state={funnel} rows={d => targetRows(d).map(t => <TargetTile key={t.key} {...t} />)} />
-            </HudPanel>
-            <Trends state={trend} />
+            <Trends state={trend} range={trendRange} onRange={setTrendRange} />
           </div>
           <p className="hud-footnote">
             <span>FIVE_EYES Security · 데이터 Splunk ({WORLD_INDEXES}) · {sensorText} · 지도 데이터: Natural Earth</span>

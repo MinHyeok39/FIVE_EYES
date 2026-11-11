@@ -338,7 +338,7 @@ td.summary .badge { margin-right: 4px; }
 /* Intro (P7-1): 1440x900 design coordinates. Left column, right column with the toolbar at the edge,
    victim tiles and trend charts at the bottom between them; the globe stays in the middle. */
 .intro { --hud-col: 300px; --hud-tool: 32px; --hud-gap: 12px; --hud-side: 24px; --hud-top: 16px; --hud-left-top: 150px;
-  --hud-bottom: 200px; --hud-foot: 36px; --hud-row: 30px; --hud-layer: 26px; --hud-targets: 170px;
+  --hud-bottom: 224px; --hud-foot: 36px; --hud-row: 30px; --hud-layer: 26px;
   /* Colours matched to the globe, in this scope only: the console keeps its tokens. A slight blue-grey (14:0x team lead),
      not the old navy. Ratios are at worst, the panel over the lit sea; meaningful colours stay as they are. */
   --accent: #5ab4d6; /* neutral accent: SIEM, status dot, console button, toolbar, pressed buttons. 7.1:1 */
@@ -404,16 +404,25 @@ td.summary .badge { margin-right: 4px; }
 .hud-layer { display: flex; align-items: center; gap: 10px; height: var(--hud-layer); padding: 0 8px 0 10px; border-left: 3px solid var(--strip); background: linear-gradient(90deg, color-mix(in srgb, var(--strip) 18%, transparent), transparent); color: #e2e8f0; font-size: 12px; }
 .hud-layer + .hud-layer { margin-top: 4px; }
 .hud-layer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hud-layer .hud-num { color: var(--strip-number, var(--strip)); font-size: 17px; }
+.hud-layer .hud-num { color: var(--strip); font-size: 17px; }
 
 /* Bottom: victim tiles and the two trend charts */
-.hud-bottom { position: absolute; bottom: var(--hud-foot); left: calc(var(--hud-side) + var(--hud-col) + 20px); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + 20px); display: grid; grid-template-columns: var(--hud-targets) minmax(0, 1fr); gap: var(--hud-gap); height: var(--hud-bottom); }
-.hud-targets { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.hud-tile { display: flex; flex-direction: column; min-width: 0; padding: 1px 0 1px 8px; border-left: 2px solid var(--accent); }
+.hud-bottom { position: absolute; bottom: var(--hud-foot); left: calc(var(--hud-side) + var(--hud-col) + 20px); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + 20px); height: var(--hud-bottom); }
+/* Victim tiles sit in the right column (10-7), two side by side to keep the column short. */
+.hud-targets { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
+.hud-targets > .panel-head, .hud-targets > .hud-empty { grid-column: 1 / -1; }
+/* Each tile spans three shared rows (number, name, address): a name that wraps in one tile moves both address lines. */
+.hud-tile { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; margin-top: 4px; padding: 1px 0 1px 8px; border-left: 2px solid var(--accent); }
 .hud-tile .hud-num { margin-left: 0; color: #fff; font-size: 22px; line-height: 1.15; }
 .hud-tile-label { color: #e2e8f0; font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
+.hud-tile-note { display: block; }
 .hud-tile-ip { color: var(--text-2); font-size: 11px; }
-.hud-trends { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--hud-gap); min-width: 0; }
+/* Trend charts: a bar with the period buttons (10-7, class hud-trend-range) and, on a narrow screen, the chart buttons. */
+.hud-trends { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px var(--hud-gap); min-width: 0; height: 100%; }
+.hud-trend-bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.hud-trend-range, .hud-tabs { display: flex; gap: 4px; }
+.hud-trend-range button, .hud-tabs button { min-height: 22px; padding: 0 9px; border-color: var(--hud-border); background: var(--hud-ink); color: var(--text-2); font-size: 11px; }
+.hud-trend-range button[aria-pressed=true], .hud-tabs button[aria-pressed=true] { border-color: var(--accent); background: var(--btn-bg); color: var(--text-1); }
 .hud-tabs { display: none; }
 .hud-chart { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 .hud-chart-plot { flex: 1 1 auto; min-height: 0; }
@@ -449,7 +458,7 @@ td.summary .badge { margin-right: 4px; }
 
 /* 1280x800 and other short or narrow screens */
 @media (max-width: 1500px) and (max-height: 860px), (max-width: 1340px) {
-  .intro { --hud-col: 260px; --hud-top: 12px; --hud-left-top: 122px; --hud-bottom: 172px; --hud-row: 27px; --hud-layer: 23px; --hud-targets: 160px; }
+  .intro { --hud-col: 260px; --hud-top: 12px; --hud-left-top: 122px; --hud-bottom: 192px; --hud-row: 27px; --hud-layer: 23px; }
   .hud-time { font-size: 32px; }
   .hud-panel { padding: 8px 12px 10px; }
   .hud-total .hud-num { font-size: 26px; }
@@ -459,15 +468,12 @@ td.summary .badge { margin-right: 4px; }
 /* One trend chart at a time, picked by two small buttons at the top right (decision B-1). */
 @media (max-width: 1340px) {
   .hud-trends { grid-template-columns: minmax(0, 1fr); }
-  .hud-tabs { position: absolute; top: 7px; right: 12px; z-index: 1; display: flex; gap: 4px; }
-  .hud-tabs button { min-height: 22px; padding: 0 8px; font-size: 11px; }
-  .hud-tabs button[aria-pressed=true] { border-color: var(--accent); background: var(--btn-bg); }
-  .hud-chart .panel-head-hud { padding-right: 176px; }
+  .hud-tabs { display: flex; }
   .hud-chart:not(.selected) { display: none; }
 }
 /* 1920x1080: the same layout, scaled up */
 @media (min-width: 1800px) and (min-height: 1000px) {
-  .intro { --hud-col: 400px; --hud-tool: 36px; --hud-top: 20px; --hud-left-top: 176px; --hud-bottom: 250px; --hud-row: 36px; --hud-layer: 32px; --hud-targets: 190px; }
+  .intro { --hud-col: 400px; --hud-tool: 36px; --hud-top: 20px; --hud-left-top: 176px; --hud-bottom: 274px; --hud-row: 36px; --hud-layer: 32px; }
   .hud-brand { font-size: 16px; }
   .hud-time { font-size: 48px; }
   .panel-head-hud .panel-title { font-size: 16px; }
