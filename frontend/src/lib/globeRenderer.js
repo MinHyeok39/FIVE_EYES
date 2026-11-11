@@ -157,9 +157,10 @@ export class GlobeRenderer {
     this.stats.skyDraws++;
     const c = this.sky.getContext('2d'), {width: w, height: h, dpr} = this;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = '#000';
+    // Deep navy with a soft light in the middle, from the ocean colours below (no new colour).
+    c.fillStyle = '#040C22';
     c.fillRect(0, 0, w, h);
-    for (const [x, y, rx, ry, color, alpha] of [[0.21, 0.29, 0.29, 0.24, '30,58,95', 0.35], [0.82, 0.69, 0.26, 0.27, '59,42,95', 0.22]]) {
+    for (const [x, y, rx, ry, color, alpha] of [[0.5, 0.45, 0.48, 0.46, '11,33,80', 0.6], [0.21, 0.29, 0.29, 0.24, '30,58,95', 0.35], [0.82, 0.69, 0.26, 0.27, '59,42,95', 0.22]]) {
       c.save();
       c.translate(x * w, y * h);
       c.scale(rx * w, ry * h);

@@ -1,16 +1,17 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {CircleHelp, Clock3, Eye, EyeOff, Minus, Pause, Play, Plus} from 'lucide-react';
+import {CircleHelp, Eye, EyeOff, Minus, Pause, Play, Plus} from 'lucide-react';
 import {Legend, StackedArea} from '../components/Charts';
 import GlobeCanvas from '../components/GlobeCanvas';
 import Link from '../components/Link';
+import {PanelHead} from '../components/Panel';
 import {arcsFromWorld} from '../lib/globeMath';
-import {CHART, deltaText, num} from '../lib/format';
+import {CHART, num} from '../lib/format';
+import {NO_DATA, attackRows, attackerRows, introDelta, layerRows, targetRows} from '../lib/introView';
+import {INTRO_STATUS, connectionStatus, modeOf} from '../lib/status';
 import {useApi} from '../lib/useApi';
-import {RESULT_TOO_LARGE} from '../lib/status';
 
 // The intro always shows the last 24 hours with system traffic excluded, whatever the console filters are.
 const QUERY = 'range=24h&exclude_system=true';
-const NO_DATA = '데이터 없음';
 const WORLD_INDEXES = 'fiveeyes_fw · fiveeyes_ids · fiveeyes_web';
 
 function useIntroData(path, auth, tick) {
@@ -24,13 +25,19 @@ function Clock() {
     return () => clearInterval(timer);
   }, []);
   const time = now.toLocaleTimeString('en-GB', {timeZone: 'Asia/Seoul', hour12: false});
-  return <span className="hud-clock"><Clock3 size={14} strokeWidth={1.5} />{time}</span>;
+  const day = now.toLocaleDateString('sv-SE', {timeZone: 'Asia/Seoul'});
+  return (
+    <>
+      <span className="hud-time">{time}</span>
+      <span className="hud-date">{day} KST</span>
+    </>
+  );
 }
 
-function HudPanel({title, subtitle, children}) {
+function HudPanel({title, subtitle, className = '', children}) {
   return (
-    <section className="hud-panel" aria-label={`${title} ${subtitle}`}>
-      <h2 className="panel-title">{title}<span className="sep">|</span><span className="sub">{subtitle}</span></h2>
+    <section className={'hud-panel ' + className} aria-label={`${title} ${subtitle}`}>
+      <PanelHead title={title} subtitle={subtitle} tone="hud" />
       {children}
     </section>
   );
@@ -44,48 +51,80 @@ function Rows({state, rows}) {
   return list.length ? list : <p className="hud-empty">{NO_DATA}</p>;
 }
 
-function Row({ip, label, value, title, flag}) {
+const shown = value => (value == null ? NO_DATA : num(value));
+
+/** A ranked row: name, number, and a thin bar against the first row. */
+function RankRow({ip, label, value, title, flag, ratio}) {
   return (
     <div className="hud-row" title={title}>
-      {ip && <span className="mono hud-ip">{ip}</span>}
-      <span className={ip ? 'hud-label' : 'hud-name'} title={title ? undefined : label}>{flag && <span className="badge action-wdrop">{flag}</span>} {label}</span>
-      <b>{value == null ? NO_DATA : num(value)}</b>
+      <div className="hud-row-line">
+        {ip && <span className="mono hud-ip">{ip}</span>}
+        <span className={ip ? 'hud-label' : 'hud-name'} title={title ? undefined : label}>{flag && <span className="badge action-wdrop">{flag}</span>} {label}</span>
+        <b className="hud-num">{shown(value)}</b>
+      </div>
+      {ratio != null && <span className="hud-bar" style={{'--ratio': ratio}} aria-hidden="true" />}
     </div>
   );
 }
 
-function topAttacks(data) {
-  const grouped = new Map();
-  data.signatures.forEach(s => {
-    const item = grouped.get(s.sid_label) || {sid: s.sid_label, message: s.message, count: 0, fp: 0};
-    item.count += s.count;
-    item.fp += s.false_positive_suspect;
-    grouped.set(s.sid_label, item);
-  });
-  return [...grouped.values()].sort((a, b) => b.count - a.count).slice(0, 5);
+/** A defence layer: a colour strip, the name and the count. No bar length (decision B-2). */
+function LayerRow({label, value, title, color}) {
+  return (
+    <div className="hud-layer" style={{'--strip': color}} title={title}>
+      <span>{label}</span>
+      <b className="hud-num">{shown(value)}</b>
+    </div>
+  );
+}
+
+function TargetTile({ip, label, value}) {
+  return (
+    <div className="hud-tile">
+      <b className="hud-num">{shown(value)}</b>
+      <span className="hud-tile-label">{label}</span>
+      <span className="mono hud-tile-ip">{ip}</span>
+    </div>
+  );
 }
 
 const DETECTION_SERIES = [['snort', 'Snort', CHART.snort], ['suricata', 'Suricata', CHART.suricata], ['apache', 'Apache', CHART.apache]];
 const FIREWALL_SERIES = [['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]];
+const TRENDS = [
+  {id: 'detection', title: '탐지 장비별 이벤트 추이', tab: '탐지 장비별', pick: d => d.detection, series: DETECTION_SERIES},
+  {id: 'firewall', title: '방화벽 세션 추이', tab: '방화벽 세션', pick: d => d.firewall, series: FIREWALL_SERIES},
+];
 
-function TrendPanel({title, state, pick, series}) {
+function TrendPanel({title, state, pick, series, selected}) {
   return (
-    <section className="hud-panel hud-chart" aria-label={title}>
-      <h2 className="panel-title">{title}<span className="sep">|</span><span className="sub">최근 24시간</span></h2>
+    <section className={'hud-panel hud-chart' + (selected ? ' selected' : '')} aria-label={title}>
+      <PanelHead title={title} subtitle="최근 24시간" tone="hud" />
       {state.error ? <p className="hud-empty" role="alert">{NO_DATA} (조회 실패)</p> : !state.data ? <p className="hud-empty">조회 중…</p> : (
-        <div className="hud-chart-body">
+        <>
           <div className="hud-chart-plot"><StackedArea trend={pick(state.data)} series={series} height="100%" /></div>
           <Legend items={series.map(([, label, color]) => [label, color])} />
-        </div>
+        </>
       )}
     </section>
+  );
+}
+
+/** Side by side; on a narrow screen one at a time, picked by the two buttons (decision B-1). */
+function Trends({state}) {
+  const [shown, setShown] = useState(TRENDS[0].id);
+  return (
+    <div className="hud-trends">
+      <div className="hud-tabs" aria-label="추이 차트 선택">
+        {TRENDS.map(t => <button key={t.id} type="button" aria-pressed={shown === t.id} onClick={() => setShown(t.id)}>{t.tab}</button>)}
+      </div>
+      {TRENDS.map(t => <TrendPanel key={t.id} title={t.title} state={state} pick={t.pick} series={t.series} selected={shown === t.id} />)}
+    </div>
   );
 }
 
 function Controls({renderer, status, panelsHidden, onTogglePanels, helpOpen, onToggleHelp}) {
   const paused = status.paused;
   return (
-    <div className="hud-buttons">
+    <div className="hud-tools">
       <button className="round" disabled={status.reduced} aria-label={paused ? '자동 회전 재개' : '자동 회전 일시정지'} title={paused ? '자동 회전 재개' : '자동 회전 일시정지'} onClick={() => renderer.current?.setPaused(!paused)}>
         {paused ? <Play size={14} strokeWidth={1.5} /> : <Pause size={14} strokeWidth={1.5} />}
       </button>
@@ -143,57 +182,52 @@ export default function IntroPage({auth, search}) {
     if (r) setStatus({paused: r.flags.paused || r.flags.tooSlow, reduced: r.flags.reduced, label: r.stateLabel});
   }).current;
 
-  const failed = [kpi, attackers, detections, funnel, trend, world].some(s => s.error && !(s.errorStatus >= 400 && s.errorStatus < 500));
-  const mode = kpi.data?.mode;
+  // Same rule as the console top bar: only a failed search or lost connection is a disconnect.
+  const states = [kpi, attackers, detections, funnel, trend, world];
+  const [statusText, statusTone] = INTRO_STATUS[connectionStatus(states, modeOf(states))];
   const sensorText = world.data ? (online ? 'World 센서 연결' : 'World 센서 미연결') : world.error ? 'World 센서 상태 없음' : 'World 센서 확인 중';
-  const tooMany = [kpi, attackers, detections, funnel, trend, world].some(s => s.errorStatus === RESULT_TOO_LARGE);
-  const liveText = failed ? 'SPLUNK ERROR' : tooMany ? '결과 과다 · 기간을 줄여 주세요' : mode === 'DEMO' ? 'DEMO · 샘플 데이터' : mode === 'LIVE' ? 'LIVE · Splunk 연동' : '연결 중';
   const total = kpi.data?.total_events;
-  const delta = deltaText(total);
-  const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Seoul'});
+  const delta = introDelta(total);
 
   return (
-    <div className="intro">
+    <div className={'intro' + (panelsHidden ? ' presenting' : '')}>
       <GlobeCanvas rendererRef={renderer} marker={marker} arcs={arcs} onChange={onChange} />
-      <div className="hud-right">
-        <span className="hud-clock"><Clock3 size={14} strokeWidth={1.5} />{today} KST</span>
-        <Controls renderer={renderer} status={status} panelsHidden={panelsHidden} onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
-        <Link className="enter-button" to={'/console' + search}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
-        {helpOpen && <Help renderer={renderer} status={status} />}
-      </div>
+      <Controls renderer={renderer} status={status} panelsHidden={panelsHidden} onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
+      {helpOpen && <Help renderer={renderer} status={status} />}
       {!panelsHidden && (
         <div className="hud">
-          <div className="hud-top-left">
+          <div className="hud-brand-block">
+            <p className="hud-brand">FIVE_EYES <b>SIEM</b></p>
             <Clock />
-            <span className="hud-caption">누적 이벤트 총량 <span className="muted">(최근 24시간 · 시스템 트래픽 제외)</span></span>
-            <span className="hud-total" title={total?.basis}>
-              <strong>{kpi.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
-              {total && <span className={'hud-delta ' + delta.tone}>{delta.text.replace('직전 기간 대비', '전일 대비').replace('직전 기간', '전일')}</span>}
-            </span>
-            <span className={'hud-status' + (failed ? ' failed' : '')}><i />{liveText} · {sensorText}</span>
+            <span className={'hud-status' + (statusTone ? ' ' + statusTone : '')}><i />{statusText} · {sensorText}</span>
           </div>
-          <div className="hud-left">
+          <div className="hud-col hud-col-left">
+            <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events">
+              <div className="hud-total" title={total?.basis}>
+                <strong className="hud-num">{kpi.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
+                {total && <span className={'hud-delta ' + delta.tone}>{delta.text}</span>}
+              </div>
+              <p className="hud-subhead">방어 계층</p>
+              <Rows state={funnel} rows={d => layerRows(d).map(r => <LayerRow key={r.key} {...r} />)} />
+            </HudPanel>
+            <HudPanel title="최근 경보" subtitle="LAB 실제 경보" className="hud-recent">
+              <p className="hud-empty">경보 기능 준비 중</p>
+            </HudPanel>
+          </div>
+          <div className="hud-col hud-col-right">
             <HudPanel title="공격자 IP" subtitle="Top5">
-              <Rows state={attackers} rows={d => [
-                ...d.attacker_ips.top.map(t => <Row key={t.ip} ip={t.ip} label={t.label} value={t.count} title={d.attacker_ips.basis} />),
-                ...(d.attacker_ips.nat_row.count ? [<Row key="nat" ip={d.attacker_ips.nat_row.ips.join(', ')} label="출발지 불명(NAT)" value={d.attacker_ips.nat_row.count} title="NAT로 공격자를 구분할 수 없는 건수. 순위에 넣지 않음" />] : []),
-              ]} />
+              <Rows state={attackers} rows={d => attackerRows(d).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
             <HudPanel title="공격명" subtitle="Top5">
-              <Rows state={detections} rows={d => topAttacks(d).map(a => <Row key={a.sid} label={`(${a.sid}) ${a.message}`} value={a.count} title={a.message} flag={a.fp > 0 ? '오탐 의심' : null} />)} />
+              <Rows state={detections} rows={d => attackRows(d).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
+            <Link className="enter-button" to={'/console' + search}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
           </div>
-          <div className="hud-side-right">
-            <HudPanel title="피해자 IP" subtitle="목적지 기준">
-              <Rows state={funnel} rows={d => d.targets.map(t => <Row key={t.id} ip={t.ip} label={t.label} value={t.count} />)} />
+          <div className="hud-bottom">
+            <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
+              <Rows state={funnel} rows={d => targetRows(d).map(t => <TargetTile key={t.key} {...t} />)} />
             </HudPanel>
-            <HudPanel title="방어 계층" subtitle="최근 24시간">
-              <Rows state={funnel} rows={d => d.layers.map(l => <Row key={l.id} label={`${l.layer} ${l.label}`} value={l.count} title={l.basis} />)} />
-            </HudPanel>
-          </div>
-          <div className="hud-charts">
-            <TrendPanel title="탐지 장비별 이벤트 추이" state={trend} pick={d => d.detection} series={DETECTION_SERIES} />
-            <TrendPanel title="방화벽 세션 추이" state={trend} pick={d => d.firewall} series={FIREWALL_SERIES} />
+            <Trends state={trend} />
           </div>
           <p className="hud-footnote">FIVE_EYES Security · 데이터 Splunk ({WORLD_INDEXES}) · {sensorText} · 지도 데이터: Natural Earth</p>
         </div>

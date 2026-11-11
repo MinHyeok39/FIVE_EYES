@@ -1,5 +1,6 @@
 import {Globe, LogOut, Shield} from 'lucide-react';
 import Link from './Link';
+import {CONSOLE_STATUS} from '../lib/status';
 
 const TICKETS_PATH = '/console/tickets';
 
@@ -13,19 +14,8 @@ export const MENU = [
   [TICKETS_PATH, '티켓', '관제 티켓'],
 ];
 
-const STATUS = {
-  live: ['LIVE · SPLUNK', 'live'],
-  demo: ['DEMO · SAMPLE DATA', 'demo'],
-  error: ['SPLUNK ERROR', 'failed'],
-  input: ['입력값 오류', 'demo'],
-  too_many: ['결과 과다 · 기간 축소', 'demo'],
-  tickets: ['티켓 저장소', 'live'],
-  tickets_error: ['티켓 저장소 오류', 'failed'],
-  connecting: ['CONNECTING', ''],
-};
-
 export default function TopBar({pathname, query, status, username, onLogout, openTickets}) {
-  const [label, tone] = STATUS[status];
+  const [label, tone] = CONSOLE_STATUS[status];
   const initials = username.slice(0, 2).toUpperCase();
   return (
     <header className="topbar">

@@ -83,9 +83,10 @@ main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0
 /* Panels */
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
 .panel > small { font-size: 11px; color: var(--text-3); }
-.panel-title { margin: 0 0 16px; font-size: 15px; font-weight: 700; }
+/* Card heading (P7-1 C, components/Panel.jsx PanelHead): a larger bright title, a smaller quieter subtitle, a faint rule. */
+.panel-title { margin: 0; color: var(--text-1); font-size: 16px; font-weight: 500; }
 .panel-title .sep { margin: 0 8px; color: var(--sep); font-weight: 400; }
-.panel-title .sub { color: var(--text-2); font-size: 13px; font-weight: 400; }
+.panel-title .sub { color: var(--text-2); font-size: 12px; font-weight: 400; }
 .two-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; }
 .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 15px; font-size: 12px; color: var(--text-2); }
 .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; }
@@ -180,8 +181,7 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .right { text-align: right; }
 .num { color: var(--num); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.panel-head .panel-title { margin: 0; }
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding-bottom: 9px; border-bottom: 1px solid color-mix(in srgb, var(--sep) 55%, transparent); }
 .panel-link { color: var(--accent); font-size: 12px; white-space: nowrap; }
 .panel-link:hover { text-decoration: underline; }
 .footnote { display: block; margin-top: 10px; color: var(--text-3); font-size: 11px; line-height: 1.5; }
@@ -335,74 +335,140 @@ td.narrow { max-width: 220px; }
 td.summary .badge { margin-right: 4px; }
 .feed-row .badge { flex: none; }
 
-/* Intro: 1440x900 design coordinates */
-.intro { --hud-panel: 300px; --hud-chart: 208px; --hud-plot: 148px; position: relative; width: 100%; height: 100vh; min-height: 680px; overflow: hidden; background: #000; }
+/* Intro (P7-1): 1440x900 design coordinates. Left column, right column with the toolbar at the edge,
+   victim tiles and trend charts at the bottom between them; the globe stays in the middle. */
+.intro { --hud-col: 300px; --hud-tool: 32px; --hud-gap: 12px; --hud-side: 24px; --hud-top: 16px; --hud-left-top: 150px;
+  --hud-bottom: 200px; --hud-foot: 30px; --hud-row: 30px; --hud-layer: 26px; --hud-targets: 170px;
+  --hud-bg: rgb(4 12 34 / .62); --hud-rule: color-mix(in srgb, var(--accent) 35%, transparent);
+  position: relative; width: 100%; height: 100vh; min-height: 680px; overflow: hidden; background: #040c22; }
 .globe-stage { position: absolute; inset: 0; }
 .globe-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hud { position: absolute; inset: 0; pointer-events: none; }
 .hud > * { pointer-events: auto; }
-.hud-top-left { position: absolute; top: 12px; left: 24px; display: flex; flex-direction: column; gap: 3px; line-height: 1.35; }
-.hud-clock { display: flex; align-items: center; gap: 8px; color: var(--num); font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
-.hud-caption { color: #cbd5e1; font-size: 12px; }
-.hud-total { display: flex; align-items: baseline; gap: 10px; }
-.hud-total strong { color: #fff; font-size: 30px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
-.hud-delta { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; }
-.hud-delta.up { color: var(--danger); }
-.hud-status { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 11px; }
-.hud-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+/* Brand, clock, date, status */
+.hud-brand-block { position: absolute; top: var(--hud-top); left: var(--hud-side); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: var(--hud-col); }
+.hud-brand { margin: 0; color: var(--text-1); font-size: 14px; font-style: italic; letter-spacing: .03em; font-synthesis: style; }
+.hud-brand b { color: var(--accent); font-weight: 700; }
+.hud-time { color: var(--text-1); font-family: var(--font-mono); font-size: 40px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.hud-date { padding: 0 32px 4px 0; border-bottom: 1px solid var(--hud-rule); color: var(--text-2); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hud-status { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--text-2); font-size: 11px; }
+.hud-status i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .hud-status.failed { color: var(--danger); }
 .hud-status.failed i { background: var(--danger); }
-.hud-right { position: absolute; top: 16px; right: 24px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.hud-buttons { display: flex; align-items: center; gap: 8px; }
-.hud-buttons .round { width: 30px; height: 30px; min-height: 30px; padding: 0; border: 1px solid var(--text-3); border-radius: 50%; color: #cbd5e1; }
-.hud-buttons .eye { width: 36px; height: 36px; margin-left: 6px; padding: 0; border: 1px solid var(--accent); background: #03070b; color: var(--accent); }
-.enter-button { gap: 10px; color: #e0f7fa; font-size: 13px; letter-spacing: .02em; }
+
+/* Panels: no border, translucent, a thin heading over a rule */
+.hud-col { position: absolute; display: flex; flex-direction: column; gap: var(--hud-gap); width: var(--hud-col); }
+.hud-col-left { top: var(--hud-left-top); bottom: var(--hud-foot); left: var(--hud-side); }
+.hud-col-right { top: var(--hud-top); bottom: var(--hud-foot); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap)); }
+.hud-panel { min-width: 0; padding: 10px 14px 12px; border-radius: var(--radius); background: var(--hud-bg); }
+/* The heading stays in the panel's flow and wraps rather than being cut: no part of a title is hidden. */
+.panel-head-hud { margin-bottom: 8px; padding-bottom: 6px; border-bottom-color: var(--hud-rule); }
+.panel-head-hud .panel-title { min-width: 0; color: #fff; font-size: 14px; font-weight: 400; line-height: 1.3; letter-spacing: .02em; }
+.panel-head-hud .sub { font-size: 11px; }
+.hud-recent { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.hud-empty { margin: 0; padding: 6px 0; color: var(--text-3); font-size: 12px; }
+.hud-subhead { margin: 10px 0 6px; color: var(--text-2); font-size: 11px; }
+
+/* Big numbers: bold italic. The body font has no italic face, so only here may the browser slant it (no new font file). */
+.hud-num { flex: none; margin-left: auto; color: var(--num); font-style: italic; font-weight: 700; font-synthesis: style; font-variant-numeric: tabular-nums; }
+.hud-total { display: flex; align-items: baseline; gap: 10px; }
+.hud-total .hud-num { margin-left: 0; color: #fff; font-size: 30px; line-height: 1.15; }
+.hud-delta { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; }
+.hud-delta.up { color: var(--danger); }
+
+/* Ranked rows: name and number, with a thin bar against the first row underneath */
+.hud-row { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: var(--hud-row); font-size: 13px; }
+.hud-row-line { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.hud-row .hud-num { font-size: 15px; }
+.hud-ip { flex: none; color: #e2e8f0; white-space: nowrap; }
+.hud-label { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.hud-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: #e2e8f0; text-overflow: ellipsis; white-space: nowrap; }
+.hud-bar { display: block; width: calc(var(--ratio) * 100%); min-width: 2px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* Defence layers: a colour strip only, no bar length (decision B-2) */
+.hud-layer { display: flex; align-items: center; gap: 10px; height: var(--hud-layer); padding: 0 8px 0 10px; border-left: 3px solid var(--strip); background: linear-gradient(90deg, color-mix(in srgb, var(--strip) 18%, transparent), transparent); color: #e2e8f0; font-size: 12px; }
+.hud-layer + .hud-layer { margin-top: 4px; }
+.hud-layer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-layer .hud-num { color: var(--strip); font-size: 17px; }
+
+/* Bottom: victim tiles and the two trend charts */
+.hud-bottom { position: absolute; bottom: var(--hud-foot); left: calc(var(--hud-side) + var(--hud-col) + 20px); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + 20px); display: grid; grid-template-columns: var(--hud-targets) minmax(0, 1fr); gap: var(--hud-gap); height: var(--hud-bottom); }
+.hud-targets { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.hud-tile { display: flex; flex-direction: column; min-width: 0; padding: 1px 0 1px 8px; border-left: 2px solid var(--accent); }
+.hud-tile .hud-num { margin-left: 0; color: #fff; font-size: 22px; line-height: 1.15; }
+.hud-tile-label { color: #e2e8f0; font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
+.hud-tile-ip { color: var(--text-2); font-size: 11px; }
+.hud-trends { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--hud-gap); min-width: 0; }
+.hud-tabs { display: none; }
+.hud-chart { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.hud-chart-plot { flex: 1 1 auto; min-height: 0; }
+.hud-chart .legend { flex-wrap: nowrap; gap: 12px; margin: 4px 0 0; font-size: 11px; }
+.hud-footnote { position: absolute; bottom: 8px; left: 0; width: 100%; margin: 0; color: var(--sep); font-size: 10px; text-align: center; pointer-events: none; }
+
+/* Toolbar at the right edge; the console button closes the right column (decision: one main button) */
+.hud-tools { position: absolute; top: var(--hud-top); right: var(--hud-side); z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 8px; width: var(--hud-tool); }
+.hud-tools .round { width: 30px; height: 30px; min-height: 30px; padding: 0; border: 1px solid var(--text-3); border-radius: 50%; background: rgb(4 12 34 / .6); color: #cbd5e1; }
+.hud-tools .eye { width: 32px; height: 32px; min-height: 32px; padding: 0; border: 1px solid var(--accent); background: #03070b; color: var(--accent); }
+/* Presenting (panels hidden): the toolbar stays so the panels can come back, small and faint (decision A-4). */
+.intro.presenting .hud-tools { opacity: .45; transform: scale(.85); transform-origin: top right; transition: opacity .2s; }
+.intro.presenting .hud-tools:hover, .intro.presenting .hud-tools:focus-within { opacity: 1; }
+.hud-col-right .enter-button { flex: none; gap: 10px; margin-top: auto; color: #e0f7fa; font-size: 13px; letter-spacing: .02em; }
 .enter-button:hover { background: #0a3340; }
-.hud-help { width: var(--hud-panel); padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: #03070b; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.hud-help { position: absolute; top: var(--hud-top); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap)); z-index: 3; width: var(--hud-col); padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: #03070b; color: var(--text-2); font-size: 12px; line-height: 1.6; }
 .hud-help p { margin: 0 0 6px; }
 .hud-help dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; margin: 0; }
 .hud-help dd { margin: 0; color: var(--text-1); }
 .hud-help .mono { font-size: 11px; }
-.hud-left, .hud-side-right { position: absolute; top: 132px; display: flex; flex-direction: column; gap: 12px; width: var(--hud-panel); }
-.hud-left { left: 24px; }
-.hud-side-right { right: 24px; }
-.hud-panel { padding: 12px 16px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
-.hud-panel .panel-title { margin: 0 0 6px; }
-.hud-row { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 13px; }
-.hud-ip { color: #e2e8f0; white-space: nowrap; }
-.hud-label { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.hud-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: #e2e8f0; text-overflow: ellipsis; white-space: nowrap; }
-.hud-row b { flex: none; color: var(--num); font-family: var(--font-mono); font-weight: 400; font-variant-numeric: tabular-nums; }
-.hud-empty { margin: 0; padding: 6px 0; color: var(--text-3); font-size: 12px; }
-.hud-charts { position: absolute; right: 24px; bottom: 30px; left: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.hud-chart { height: var(--hud-chart); min-width: 0; }
-.hud-chart-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
-.hud-chart-plot { min-width: 0; height: var(--hud-plot); }
-.hud-chart .legend { flex-direction: column; gap: 6px; margin: 4px 0 0; font-size: 11px; }
-.hud-footnote { position: absolute; bottom: 8px; left: 0; width: 100%; margin: 0; color: var(--sep); font-size: 10px; text-align: center; pointer-events: none; }
+
+/* 1280x800 and other short or narrow screens */
 @media (max-width: 1500px) and (max-height: 860px), (max-width: 1340px) {
-  .intro { --hud-panel: 260px; --hud-chart: 180px; --hud-plot: 128px; }
-  .hud-left { top: 118px; gap: 8px; }
-  .hud-side-right { top: 134px; gap: 8px; }
-  .hud-panel { padding: 8px 12px; }
-  .hud-row { height: 24px; font-size: 12px; }
+  .intro { --hud-col: 260px; --hud-top: 12px; --hud-left-top: 122px; --hud-bottom: 172px; --hud-row: 27px; --hud-layer: 23px; --hud-targets: 160px; }
+  .hud-time { font-size: 32px; }
+  .hud-panel { padding: 8px 12px 10px; }
+  .hud-total .hud-num { font-size: 26px; }
+  .hud-layer .hud-num { font-size: 15px; }
+  .hud-subhead { margin: 6px 0 4px; }
 }
+/* One trend chart at a time, picked by two small buttons at the top right (decision B-1). */
+@media (max-width: 1340px) {
+  .hud-trends { grid-template-columns: minmax(0, 1fr); }
+  .hud-tabs { position: absolute; top: 7px; right: 12px; z-index: 1; display: flex; gap: 4px; }
+  .hud-tabs button { min-height: 22px; padding: 0 8px; font-size: 11px; }
+  .hud-tabs button[aria-pressed=true] { border-color: var(--accent); background: var(--btn-bg); }
+  .hud-chart .panel-head-hud { padding-right: 176px; }
+  .hud-chart:not(.selected) { display: none; }
+}
+/* 1920x1080: the same layout, scaled up */
 @media (min-width: 1800px) and (min-height: 1000px) {
-  .intro { --hud-panel: 400px; --hud-chart: 260px; --hud-plot: 196px; }
-  .hud-left, .hud-side-right { top: 150px; gap: 16px; }
-  .hud-row { height: 32px; font-size: 14px; }
+  .intro { --hud-col: 400px; --hud-tool: 36px; --hud-top: 20px; --hud-left-top: 176px; --hud-bottom: 250px; --hud-row: 36px; --hud-layer: 32px; --hud-targets: 190px; }
+  .hud-brand { font-size: 16px; }
+  .hud-time { font-size: 48px; }
+  .panel-head-hud .panel-title { font-size: 16px; }
+  .panel-head-hud .sub { font-size: 12px; }
+  .hud-row { font-size: 14px; }
+  .hud-row .hud-num { font-size: 18px; }
+  .hud-layer { font-size: 14px; }
+  .hud-layer .hud-num { font-size: 20px; }
+  .hud-total .hud-num { font-size: 36px; }
+  .hud-tile .hud-num { font-size: 28px; }
+  .hud-tile-label, .hud-tile-ip { font-size: 12px; }
+  .hud-tools .round { width: 34px; height: 34px; min-height: 34px; }
+  .hud-tools .eye { width: 36px; height: 36px; min-height: 36px; }
 }
 /* Too small for overlays: the panels stack under the globe. */
 @media (max-width: 1100px), (max-height: 679px) {
-  .intro { height: auto; overflow: visible; }
+  .intro { height: auto; min-height: 0; overflow: visible; }
   .globe-stage { position: relative; height: 70vh; min-height: 420px; }
   .hud { position: static; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 28px; }
-  .hud-top-left, .hud-left, .hud-side-right, .hud-charts { position: static; width: auto; }
-  .hud-charts { grid-template-columns: minmax(0, 1fr); }
-  .hud-chart { height: auto; }
-  .intro { --hud-plot: 160px; }
+  .hud-brand-block, .hud-col, .hud-bottom { position: static; width: auto; }
+  .hud-bottom { display: flex; flex-direction: column; height: auto; }
+  .hud-trends { grid-template-columns: minmax(0, 1fr); }
+  .hud-chart { height: 220px; }
+  .hud-recent { flex: none; }
   .hud-footnote { position: static; padding: 8px 0; }
-  .hud-right { top: 12px; right: 12px; }
+  .hud-tools { top: 12px; right: 12px; }
+  .hud-help { top: 12px; right: 56px; }
 }
 
 /* Tickets */

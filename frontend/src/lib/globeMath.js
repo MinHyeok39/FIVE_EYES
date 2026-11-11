@@ -1,8 +1,9 @@
 import {geoDistance, geoInterpolate, geoRotation} from 'd3-geo';
 
 export const INITIAL_ROTATE = [-108, -28];
-export const RADIUS_RATIO = 0.37;
-export const CENTER_Y_RATIO = 0.47;
+// The globe stays between the intro's left and right panel columns (P7-1 layout).
+export const RADIUS_RATIO = 0.34;
+export const CENTER_Y_RATIO = 0.45;
 export const BASE_SPEED = 2.5; // Degrees of longitude per second.
 export const MAX_ARCS = 200;
 const ARC_SEGMENTS = 48;
