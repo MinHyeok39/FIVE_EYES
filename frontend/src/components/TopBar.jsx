@@ -1,4 +1,5 @@
 import {Globe, LogOut, Shield} from 'lucide-react';
+import {AlertBell} from './AlertCenter';
 import Link from './Link';
 import {CONSOLE_STATUS} from '../lib/status';
 
@@ -34,6 +35,7 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
       <div className="topbar-right">
         <Link className="world-link" to={'/intro' + query}><Globe size={15} strokeWidth={1.5} />World view</Link>
         <span className={'status ' + tone}><i />{label}</span>
+        <AlertBell />
         <span className="divider" />
         <span className="user"><span className="avatar">{initials}</span>{username}</span>
         <button className="icon-button" aria-label="로그아웃" title="로그아웃" onClick={onLogout}><LogOut size={15} strokeWidth={1.5} /></button>

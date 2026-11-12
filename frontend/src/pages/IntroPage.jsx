@@ -1,5 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Bell, ChevronsLeft, CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
+import {AlertBoundary, AlertList, useAlertControl, useAlerts} from '../components/AlertCenter';
+import {INTRO_WINDOW_SECONDS, introSeesList} from '../lib/alerts';
 import AttackMap, {TrailKey} from '../components/AttackMap';
 import {Legend, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
@@ -64,15 +66,19 @@ function useIntroLayout() {
 }
 
 /**
- * Recent alerts (10-9): open by default and in memory only (a reload opens it). Closed, it is a thin tab at the left edge
- * with the bell and its name, and room for the unread count of stage 4 (hud-recent-badge, empty until then). Focus follows
- * to the control that is shown, so a keyboard user is not dropped.
+ * Recent alerts (10-9, filled in stage 4): the real alerts of the LAB, open by default and in memory only (a reload opens
+ * it). Closed, it is a thin tab at the left edge with the bell, its name and the unread count (hud-recent-badge). While
+ * open and on screen, what it lists counts as read. Focus follows to the control that is shown.
  */
 function RecentAlerts({open, onOpen}) {
   const toggle = useRef(null), tab = useRef(null), moved = useRef(false);
+  const {unread, markRead, state} = useAlerts();
   useEffect(() => {
     if (moved.current) (open ? toggle : tab).current?.focus();
   }, [open]);
+  useEffect(() => {
+    if (introSeesList({open, pageHidden: document.hidden})) markRead();
+  }, [open, state.seq, markRead]);
   const set = next => {
     moved.current = true;
     onOpen(next);
@@ -85,14 +91,14 @@ function RecentAlerts({open, onOpen}) {
   );
   return (
     <>
-      <HudPanel title="최근 경보" subtitle="LAB 실제 경보" className={'hud-recent' + (moved.current ? ' hud-shown' : '')} id="hud-recent-panel" hidden={!open} action={action}>
-        <p className="hud-empty">경보 기능 준비 중</p>
+      <HudPanel title="최근 경보" subtitle="최근 1시간" className={'hud-recent' + (moved.current ? ' hud-shown' : '')} id="hud-recent-panel" hidden={!open} action={action}>
+        <AlertBoundary><AlertList compact windowSeconds={INTRO_WINDOW_SECONDS} emptyText="최근 1시간 경보 없음" /></AlertBoundary>
       </HudPanel>
       <button ref={tab} type="button" className={'hud-recent-tab' + (moved.current ? ' hud-shown' : '')} hidden={open} aria-expanded="false"
-              aria-controls="hud-recent-panel" aria-label="최근 경보 펼치기" title="최근 경보 펼치기" onClick={() => set(true)}>
+              aria-controls="hud-recent-panel" aria-label={`최근 경보 펼치기${unread ? ` · 안 읽은 경보 ${unread}건` : ''}`} title="최근 경보 펼치기" onClick={() => set(true)}>
         <Bell size={14} strokeWidth={1.5} aria-hidden="true" />
         <span className="hud-recent-tab-text">최근 경보</span>
-        <span className="hud-recent-badge" aria-hidden="true" />
+        <span className="hud-recent-badge mono" aria-hidden="true">{unread ? (unread > 99 ? '99+' : unread) : ''}</span>
       </button>
     </>
   );
@@ -242,12 +248,22 @@ function Help({stage, status, perf}) {
   );
 }
 
+/** Presenting (panels hidden): the latest real alert in one small line, or the alert status when there is none. */
+function PresentingAlert() {
+  const {line, status} = useAlerts();
+  return <p className={'hud-alert-line' + (status.tone === 'failed' ? ' failed' : '')} role="status">{line}</p>;
+}
+
 export default function IntroPage({auth, search}) {
   const [tick, setTick] = useState(0), [panelsHidden, setPanelsHidden] = useState(false), [helpOpen, setHelpOpen] = useState(false);
   const [status, setStatus] = useState({paused: false, reduced: false, label: ''}), [simOn, setSimOn] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
   const layout = useIntroLayout(), column = layout.layout === 'column', top = layout.top;
   const stage = useRef(null);
+  const {setQuiet} = useAlertControl();
+  // Presenting: alert toasts hide (they come back with the panels); the one line below the map stays.
+  useEffect(() => { setQuiet(panelsHidden); }, [panelsHidden, setQuiet]);
+  useEffect(() => () => setQuiet(false), [setQuiet]);
   const view = mapViewOf(search), perf = perfOn(search), trendRange = trendRangeOf(search);
   const setView = next => navigate('/intro' + withMapView(search, next), {replace: true});
   const setTrendRange = next => navigate('/intro' + withTrendRange(search, next), {replace: true});
@@ -334,7 +350,8 @@ export default function IntroPage({auth, search}) {
           </p>
         </div>
       )}
-      {/* Presenting: the map is labelled simulated on the credit line, as there is no badge (10-6). */}
+      {/* Presenting: the map is labelled simulated on the credit line, as there is no badge (10-6); real alerts get one line. */}
+      {panelsHidden && <PresentingAlert />}
       {panelsHidden && <p className="hud-footnote">지도 데이터: Natural Earth · 공격 지도: {mapText}</p>}
     </div>
   );

@@ -1,5 +1,6 @@
 import {Suspense, lazy, useEffect, useState} from 'react';
 import {api} from './api';
+import AlertCenter from './components/AlertCenter';
 import ConsoleLayout from './components/ConsoleLayout';
 import ErrorBoundary from './components/ErrorBoundary';
 import Login from './components/Login';
@@ -33,7 +34,13 @@ export default function App() {
 
   // The credential stays in memory only: a reload asks again and keeps the current URL and its filters.
   if (!auth) return <Login onSubmit={login} error={loginError} />;
-  if (pathname === '/intro') return <ErrorBoundary><Suspense fallback={null}><IntroPage auth={auth} search={search} /></Suspense></ErrorBoundary>;
   if (pathname === '/') return null;
-  return <ConsoleLayout auth={auth} username={username} pathname={pathname} search={search} onLogout={() => setAuth('')} />;
+  // Real-time alerts on every signed-in screen (stage 4): one list and one poll shared by the intro and the console.
+  return (
+    <AlertCenter auth={auth} pathname={pathname}>
+      {pathname === '/intro'
+        ? <ErrorBoundary><Suspense fallback={null}><IntroPage auth={auth} search={search} /></Suspense></ErrorBoundary>
+        : <ConsoleLayout auth={auth} username={username} pathname={pathname} search={search} onLogout={() => setAuth('')} />}
+    </AlertCenter>
+  );
 }

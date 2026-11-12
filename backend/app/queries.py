@@ -342,3 +342,29 @@ def world_query():
     ip = world['src_field']
     return (f'search index={world["index"]} | eval geo_ip={ip} | where match(geo_ip,"^[0-9a-fA-F:.]+$") AND NOT ({_any_cidr("geo_ip", cidrs)})'
             ' | iplocation geo_ip | where isnotnull(lat) AND isnotnull(lon) | stats count max(_time) as last_seen by geo_ip Country lat lon | sort 0 -count | head 200')
+
+# Real-time alerts (P7-1 stage 4). One search per poll, run by the backend poller only (alerts.py), never by a browser.
+ALERT_ROW_LIMIT = 500
+
+def alert_query(index_earliest, index_latest):
+    """Suricata Priority 1 and 2 alerts indexed in [index_earliest, index_latest], grouped by (SID, source, minute).
+
+    The phrase filter cuts rows before the rex (checked equal to the priority test, measurement M2, 11-12). The common
+    rules apply: reply and outside-lab alerts (ids_scope) and system traffic are left out. Newest minutes first, so a
+    flood loses its oldest rows; 501 rows tell the poller that it was cut. The event time range is the caller's
+    earliest/latest (the checkpoint less the late-arrival allowance), so Splunk reads few buckets.
+    """
+    return ('search index=fiveeyes_ids sourcetype="suricata:syslog" ("Priority: 1" OR "Priority: 2")'
+            f' _index_earliest={int(index_earliest)} _index_latest={int(index_latest)}'
+            + EXTRACT + FW_FIELDS + NORMALIZE
+            + ' | where engine="suricata" AND (priority="1" OR priority="2") AND isnull(ids_scope) AND isnull(system_rule)'
+            + ' | eval minute=floor(_time/60)*60, sid_label=if(gid="1",sid,gid.":".sid)'
+            + ' | stats count min(_time) as first_seen max(_time) as last_seen'
+              ' latest(_raw) as sample_raw latest(_time) as sample_time latest(src_port) as src_port dc(src_port) as src_ports'
+              ' latest(n_dst) as dest_ip latest(dest_port) as dest_port'
+              ' count(eval(ids_action="Drop")) as drop_n count(eval(ids_action="wDrop")) as wdrop_n'
+              ' count(eval(ids_action="alert")) as alert_n'
+              ' latest(gid) as gid latest(sid) as sid latest(signature) as signature latest(priority) as priority'
+              ' latest(severity) as severity latest(threat_type) as threat_type max(fp) as fp latest(attacker_id) as attacker_id'
+              ' by sid_label n_src minute'
+            + f' | sort 0 -minute | head {ALERT_ROW_LIMIT + 1}')

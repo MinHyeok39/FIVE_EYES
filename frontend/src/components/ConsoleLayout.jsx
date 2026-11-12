@@ -1,10 +1,13 @@
 import {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {AlertTriangle, FileText} from 'lucide-react';
+import {api} from '../api';
+import {AlertBoundary} from './AlertCenter';
 import DetailModal from './DetailModal';
 import ErrorBoundary from './ErrorBoundary';
 import FilterBar from './FilterBar';
 import TopBar, {MENU} from './TopBar';
 import {ConsoleContext} from '../lib/console';
+import {alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
@@ -79,6 +82,17 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   };
   const openDetail = useCallback((row, isCross, extra) => setDetail({row, isCross, evidence: Boolean(extra?.evidence)}), []);
   const closeDetail = useCallback(() => setDetail(null), []);
+  // A real-time alert opens here (?alert=<id>, stage 4): its latest event, read back from Splunk, in the usual detail with
+  // the same source, same SID and ticket buttons. Declared after the reset above, so the detail is not cleared again.
+  const alertId = useMemo(() => new URLSearchParams(search).get('alert') || '', [search]);
+  useEffect(() => {
+    if (!alertId) return;
+    let live = true;
+    api(`/api/alerts/${encodeURIComponent(alertId)}/event`, auth)
+      .then(d => { if (live) setDetail(alertDetail(d.row)); })
+      .catch(e => { if (live) showToast(`경보 상세를 열지 못했습니다: ${e.message}`, 'warn'); });
+    return () => { live = false; };
+  }, [alertId, auth, showToast]);
 
   const states = Object.values(reports);
   const failure = states.find(s => s.error)?.error;
@@ -133,11 +147,14 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
           </Suspense>
         )}
         {detail && (
+          // The detail sits outside the page's boundary: an error in it shows one line with a close button, not a black app.
+          <AlertBoundary key={detail.row?.event_key || detail.row?._time} className="alert-error-modal" onClose={closeDetail}>
           <DetailModal
             detail={detail.row} isCross={detail.isCross} evidence={detail.evidence} onClose={closeDetail}
             onSameSource={src => { closeDetail(); go(EVENTS_PATH, {...filters, src}); }}
             onSameSid={row => { closeDetail(); go(EVENTS_PATH, filters, {source: 'fiveeyes_ids', q: sidTerm(row)}); }}
           />
+          </AlertBoundary>
         )}
       </div>
     </ConsoleContext.Provider>

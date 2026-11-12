@@ -25,6 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import analytics, daily_routes
+from .alerts import AlertPoller
 from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, nat_rows_query,
                       overview_queries, web_excluded_query, world_query)
 from .settings_rules import KST, OTHER, RULES
@@ -125,7 +126,18 @@ async def lifespan(app):
     async with httpx.AsyncClient(base_url=settings.splunk_url.rstrip('/'), verify=verify, headers=headers,
                                 auth=auth, timeout=httpx.Timeout(settings.splunk_search_timeout_seconds + 5, connect=5), trust_env=False) as client:
         app.state.splunk = client
-        yield
+        # Real-time alerts (stage 4): one poller for every tab. It searches only while /api/alerts is being asked.
+        app.state.alerts = None if settings.demo_mode else AlertPoller(search)
+        task = asyncio.create_task(app.state.alerts.run()) if app.state.alerts else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
 app = FastAPI(title='FIVE_EYES SOC', lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(','),
@@ -548,6 +560,33 @@ async def excluded_web(window):
 async def data_quality(view: View = Depends(view_params)):
     rows, (excluded, excluded_error) = await asyncio.gather(cube_data('cube', view.window), excluded_web(view.window))
     return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error))
+
+ALERT_ID = re.compile(r'[0-9a-f]{16}')
+
+@app.get('/api/alerts', dependencies=[Depends(analyst)])
+async def alerts(since: int = Query(0, ge=0)):
+    """Alerts changed after seq since, from memory: this route never searches Splunk. Asking it keeps the poller running."""
+    if settings.demo_mode:
+        return dict(mode='DEMO', seq=0, alerts=[], status=dict(state='demo', text='DEMO 모드: 경보 없음', gaps=[]))
+    poller = getattr(app.state, 'alerts', None)
+    if poller is None:
+        return dict(mode='LIVE', seq=0, alerts=[], status=dict(state='failed', text='경보 조회 실패 (조회기 없음)', gaps=[]))
+    poller.touch()
+    return poller.snapshot(since)
+
+@app.get('/api/alerts/{alert_id}/event', dependencies=[Depends(analyst)])
+async def alert_event(alert_id: str):
+    """The alert's latest event, read back from Splunk (one search, cached) as an event detail row with its ticket key."""
+    poller = getattr(app.state, 'alerts', None)
+    alert = poller.store.get(alert_id) if poller and ALERT_ID.fullmatch(alert_id) else None
+    if alert is None or not alert['sample_raw']:
+        raise HTTPException(404, '경보가 목록에 없습니다(최근 200건만 보관, 재시작하면 비워짐)')
+    key = make_event_key('fiveeyes_ids', alert['sample_time'], alert['sample_raw'])
+    try:
+        [(_, row)] = await verified_events([key])
+    except TicketError:
+        raise HTTPException(404, '경보의 대표 이벤트를 Splunk에서 다시 찾지 못했습니다')
+    return dict(row=dict(row, event_key=key))
 
 app.include_router(create_router(analyst, verified_events, parse_time, lambda: settings.demo_mode))
 app.include_router(daily_routes.create_router(analyst, report_rows, lambda: settings.demo_mode, lambda: settings.escalation_wait_minutes,
