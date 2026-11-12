@@ -1,0 +1,124 @@
+import {useMemo, useState} from 'react';
+import {apiSend} from '../api';
+import {useConsole} from '../lib/console';
+import {navigate} from '../lib/router';
+import {ticketHref} from '../lib/tickets';
+import {MDR_SEVERITIES, mdrAlertErrors, mdrAlertPayload, mdrTicketSeverity, mdrTitleDefault} from '../lib/mdr';
+
+const emptyAlert = () => ({detected_at: '', host_name: '', vendor_severity: 'low', detection_name: '', file_sha256: '', console_url: '', note: ''});
+
+/** The 2-2 fields of one analyst-entered detection. Errors show once the form has been submitted. */
+function AlertFields({alert, set, errors, show}) {
+  const bind = name => ({value: alert[name], onChange: e => set(name, e.target.value)});
+  const err = name => (show && errors[name] ? <small className="field-error" role="alert">{errors[name]}</small> : null);
+  return (
+    <>
+      <div className="form-row">
+        <label className="form-field">탐지 시각 (KST)<input type="datetime-local" step="1" required {...bind('detected_at')} />{err('detected_at')}</label>
+        <label className="form-field">단말 이름<input required maxLength={63} placeholder="예: TEST-PC01" {...bind('host_name')} />{err('host_name')}</label>
+      </div>
+      <div className="form-row">
+        <label className="form-field">심각도(벤더)
+          <select {...bind('vendor_severity')}>{Object.entries(MDR_SEVERITIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
+        </label>
+      </div>
+      <label className="form-field">탐지명 <span className="muted">콘솔의 Tactic &amp; Technique</span><input required maxLength={200} {...bind('detection_name')} />{err('detection_name')}</label>
+      <label className="form-field">파일 SHA256 <span className="muted">선택</span><input className="mono" maxLength={64} {...bind('file_sha256')} />{err('file_sha256')}</label>
+      <label className="form-field">콘솔 URL <span className="muted">선택 · Falcon 콘솔</span><input className="mono" maxLength={400} placeholder="https://falcon.us-2.crowdstrike.com/…" {...bind('console_url')} />{err('console_url')}</label>
+      <label className="form-field">메모 <span className="muted">선택</span><textarea rows={2} maxLength={1000} {...bind('note')} />{err('note')}</label>
+    </>
+  );
+}
+
+/** A new MDR ticket. No event_key: the analyst's console entry is the detection. The backend verifies again. */
+export function MdrTicketCreateForm({onCancel}) {
+  const {auth, search, showToast, ticketsChanged} = useConsole();
+  const [alert, setAlert] = useState(emptyAlert);
+  const [title, setTitle] = useState(''), [titleEdited, setTitleEdited] = useState(false);
+  const [severity, setSeverity] = useState(''), [severityEdited, setSeverityEdited] = useState(false);
+  const [assignee, setAssignee] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [show, setShow] = useState(false);
+
+  const errors = useMemo(() => mdrAlertErrors(alert), [alert]);
+  const titleValue = titleEdited ? title : mdrTitleDefault(alert.host_name, alert.detection_name);
+  const severityValue = severityEdited ? severity : mdrTicketSeverity(alert.vendor_severity);
+  const invalid = Object.keys(errors).length > 0 || !titleValue.trim();
+  const set = (name, value) => setAlert(a => ({...a, [name]: value}));
+
+  async function submit(e) {
+    e.preventDefault();
+    setShow(true);
+    if (invalid) return;
+    setBusy(true);
+    setError('');
+    try {
+      const made = await apiSend('/api/tickets/mdr', auth, 'POST',
+        {title: titleValue, severity: severityValue, assignee, mdr_alerts: [mdrAlertPayload(alert)]});
+      ticketsChanged();
+      showToast(`MDR 티켓 ${made.ticket.id} 등록`);
+      navigate(ticketHref(made.ticket.id, search));
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="ticket-form mdr-form" onSubmit={submit}>
+      <h3>MDR 탐지 등록 <span className="muted">MDR(SK쉴더스) · CrowdStrike Falcon</span></h3>
+      <label className="form-field">제목<input required maxLength={200} value={titleValue} onChange={e => { setTitleEdited(true); setTitle(e.target.value); }} /></label>
+      <div className="form-row">
+        <label className="form-field">심각도
+          <select value={severityValue} onChange={e => { setSeverityEdited(true); setSeverity(e.target.value); }}>
+            {['critical', 'high', 'medium', 'low'].map(k => <option key={k} value={k}>{MDR_SEVERITIES[k].label}</option>)}
+          </select>
+        </label>
+        <label className="form-field">담당<input maxLength={64} value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름 (선택)" /></label>
+      </div>
+      <AlertFields alert={alert} set={set} errors={errors} show={show} />
+      {error && <p className="load-error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <button type="button" onClick={onCancel}>취소</button>
+        <button className="primary" disabled={busy || invalid}>{busy ? '등록 중…' : '등록'}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Append one more MDR detection to an existing ticket. */
+export function MdrAlertAddForm({ticketId, onDone, onCancel}) {
+  const {auth, showToast} = useConsole();
+  const [alert, setAlert] = useState(emptyAlert);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [show, setShow] = useState(false);
+  const errors = useMemo(() => mdrAlertErrors(alert), [alert]);
+  const invalid = Object.keys(errors).length > 0;
+  const set = (name, value) => setAlert(a => ({...a, [name]: value}));
+
+  async function submit(e) {
+    e.preventDefault();
+    setShow(true);
+    if (invalid) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiSend(`/api/tickets/${ticketId}/mdr-alerts`, auth, 'POST', {mdr_alerts: [mdrAlertPayload(alert)]});
+      showToast('단말 탐지 추가');
+      onDone();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="ticket-form mdr-form" onSubmit={submit}>
+      <h4>단말 탐지 추가 <span className="muted">Falcon 콘솔 기준</span></h4>
+      <AlertFields alert={alert} set={set} errors={errors} show={show} />
+      {error && <p className="load-error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <button type="button" onClick={onCancel}>취소</button>
+        <button className="primary" disabled={busy || invalid}>{busy ? '추가 중…' : '추가'}</button>
+      </div>
+    </form>
+  );
+}

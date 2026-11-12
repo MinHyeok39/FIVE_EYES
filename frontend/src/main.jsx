@@ -6,6 +6,7 @@ import '@fontsource/roboto-mono/400.css';
 import '@fontsource/roboto-mono/500.css';
 import './styles/tokens.css';
 import './style.css';
+import './styles/mdr.css';
 import App from './App';
 
 createRoot(document.getElementById('root')).render(<App />);

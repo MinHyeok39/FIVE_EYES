@@ -4,11 +4,13 @@ import {apiSend} from '../api';
 import CertCard from '../components/CertCard';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
+import MdrCard from '../components/MdrCard';
 import Panel, {Load} from '../components/Panel';
 import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, stageNote, ticketRules} from '../lib/tickets';
+import {evidenceEmptyNotice} from '../lib/mdr';
 import {useApi} from '../lib/useApi';
 
 function Stages({ticket, history, escalation}) {
@@ -132,7 +134,7 @@ function Timeline({history}) {
 
 function TicketBody({data, ticketId, onDetail, reload, setError}) {
   const {auth} = useConsole();
-  const {ticket, events, history, response_requests: requests, escalation} = data;
+  const {ticket, events, mdr_alerts: mdrAlerts = [], history, response_requests: requests, escalation} = data;
   const rules = ticketRules(ticket, requests);
   const base = `/api/tickets/${ticketId}`;
   /** Runs a change, then shows the record as stored. Returns whether it worked. */
@@ -155,8 +157,11 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
         {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}
       </Panel>
       <Panel title="근거 이벤트" subtitle={`${events.length}건 · 티켓에 저장된 스냅샷`}>
-        <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
+        {events.length
+          ? <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
+          : <p className="empty small">{evidenceEmptyNotice(ticket)}</p>}
       </Panel>
+      <MdrCard ticketId={ticketId} alerts={mdrAlerts} editable={rules.editable} reload={reload} />
       <div className="ticket-grid">
         <BasicPanel ticket={ticket} rules={rules} run={run} />
         <VerdictPanel ticket={ticket} rules={rules} run={run} />

@@ -1,0 +1,35 @@
+/* MDR-1: 단말 탐지(MDR) 전용 스타일. 공통 style.css와 분리해 콘솔 세션과의 충돌을 줄인다.
+   색·간격·반경은 tokens.css의 변수를 그대로 쓴다(새 토큰 없음). */
+
+/* 상세의 단말 탐지(MDR) 표 */
+.mdr-table .mdr-detection {
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* SHA256 앞 12자 — 누르면 전체 복사 */
+.sha-copy {
+  min-height: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--sep);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-1);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sha-copy:hover { border-color: var(--accent); color: var(--accent); }
+
+.mdr-add { margin-top: 8px; }
+
+/* 등록·추가 폼: 입력 검증 메시지 */
+.mdr-form .field-error {
+  display: block;
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 12px;
+}
+.mdr-form h3,
+.mdr-form h4 { margin: 0 0 4px; }

@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {apiSend} from '../api';
 import {kstText, requestSummary} from '../lib/tickets';
+import {blockTargetPlaceholder} from '../lib/mdr';
 import Panel from './Panel';
 import {RequestBadge} from './TicketBadges';
 
@@ -64,7 +65,7 @@ export default function ResponsePanel({requests, rules, ticket, run, auth}) {
       )}
       {rules.requestBlock ? <p className="form-note">{rules.requestBlock}</p> : showForm ? (
         <form className="ticket-form" onSubmit={e => { e.preventDefault(); request(false); }}>
-          <label className="form-field">차단 요청 IP<input className="mono" required autoFocus={adding} maxLength={45} value={target} onChange={e => setTarget(e.target.value)} placeholder={ticket.primary_src || '10.10.10.100'} /></label>
+          <label className="form-field">차단 요청 IP<input className="mono" required autoFocus={adding} maxLength={45} value={target} onChange={e => setTarget(e.target.value)} placeholder={blockTargetPlaceholder(ticket)} /></label>
           <label className="form-field">사유<textarea rows={2} required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
           {warning && <div className="warning" role="alert">{warning}</div>}
           <div className="form-actions">
