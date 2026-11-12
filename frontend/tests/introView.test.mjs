@@ -80,12 +80,12 @@ test('victim rows are unchanged', () => {
 });
 
 // 10-7 changed the response status rows ("대응 현황", was "방어 계층"): no L1-L3 prefix, and the intro leaves out the web
-// 4xx/5xx row. Counts and their basis are the API's, as before; the Snort row stays.
-test('response status rows: four rows without the L prefix or the web row, same counts and basis', () => {
-  const expected = before.layers(funnel).filter((_, i) => funnel.layers[i].id !== 'l4_web_error')
+// 4xx/5xx row. 10-10 leaves out the Snort row too. Counts and their basis are the API's, as before.
+test('response status rows: three rows without the L prefix, the web row or the Snort row, same counts and basis', () => {
+  const expected = before.layers(funnel).filter((_, i) => !['l4_web_error', 'l2_snort'].includes(funnel.layers[i].id))
     .map(r => ({...r, label: r.label.replace(/^L\d /, '')}));
   assert.deepEqual(pick(layerRows(funnel), ['label', 'value', 'title']), expected);
-  assert.deepEqual(layerRows(funnel).map(r => r.label), ['방화벽 차단', 'Snort 경계 탐지', 'Suricata 내부 탐지', 'Suricata Drop 판정']);
+  assert.deepEqual(layerRows(funnel).map(r => r.label), ['방화벽 차단', 'Suricata 내부 탐지', 'Suricata Drop 판정']);
   assert.ok(layerRows(funnel).every(r => !/^L\d/.test(r.label)));
 });
 
@@ -105,7 +105,8 @@ test('bars compare a row with the first row of its own list; the NAT row and the
 });
 
 test('every defence layer has a strip colour from the existing chart colours', () => {
-  assert.deepEqual(layerRows(funnel).map(r => r.color), funnel.layers.filter(l => l.id !== 'l4_web_error').map(l => LAYER_COLORS[l.id]));
+  assert.deepEqual(layerRows(funnel).map(r => r.color), funnel.layers.filter(l => !['l4_web_error', 'l2_snort'].includes(l.id)).map(l => LAYER_COLORS[l.id]));
+  assert.equal(funnel.layers.length, 5, 'the API answer itself is left as it is (console, reports)');
   assert.ok(layerRows(funnel).every(r => /^#[0-9A-F]{6}$/i.test(r.color)));
 });
 
@@ -134,15 +135,16 @@ test('Top3 cuts the attackers to three plus the NAT row and the attack names to 
   assert.equal(attackerRows(attackers, 3).length, 3, 'fewer than three addresses: all of them and the NAT row');
 });
 
-test('the check sizes get the decided layouts (1920x1080 is 1075px high in the team lead Chrome)', () => {
-  const at = (size, h) => { const l = introLayout(size, h); return `${l.layout}/${l.top}`; };
-  assert.equal(at('compact', 680), 'classic/5'); // 1280x680
-  assert.equal(at('compact', 800), 'column/3'); // 1280x800
-  assert.equal(at('default', 900), 'column/3'); // 1440x900
-  assert.equal(at('default', 936), 'column/3'); // 1920x936
-  assert.equal(at('large', 1075), 'column/3'); // 1920x1080
-  assert.equal(at('large', 1080), 'column/3', 'one spare pixel short of Top5 by far');
-  assert.equal(at('stacked', 600), 'classic/5');
+// 10-10: three status strips (Snort removed), so the column needs 27 / 30 / 36 px less and 1920x1080 takes Top5.
+test('the check sizes get the decided layouts (1906x1075 is the team lead Chrome full screen)', () => {
+  const at = (size, h) => { const l = introLayout(size, h); return `${l.layout}/${l.top}/${l.spare ?? '-'}`; };
+  assert.equal(at('large', 1080), 'column/5/42'); // 1920x1080
+  assert.equal(at('large', 1075), 'column/5/37'); // 1906x1075
+  assert.equal(at('default', 936), 'column/3/134'); // 1920x936: Top5 would leave 14px, under 24
+  assert.equal(at('default', 900), 'column/3/98'); // 1440x900
+  assert.equal(at('compact', 800), 'column/3/41'); // 1280x800
+  assert.equal(at('compact', 680), 'classic/5/-187'); // 1280x680: spare against Top5; Top3 would need 79px more
+  assert.equal(at('stacked', 600), 'classic/5/-');
 });
 
 test('the switch points are the column heights with the 24px spare for Top5', () => {
@@ -153,6 +155,6 @@ test('the switch points are the column heights with the 24px spare for Top5', ()
     assert.equal(introLayout(size, three).layout, 'column', size);
     assert.equal(introLayout(size, three - 1).layout, 'classic', size);
   }
-  assert.deepEqual([918, 786, 976, 832, 1098, 930].map(String), Object.values(INTRO_COLUMN).flatMap(({top, top5, top3}) =>
+  assert.deepEqual([891, 759, 946, 802, 1062, 894].map(String), Object.values(INTRO_COLUMN).flatMap(({top, top5, top3}) =>
     [top + INTRO_FOOT + top5 + TOP5_SPARE, top + INTRO_FOOT + top3]).map(String));
 });

@@ -10,8 +10,9 @@ export const NAT_TITLE = 'NAT로 공격자를 구분할 수 없는 건수. 순�
 
 // Response status ("대응 현황") strips: the colours the console charts already use for the same source.
 export const LAYER_COLORS = {l1_block: CHART.block, l2_snort: CHART.snort, l3_suricata: CHART.suricata, l3_drop: VERDICT_COLORS.Drop};
-// The intro leaves out the web 4xx/5xx layer (10-7); the console, the API and the reports keep it.
-export const INTRO_HIDDEN_LAYERS = ['l4_web_error'];
+// The intro leaves out the web 4xx/5xx layer (10-7) and the Snort perimeter layer (10-10); the console, the API, the reports
+// and the accumulated total keep them.
+export const INTRO_HIDDEN_LAYERS = ['l4_web_error', 'l2_snort'];
 
 export function topAttacks(data, limit = 5) {
   const grouped = new Map();
@@ -60,7 +61,7 @@ export function splitTileLabel(label) {
 
 /**
  * The response status rows. Layers log different things (events, alerts, requests), so they get a colour strip and no bar
- * length (decision B-2). Named without the L1-L3 prefix and without the web 4xx/5xx row (10-7).
+ * length (decision B-2). Named without the L1-L3 prefix, without the web 4xx/5xx row (10-7) and the Snort row (10-10).
  */
 export function layerRows(data) {
   return data.layers.filter(l => !INTRO_HIDDEN_LAYERS.includes(l.id))
@@ -76,14 +77,15 @@ export function introDelta(card) {
 /**
  * The right column of 10-9: accumulated events with the response status, attacker IPs, victim IPs, attack names, then the
  * console button. Height it needs at each size step of the intro CSS (style.css media queries), worked out from the CSS
- * values: panel padding and heading, the total, the four status strips, rows, the victim tiles, the 36px button and four
- * 12px gaps. Basis: attackers 6 rows (Top5 + NAT) and attack names 5; Top3: attackers 3 + NAT, attack names 3. The column
- * runs from top to INTRO_FOOT above the bottom of the window. Calculation: ~/fe-notes/ref/p109_calc/heights.py.
+ * values: panel padding and heading, the total, the three status strips (10-10: Snort strip removed), rows, the victim
+ * tiles, the 36px button and four 12px gaps. Basis: attackers 6 rows (Top5 + NAT) and attack names 5; Top3: attackers 3 +
+ * NAT, attack names 3. The column runs from top to INTRO_FOOT above the bottom of the window.
+ * Calculation: ~/fe-notes/ref/p1010_calc/heights.py (10-9 with four strips: p109_calc, 846/738, 900/780, 1018/874).
  */
 export const INTRO_COLUMN = {
-  compact: {top: 12, top5: 846, top3: 738},
-  default: {top: 16, top5: 900, top3: 780},
-  large: {top: 20, top5: 1018, top3: 874},
+  compact: {top: 12, top5: 819, top3: 711},
+  default: {top: 16, top5: 870, top3: 750},
+  large: {top: 20, top5: 982, top3: 838},
 };
 export const INTRO_FOOT = 36;
 // Top5 only with this much to spare, so a few pixels of font difference never push the button off the column.
