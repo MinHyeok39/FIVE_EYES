@@ -671,3 +671,21 @@ def test_preview_reads_tickets_without_writing(live_client, monkeypatch):
     assert report['today'] is True and report['compare_label'] == '전일 동시간대'
     assert by_id(report, 'tickets')['values']['created']['value'] == 1
     assert store.day_records('9999-12-31T00:00:00+09:00') == before
+
+
+# P7-1 stage 4 commit B: IDS engine start and stop notices (no SID) leave the report's numbers, like the dashboard's.
+def ids_notice(t, raw, sourcetype='suricata:syslog'):
+    return normalize(dict(index='fiveeyes_ids', _time=str(t), sourcetype=sourcetype, engine=sourcetype.split(':')[0], ids_action='alert', _raw=raw))
+
+
+def test_engine_notices_do_not_move_the_report():
+    day = [ids(START + i, '1000101', 'CUSTOM WEB SQLi', ARTEX, VICTIM, action='Drop') for i in range(4)]
+    notices = [ids_notice(START + 100, 'SuricataStartup[89532]: INFO [Suricata] START for OPT1_IPS_suricata(55378_em1)...'),
+               ids_notice(START + 100, 'SnortStartup[66822]: INFO [Snort] START for WAN_IDS(em0)...', 'snort:syslog'),
+               ids_notice(START + 200, 'snort[66822]: *** Caught Term-Signal', 'snort:syslog')]
+    p = period()
+    plain, noisy = build(day, [], p), build(day + notices, [], p)
+    for section in ('detect', 'top_signatures', 'top_attackers'):
+        assert by_id(noisy, section) == by_id(plain, section), section
+    rows = {r[0]: r for r in by_id(noisy, 'detect')['tables'][0]['rows']}
+    assert rows['IDS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '4' and 'IDS 경보 — Snort' not in rows

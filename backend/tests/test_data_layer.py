@@ -516,9 +516,9 @@ def test_screen_apis_share_one_cube_search(live_client):
     splunk(handler)
     for path in ('/api/funnel', '/api/data-quality', '/api/funnel?exclude_system=false', '/api/funnel?attacker=kali&iface=em0&engine=snort&type=XSS&src=10.10.10.100'):
         assert live_client.get(path, headers=AUTH).status_code == 200
-    # The data quality panel adds one small count of the web lines the dashboard leaves out.
-    cube = [c for c in calls if not c.startswith('search index=fiveeyes_web NOT ')]
-    assert len(cube) == 1 and len(calls) == 2
+    # The data quality panel adds two small counts: the web lines and the IDS engine notices the dashboard leaves out.
+    cube = [c for c in calls if not c.startswith('search index=fiveeyes_web NOT ') and not c.endswith('| where isnull(sid) | stats count min(_time) as first_seen max(_time) as last_seen by sourcetype')]
+    assert len(cube) == 1 and len(calls) == 3
 
 
 def test_every_search_sends_a_time_range(live_client):
@@ -1079,7 +1079,7 @@ def test_data_quality_shows_excluded_web_lines(live_client):
     splunk(handler)
     body = live_client.get('/api/data-quality', headers=AUTH).json()
     assert body['excluded_web']['total'] == 130 and 'apache_error' in body['excluded_web']['text'] and '9시간' in body['excluded_web']['text']
-    assert len(seen) == 2
+    assert len(seen) == 3
 
 
 def test_data_quality_survives_a_failed_excluded_count(live_client):
@@ -1094,3 +1094,26 @@ def test_data_quality_survives_a_failed_excluded_count(live_client):
 
 def test_demo_data_quality_has_no_excluded_web(demo_client):
     assert demo_client.get('/api/data-quality', headers=AUTH).json()['excluded_web'] == dict(total=0, sourcetypes=[], text=None, error=None)
+
+
+# P7-1 stage 4 commit B: the IDS engine notices left out of the counts get their own line, and a failure costs only that line.
+def test_data_quality_counts_the_ids_engine_notices(live_client):
+    def handler(request):
+        spl = sent_search(request)['search'][0]
+        if spl.endswith('| where isnull(sid) | stats count min(_time) as first_seen max(_time) as last_seen by sourcetype'):
+            return httpx.Response(200, text=jsonl([dict(sourcetype='suricata:syslog', count='4', first_seen='1793955474', last_seen='1794450890'),
+                                                   dict(sourcetype='snort:syslog', count='5', first_seen='1793955474', last_seen='1794459553')]))
+        return httpx.Response(200, text=jsonl([]))
+    splunk(handler)
+    body = live_client.get('/api/data-quality', headers=AUTH).json()
+    assert body['excluded_ids']['total'] == 9 and body['excluded_ids']['text'] == '9건 제외'
+
+
+def test_data_quality_survives_a_failed_notice_count(live_client):
+    def handler(request):
+        if sent_search(request)['search'][0].endswith('by sourcetype') and 'isnull(sid)' in sent_search(request)['search'][0]:
+            return httpx.Response(500)
+        return httpx.Response(200, text=jsonl([]))
+    splunk(handler)
+    r = live_client.get('/api/data-quality', headers=AUTH)
+    assert r.status_code == 200 and r.json()['excluded_ids']['text'].startswith('확인 실패')

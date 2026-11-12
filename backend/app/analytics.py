@@ -593,7 +593,17 @@ def excluded_web(rows, error=None):
     return dict(total=total, sourcetypes=items, text=f'{total:,}건({", ".join(notes)})' if total else None, error=None)
 
 
-def data_quality(cube, missing, web_left_out=(), web_left_out_error=None):
+def excluded_ids_notices(rows, error=None):
+    """IDS engine start and stop notices (no SID) left out of every detection count, shown so the gap is visible."""
+    if error is not None:
+        return dict(total=None, sourcetypes=[], last_seen=None, text=f'확인 실패 ({error})', error=error)
+    items = sorted((dict(sourcetype=r.get('sourcetype'), count=count(r)) for r in rows or ()), key=lambda x: (-x['count'], str(x['sourcetype'])))
+    total = sum(i['count'] for i in items)
+    last = max((float(r['last_seen']) for r in rows or () if r.get('last_seen') not in (None, '', NONE)), default=None)
+    return dict(total=total, sourcetypes=items, last_seen=last, text=f'{total:,}건 제외' if total else None, error=None)
+
+
+def data_quality(cube, missing, web_left_out=(), web_left_out_error=None, ids_notices=(), ids_notices_error=None):
     def source(key, label, rows, last_label):
         n = total(rows)
         ok = total(r for r in rows if str(r.get('parsed')) == '1')
@@ -624,4 +634,5 @@ def data_quality(cube, missing, web_left_out=(), web_left_out_error=None):
                 ids_flags=dict(false_positive_suspect=total(r for r in ids_rows if str(r.get('fp')) == '1'),
                                system_candidate=total(r for r in ids_rows if str(r.get('candidate')) == '1')),
                 excluded_web=excluded_web(web_left_out, web_left_out_error),
+                excluded_ids=excluded_ids_notices(ids_notices, ids_notices_error),
                 note='세 인덱스의 데이터만으로 계산. IDS는 경보가 있을 때만 기록되므로 경보가 없다고 수신이 끊긴 것은 아님')

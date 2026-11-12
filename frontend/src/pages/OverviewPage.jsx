@@ -167,6 +167,7 @@ export function DataQuality({state}) {
         <span><b>출발지 불명(NAT)</b> Suricata의 {pct(d.nat_unknown.suricata_rate)}</span>
         <span title={d.excluded_system.rules.map(r => `${r.label} ${num(r.count)}`).join(' · ')}><b>제외된 시스템 이벤트</b> {num(d.excluded_system.total)}건</span>
         {d.excluded_web?.text && <span title={d.excluded_web.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`).join(' · ') || undefined}><b>웹 인덱스에서 제외한 sourcetype</b> {d.excluded_web.text}</span>}
+        {d.excluded_ids?.text && <span title={['SID 없는 엔진 시작·정지 알림 줄. 탐지 집계·Top·경보에서 제외', ...d.excluded_ids.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`)].join(' · ')}><b>IDS 엔진 알림(시작·정지)</b> {d.excluded_ids.text}</span>}
       </div>
     )}</Load>
   );

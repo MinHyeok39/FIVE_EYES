@@ -26,8 +26,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from . import analytics, daily_routes
 from .alerts import AlertPoller
-from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, nat_rows_query,
-                      overview_queries, web_excluded_query, world_query)
+from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_query, event_query, evidence_query, feed_query, ids_notice_query,
+                      nat_rows_query, overview_queries, web_excluded_query, world_query)
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
 from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, parse_event_key
@@ -556,10 +556,20 @@ async def excluded_web(window):
     except HTTPException as error:
         return None, str(error.detail)
 
+async def ids_notices(window):
+    """(rows, error) for the IDS engine notices left out of the counts. A failure costs this one line, not the panel."""
+    if settings.demo_mode:
+        return [], None
+    try:
+        return await dataset('ids_notices', window, ids_notice_query()), None
+    except HTTPException as error:
+        return None, str(error.detail)
+
 @app.get('/api/data-quality', dependencies=[Depends(analyst)])
 async def data_quality(view: View = Depends(view_params)):
-    rows, (excluded, excluded_error) = await asyncio.gather(cube_data('cube', view.window), excluded_web(view.window))
-    return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error))
+    rows, (excluded, excluded_error), (notices, notices_error) = await asyncio.gather(
+        cube_data('cube', view.window), excluded_web(view.window), ids_notices(view.window))
+    return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error, notices, notices_error))
 
 ALERT_ID = re.compile(r'[0-9a-f]{16}')
 

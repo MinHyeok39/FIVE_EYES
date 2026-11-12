@@ -203,8 +203,13 @@ def _normalize_spl():
         + ''', status_class=if(index="fiveeyes_web" AND isnotnull(http_status),substr(http_status,1,1)."xx",null())''')
 
 NORMALIZE = _normalize_spl()
-PARSED_FULL = BASE + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
-PARSED_IDS = 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + FW_FIELDS + NORMALIZE
+# IDS lines without a SID are engine notices, not detections: SnortStartup/SuricataStartup "START for ..." when pfSense
+# starts the engines, Snort's "*** Caught Term-Signal" when it stops (11-12: all 8 SID-less lines of 7 days were such
+# notices). They are left out of every count, Top list and alert built on these bases; the data quality panel counts them
+# (ids_notice_query). The event screens still list every line.
+IDS_NOTICE_OUT = ' | where NOT (index="fiveeyes_ids" AND isnull(sid))'
+PARSED_FULL = BASE + SNORT_DEDUP + EXTRACT + IDS_NOTICE_OUT + FW_FIELDS + NORMALIZE
+PARSED_IDS = 'search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + IDS_NOTICE_OUT + FW_FIELDS + NORMALIZE
 PARSED_FW = 'search index=fiveeyes_fw' + EXTRACT + FW_FIELDS + NORMALIZE
 PARSED_WEB = 'search ' + INDEX_TERMS['fiveeyes_web'] + EXTRACT + FW_FIELDS + NORMALIZE
 
@@ -258,7 +263,7 @@ def group_rows(name, rows, span=0):
     wanted = {'sid_table': 'fiveeyes_ids', 'ids_ts': 'fiveeyes_ids', 'fw_cube': 'fiveeyes_fw', 'web_cube': 'fiveeyes_web'}.get(name)
     fields = spec['by'].split()
     for row in rows:
-        if (wanted and row.get('index') != wanted) or not keep(row) or not is_dashboard_row(row):
+        if (wanted and row.get('index') != wanted) or not keep(row) or not is_dashboard_row(row) or is_ids_notice(row):
             continue
         epoch = float(row['_time'])
         values = dict(row, bucket=str(int(epoch // span * span)) if span else None)
@@ -271,6 +276,10 @@ def group_rows(name, rows, span=0):
 def is_dashboard_row(row):
     """Python side of INDEX_TERMS: a web line of another sourcetype is never read."""
     return row.get('index') != 'fiveeyes_web' or row.get('sourcetype') in RULES.web_sourcetypes
+
+def is_ids_notice(row):
+    """Python side of IDS_NOTICE_OUT: an IDS line without a SID (engine start or stop notice)."""
+    return row.get('index') == 'fiveeyes_ids' and row.get('sid') in (None, '', '-')
 
 def filter_where(filters):
     tests = []
@@ -332,6 +341,11 @@ def evidence_query(keys):
             + EXTRACT + FW_FIELDS + NORMALIZE
             + ' | eventstats count as occurrences by index evidence_sec evidence_sha | dedup index evidence_sec evidence_sha'
             + f' | head {len(keys) + 1} | eval epoch=_time | table ' + EVENT_TABLE + PARSED_TABLE + ' evidence_sha occurrences')
+
+def ids_notice_query():
+    """IDS engine notices (lines without a SID) left out of the counts, by sourcetype, for the data quality panel."""
+    return ('search index=fiveeyes_ids' + SNORT_DEDUP + EXTRACT + ' | where isnull(sid)'
+            ' | stats count min(_time) as first_seen max(_time) as last_seen by sourcetype')
 
 def web_excluded_query():
     """Web index lines the dashboard leaves out, by sourcetype: shown on the data quality panel so nothing is dropped silently."""

@@ -131,6 +131,8 @@ sudo systemctl start five-eyes-soc
 - 조회 회차와 검색 시간은 서비스 로그에 `alerts poll N ok: 0.123s, rows …` 한 줄씩 남습니다(부하 측정용).
 - 화면 문구는 `30초마다 확인 · 최대 약 1분 지연`입니다(인트로·콘솔). 인트로 최근 경보 목록은 최근 1시간만 보이고, 콘솔 종 목록은 서버 기동 후 최근 200건입니다. 요청 내용은 경보 원문 한 줄을 텍스트로만 200자까지 보여 줍니다.
 
+SID가 없는 IDS 줄(pfSense의 `SnortStartup`·`SuricataStartup` 시작 알림, Snort 정지 때의 `*** Caught Term-Signal`)은 탐지 아님으로 보고 모든 집계·Top·경보에서 뺍니다(일일 보고서 수치 포함). 데이터 품질 줄에 `IDS 엔진 알림(시작·정지) n건 제외`로 표시하고, 이벤트 탐색 목록에는 그대로 남깁니다.
+
 개발 시 백엔드는 8001로 실행하고 별도 터미널에서 `cd frontend && npx --yes pnpm@10.34.9 dev`를 실행합니다. Vite 5173이 `/api`만 백엔드로 프록시합니다. Splunk 자격증명은 Vite가 읽지 않습니다.
 
 ## 데모 확인
