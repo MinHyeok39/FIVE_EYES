@@ -530,6 +530,7 @@ def test_unknown_ticket_is_404(api):
 
 ROUTES = [('get', '/api/tickets'), ('get', '/api/tickets/stats'), ('get', '/api/tickets/FE-20261106-001'), ('get', '/api/tickets/FE-20261106-001/report'),
           ('post', '/api/tickets'), ('patch', '/api/tickets/FE-20261106-001'), ('patch', '/api/response-requests/1')]
+ROUTES += [('post', '/api/tickets/mdr'), ('post', '/api/tickets/FE-20261106-001/mdr-alerts')]
 ROUTES += [('post', f'/api/tickets/FE-20261106-001/{a}') for a in ('status', 'comments', 'events', 'response-requests', 'escalate', 'cert-reply', 'close', 'reopen')]
 
 @pytest.mark.parametrize('method,path', ROUTES)
@@ -1200,7 +1201,7 @@ def test_migration_fills_times_from_history(tmp_path):
     conn.commit()
     conn.close()
     new = TicketStore(data)
-    assert new.migrate() == 2
+    assert new.migrate() == 3
     conn = sqlite3.connect(new.path)
     assert conn.execute("SELECT escalated_at, cert_reply_at, cert_ack_at, updated_at FROM tickets WHERE id='FE-1'").fetchone() == ('E2', 'R1', None, 'u')
     assert conn.execute("SELECT escalated_at, cert_reply_at FROM tickets WHERE id='FE-2'").fetchone() == (None, None)
@@ -1256,7 +1257,7 @@ def test_id_format_and_daily_numbers(api):
     assert re.fullmatch(r'FE-\d{8}-001', ids[0]) and ids[1].endswith('-002')
     conn = sqlite3.connect(api.db)
     assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 2
+    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 3
     conn.close()
 
 
@@ -1281,6 +1282,15 @@ def write_migration(folder, name, sql):
     (folder / name).write_text(sql, encoding='utf8')
 
 
+def insert_ticket(store, tid='FE-1'):
+    """A ticket row by raw SQL: these migration tests run against a synthetic schema lineage, so store.create()
+    (which reads back the full current schema) does not apply. Only that a row survives the migration matters here."""
+    conn = sqlite3.connect(store.path)
+    conn.execute("INSERT INTO tickets (id, title, severity, created_by, created_at, updated_at) VALUES (?, 't', 'low', 'analyst', 'c', 'u')", (tid,))
+    conn.commit()
+    conn.close()
+
+
 @pytest.fixture
 def migrations(tmp_path):
     folder = tmp_path / 'migrations'
@@ -1293,7 +1303,7 @@ def test_new_migration_backs_up_first_and_keeps_data(tmp_path, migrations):
     data = tmp_path / 'data'
     store = TicketStore(data, migrations)
     assert store.migrate() == 1
-    store.create(dict(title='t', severity='low'), [], 'analyst')
+    insert_ticket(store)
     write_migration(migrations, '0002_add_note.sql', 'ALTER TABLE tickets ADD COLUMN extra TEXT;')
     assert store.migrate() == 2 and store.schema_version() == 2
     assert store.list()['total'] == 1
@@ -1310,7 +1320,7 @@ def test_failed_migration_changes_nothing(tmp_path, migrations):
     data = tmp_path / 'data'
     store = TicketStore(data, migrations)
     store.migrate()
-    store.create(dict(title='t', severity='low'), [], 'analyst')
+    insert_ticket(store)
     write_migration(migrations, '0002_bad.sql', 'ALTER TABLE tickets ADD COLUMN half TEXT;\nTHIS IS NOT SQL;')
     with pytest.raises(sqlite3.Error):
         store.migrate()
@@ -1342,3 +1352,161 @@ def test_unusable_storage_disables_tickets_only(monkeypatch, tmp_path):
         r = c.get('/api/tickets', headers=AUTH)
         assert r.status_code == 503 and r.json()['code'] == 'store_unavailable'
         assert c.get('/api/health', headers=AUTH).status_code == 200
+
+
+# ---- MDR (endpoint / CrowdStrike Falcon) detections, entered by the analyst
+
+MDR_HOST = 'SSLC2'
+MDR_SHA = 'a' * 64
+MDR_CONSOLE = 'https://falcon.us-2.crowdstrike.com/activity-v2/detections/abcdef'
+MDR_DETECTION = 'Defense Evasion via crowdstrike_sample_detection'
+
+
+def mdr_alert(**over):
+    base = dict(detected_at='2026-11-12T15:39:36', host_name=MDR_HOST, vendor_severity='low',
+                detection_name=MDR_DETECTION, file_sha256=MDR_SHA, console_url=MDR_CONSOLE, note='승인된 시험 탐지')
+    base.update(over)
+    return base
+
+
+def create_mdr(c, alerts=None, **fields):
+    body = dict(title='단말 탐지 시험', severity='low', mdr_alerts=alerts or [mdr_alert()])
+    body.update(fields)
+    r = c.post('/api/tickets/mdr', headers=WRITE, json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_existing_network_tickets_carry_source_network(api):
+    tid = create(api)
+    assert detail(api, tid)['ticket']['source'] == 'network'
+    assert api.get('/api/tickets', headers=AUTH).json()['rows'][0]['source'] == 'network'
+
+
+def test_mdr_ticket_is_created_without_an_event_key_and_never_touches_splunk(api):
+    body = create_mdr(api)
+    t = body['ticket']
+    assert t['source'] == 'mdr' and t['primary_src'] is None and t['primary_dst'] == MDR_HOST
+    alert = body['mdr_alerts'][0]
+    assert alert['host_name'] == MDR_HOST and alert['entered_by'] == 'analyst' and alert['file_sha256'] == MDR_SHA
+    assert not api.splunk.calls  # the MDR path runs no Splunk search at all
+
+
+def test_network_create_still_requires_an_event_key_and_mdr_is_the_only_keyless_source(api):
+    r = api.post('/api/tickets', headers=WRITE, json=dict(title='t', severity='low'))
+    assert r.status_code == 422 and not api.splunk.calls
+    assert api.post('/api/tickets/mdr', headers=WRITE, json=dict(title='t', mdr_alerts=[mdr_alert()])).status_code == 201
+
+
+def test_uppercase_sha256_is_stored_lowercase(api):
+    alert = create_mdr(api, alerts=[mdr_alert(file_sha256='A' * 64)])['mdr_alerts'][0]
+    assert alert['file_sha256'] == 'a' * 64
+
+
+def test_optional_mdr_fields_may_be_omitted(api):
+    alert = create_mdr(api, alerts=[mdr_alert(file_sha256=None, console_url=None, note=None)])['mdr_alerts'][0]
+    assert alert['file_sha256'] is None and alert['console_url'] is None and alert['note'] is None
+
+
+@pytest.mark.parametrize('over,code', [
+    (dict(host_name=''), None), (dict(host_name='bad host'), 'invalid_host'), (dict(host_name='x' * 64), None),
+    (dict(vendor_severity='sev5'), None),
+    (dict(detection_name=''), None), (dict(detection_name='x' * 201), None),
+    (dict(file_sha256='zz'), 'invalid_sha256'), (dict(file_sha256='a' * 63), 'invalid_sha256'),
+    (dict(console_url='https://evil.test/x'), 'invalid_console_url'),
+    (dict(console_url='http://falcon.us-2.crowdstrike.com/x'), 'invalid_console_url'),
+    (dict(detected_at='not-a-time'), 'invalid_detected_at'),
+    (dict(note='x' * 1001), None),
+])
+def test_mdr_alert_validation_rejects_bad_fields(api, over, code):
+    r = api.post('/api/tickets/mdr', headers=WRITE, json=dict(title='t', severity='low', mdr_alerts=[mdr_alert(**over)]))
+    assert r.status_code == 422, r.text
+    if code:
+        assert r.json().get('code') == code
+    assert not api.splunk.calls
+
+
+def test_mdr_detection_time_far_in_the_future_is_refused_but_small_skew_is_allowed(api):
+    future = (datetime.now(KST) + timedelta(seconds=600)).strftime('%Y-%m-%dT%H:%M:%S')
+    r = api.post('/api/tickets/mdr', headers=WRITE, json=dict(title='t', severity='low', mdr_alerts=[mdr_alert(detected_at=future)]))
+    assert r.status_code == 422 and r.json()['code'] == 'future_detected_at'
+    near = (datetime.now(KST) + timedelta(seconds=60)).strftime('%Y-%m-%dT%H:%M:%S')
+    assert api.post('/api/tickets/mdr', headers=WRITE, json=dict(title='t', severity='low', mdr_alerts=[mdr_alert(detected_at=near)])).status_code == 201
+
+
+def test_mdr_ticket_severity_defaults_from_the_vendor_and_informational_is_low(api):
+    assert create_mdr(api, severity=None, alerts=[mdr_alert(vendor_severity='high')])['ticket']['severity'] == 'high'
+    assert create_mdr(api, severity=None, alerts=[mdr_alert(vendor_severity='informational')])['ticket']['severity'] == 'low'
+    assert create_mdr(api, severity='critical', alerts=[mdr_alert(vendor_severity='low')])['ticket']['severity'] == 'critical'
+
+
+def test_mdr_alerts_can_be_added_to_any_ticket_and_land_in_history(api):
+    tid = create(api)  # a network ticket
+    r = api.post(f'/api/tickets/{tid}/mdr-alerts', headers=WRITE, json=dict(mdr_alerts=[mdr_alert(detected_at='2026-11-12T15:51:26')]))
+    assert r.status_code == 200
+    d = detail(api, tid)
+    assert len(d['mdr_alerts']) == 1
+    attached = [h for h in d['history'] if h['action'] == 'attach_mdr']
+    assert len(attached) == 1 and attached[0]['to_value'] == '2026-11-12T15:51:26+09:00'
+    assert '단말 탐지' in attached[0]['text'] and MDR_HOST in attached[0]['text'] and MDR_DETECTION in attached[0]['text']
+
+
+def test_adding_mdr_alerts_touches_no_splunk_and_appends(api):
+    tid = create_mdr(api)['ticket']['id']
+    assert not api.splunk.calls
+    r = api.post(f'/api/tickets/{tid}/mdr-alerts', headers=WRITE, json=dict(mdr_alerts=[mdr_alert(detected_at='2026-11-12T15:51:26')]))
+    assert r.status_code == 200 and not api.splunk.calls and len(detail(api, tid)['mdr_alerts']) == 2
+
+
+def test_mdr_alerts_cannot_be_added_to_a_closed_ticket(api):
+    tid = at_status(api, 'closed')
+    r = api.post(f'/api/tickets/{tid}/mdr-alerts', headers=WRITE, json=dict(mdr_alerts=[mdr_alert()]))
+    assert r.status_code == 409 and r.json()['code'] == 'closed'
+
+
+def test_mdr_alerts_have_no_edit_or_delete_route(api):
+    body = create_mdr(api)
+    tid, aid = body['ticket']['id'], body['mdr_alerts'][0]['id']
+    assert api.patch(f'/api/tickets/{tid}/mdr-alerts', headers=WRITE, json=dict(mdr_alerts=[mdr_alert()])).status_code == 405
+    assert api.delete(f'/api/tickets/{tid}/mdr-alerts/{aid}', headers=WRITE).status_code in (404, 405)
+
+
+@pytest.mark.parametrize('sql', ["UPDATE ticket_mdr_alerts SET host_name='x'", 'DELETE FROM ticket_mdr_alerts'])
+def test_mdr_alerts_are_append_only_even_with_sql(api, sql):
+    create_mdr(api)
+    conn = sqlite3.connect(api.db)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(sql)
+    conn.close()
+    assert detail(api, create_mdr(api)['ticket']['id'])['mdr_alerts']
+
+
+def test_list_filters_by_source(api):
+    net = create(api)
+    mdr = create_mdr(api)['ticket']['id']
+    get = lambda **p: api.get('/api/tickets', params=p, headers=AUTH).json()
+    assert {r['id'] for r in get(source='mdr')['rows']} == {mdr}
+    assert {r['id'] for r in get(source='network')['rows']} == {net}
+    assert get()['total'] == 2
+    assert api.get('/api/tickets', params=dict(source='x'), headers=AUTH).status_code == 422
+
+
+def test_report_has_an_mdr_section_marked_unverified_with_analyst_time(api):
+    tid = create_mdr(api)['ticket']['id']
+    text = report(api, tid).text
+    assert '## 단말 탐지(MDR)' in text and '시스템 검증 안 됨' in text and '담당자 입력' in text
+    assert MDR_HOST in text and 'crowdstrike_sample_detection' in text and MDR_SHA in text and MDR_CONSOLE in text
+    assert re.search(r'최초 탐지 시각: 2026-11-12 15:39:36 \(KST\) \(담당자 입력\)', text)
+
+
+def test_report_of_a_network_ticket_has_no_mdr_section(api):
+    text = report(api, create(api)).text
+    assert '단말 탐지(MDR)' not in text and '시스템 검증 안 됨' not in text
+    positions = [text.index(s) for s in ('## 2. 근거 이벤트', '## 3. 판정·공격 결과')]
+    assert positions == sorted(positions)
+
+
+def test_pdf_report_includes_the_mdr_section(api):
+    tid = create_mdr(api)['ticket']['id']
+    pdf = pdf_report(api, tid)
+    assert compact('단말 탐지(MDR)') in pdf and compact('시스템 검증 안 됨') in pdf and MDR_HOST in pdf and MDR_SHA in pdf

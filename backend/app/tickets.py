@@ -22,6 +22,16 @@ SEVERITIES = ('critical', 'high', 'medium', 'low')
 VERDICTS = ('pending', 'true_positive', 'false_positive', 'benign')
 STATUSES = ('new', 'investigating', 'response_requested', 'escalated', 'closed')
 ATTACK_RESULTS = ('unknown', 'blocked', 'attempted', 'succeeded')
+
+# MDR (CrowdStrike Falcon) detections the analyst enters by hand: not backend-verified, kept apart from ticket_events.
+MDR_SEVERITIES = ('critical', 'high', 'medium', 'low', 'informational')
+MDR_HOST = re.compile(r'^[A-Za-z0-9-]{1,63}$')
+MDR_SHA256 = re.compile(r'^[0-9a-fA-F]{64}$')
+MDR_CONSOLE_PREFIX = 'https://falcon.us-2.crowdstrike.com/'
+MDR_DETECTION_MAX = 200
+MDR_NOTE_MAX = 1000
+MDR_FUTURE_MARGIN_SECONDS = 300
+MAX_MDR_ALERTS_PER_REQUEST = 50
 STATUS_LABELS = ticket_labels.STATUS
 TRANSITIONS = {
     'new': {'investigating'},
@@ -90,6 +100,49 @@ def event_defaults(row):
     if actor:
         return dict(primary_src=actor.get('ip'), primary_dst=actor.get('server'), attacker_label=actor.get('label'))
     return dict(primary_src=row.get('n_src'), primary_dst=row.get('n_dst'), attacker_label=row.get('src_label'))
+
+
+def mdr_ticket_severity(vendor_severity):
+    """The ticket's own severity defaults to the vendor's; CrowdStrike's 'informational' maps to our lowest tier."""
+    return 'low' if vendor_severity == 'informational' else vendor_severity
+
+
+def parse_mdr_time(value, now):
+    """An analyst-entered Falcon detection time (KST, to the second). A clock far ahead of the server is refused."""
+    text = (value or '').strip()
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise TicketError(422, '탐지 시각 형식이 올바르지 않습니다 (예: 2026-11-12T15:39:36)', 'invalid_detected_at')
+    parsed = parsed.replace(tzinfo=KST) if parsed.tzinfo is None else parsed.astimezone(KST)
+    if (parsed - datetime.fromisoformat(now)).total_seconds() > MDR_FUTURE_MARGIN_SECONDS:
+        raise TicketError(422, '탐지 시각이 현재 서버 시각보다 5분 넘게 미래입니다', 'future_detected_at')
+    return parsed.isoformat(timespec='seconds')
+
+
+def normalize_mdr_alert(alert, now):
+    """One analyst-entered MDR detection, validated and cleaned. Raises TicketError on bad input.
+    Nothing here reaches CrowdStrike or SK쉴더스: the values are stored exactly as the analyst typed them."""
+    host = (alert.get('host_name') or '').strip()
+    if not MDR_HOST.fullmatch(host):
+        raise TicketError(422, '단말 이름은 영문·숫자·하이픈 1~63자여야 합니다', 'invalid_host')
+    severity = alert.get('vendor_severity')
+    if severity not in MDR_SEVERITIES:
+        raise TicketError(422, '허용되지 않은 심각도입니다', 'invalid_vendor_severity')
+    detection = (alert.get('detection_name') or '').strip()
+    if not detection or len(detection) > MDR_DETECTION_MAX:
+        raise TicketError(422, f'탐지명을 1~{MDR_DETECTION_MAX}자로 입력하세요', 'invalid_detection_name')
+    sha = (alert.get('file_sha256') or '').strip()
+    if sha and not MDR_SHA256.fullmatch(sha):
+        raise TicketError(422, 'SHA256은 64자리 16진수여야 합니다', 'invalid_sha256')
+    url = (alert.get('console_url') or '').strip()
+    if url and not url.startswith(MDR_CONSOLE_PREFIX):
+        raise TicketError(422, '콘솔 URL은 Falcon 콘솔 주소로 시작해야 합니다', 'invalid_console_url')
+    note = (alert.get('note') or '').strip()
+    if len(note) > MDR_NOTE_MAX:
+        raise TicketError(422, f'메모는 {MDR_NOTE_MAX}자 이내로 입력하세요', 'invalid_note')
+    return dict(detected_at=parse_mdr_time(alert.get('detected_at'), now), host_name=host, vendor_severity=severity,
+                detection_name=detection, file_sha256=sha.lower() or None, console_url=url or None, note=note or None)
 
 
 def normalize_block_target(target, confirm_internal):
@@ -252,6 +305,50 @@ class TicketStore:
                 self._log(conn, ticket_id, at, actor, 'attach_event', to_value=event['event_key'], note=event['event_time'])
         return added
 
+    def _attach_mdr(self, conn, ticket_id, at, actor, alerts):
+        for alert in alerts:
+            conn.execute(
+                'INSERT INTO ticket_mdr_alerts (ticket_id, detected_at, host_name, vendor_severity, detection_name, file_sha256, console_url, note, entered_by, entered_at)'
+                ' VALUES (:ticket_id, :detected_at, :host_name, :vendor_severity, :detection_name, :file_sha256, :console_url, :note, :actor, :at)',
+                dict(alert, ticket_id=ticket_id, actor=actor, at=at))
+            self._log(conn, ticket_id, at, actor, 'attach_mdr', to_value=alert['detected_at'], note=f"{alert['host_name']} · {alert['detection_name']}")
+        return len(alerts)
+
+    def create_mdr(self, fields, alerts, actor):
+        """An MDR ticket. No event_key and no Splunk: the analyst's console entries are the only detections.
+        primary_src stays empty (there is no verified attacker address); the victim endpoint is kept as primary_dst."""
+        at = now_kst()
+        clean = [normalize_mdr_alert(a, at) for a in alerts]
+        if not clean:
+            raise TicketError(422, 'MDR 탐지를 1건 이상 입력하세요', 'no_mdr_alerts')
+        severity = fields.get('severity') or mdr_ticket_severity(clean[0]['vendor_severity'])
+        with self._write() as conn:
+            day = at[:10].replace('-', '')
+            number = conn.execute('INSERT INTO ticket_sequence VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET last_no=last_no+1 RETURNING last_no', (day,)).fetchone()[0]
+            ticket_id = f'FE-{day}-{number:03d}'
+            conn.execute(
+                'INSERT INTO tickets (id, title, summary, severity, assignee, created_by, source, primary_src, primary_dst, recommendation, created_at, updated_at)'
+                ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                (ticket_id, fields['title'], fields.get('summary', ''), severity, fields.get('assignee', ''), actor,
+                 'mdr', None, clean[0]['host_name'], fields.get('recommendation'), at, at))
+            self._log(conn, ticket_id, at, actor, 'create', to_value='new', note=fields['title'])
+            self._attach_mdr(conn, ticket_id, at, actor, clean)
+        return self.get(ticket_id)
+
+    def add_mdr_alerts(self, ticket_id, alerts, actor):
+        """Append MDR detections to any ticket, whatever its source. A closed ticket must be reopened first, as with evidence."""
+        at = now_kst()
+        clean = [normalize_mdr_alert(a, at) for a in alerts]
+        if not clean:
+            raise TicketError(422, 'MDR 탐지를 1건 이상 입력하세요', 'no_mdr_alerts')
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] == 'closed':
+                raise TicketError(409, '종결된 티켓은 메모만 추가할 수 있습니다. 먼저 재개하세요', 'closed')
+            self._attach_mdr(conn, ticket_id, at, actor, clean)
+            self._update(conn, ticket_id, at)
+        return self.get(ticket_id)
+
     def create(self, fields, events, actor):
         at = now_kst()
         with self._write() as conn:
@@ -271,6 +368,7 @@ class TicketStore:
         with self._read() as conn:
             ticket = dict(self._ticket(conn, ticket_id))
             events = [dict(r) for r in conn.execute('SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY event_time DESC, id', (ticket_id,))]
+            mdr_alerts = [dict(r) for r in conn.execute('SELECT * FROM ticket_mdr_alerts WHERE ticket_id=? ORDER BY detected_at, id', (ticket_id,))]
             history = [dict(r) for r in conn.execute('SELECT * FROM ticket_history WHERE ticket_id=? ORDER BY id', (ticket_id,))]
             requests = [dict(r) for r in conn.execute('SELECT * FROM response_requests WHERE ticket_id=? ORDER BY id', (ticket_id,))]
         for event in events:
@@ -279,7 +377,7 @@ class TicketStore:
         by_key = {event['event_key']: event for event in events}
         for entry in history:
             entry['text'] = ticket_labels.history_text(entry, by_key)
-        return dict(ticket=ticket, events=events, history=history, response_requests=requests,
+        return dict(ticket=ticket, events=events, mdr_alerts=mdr_alerts, history=history, response_requests=requests,
                     escalation=escalation_state(ticket, now_kst(), self.wait_minutes))
 
     def escalations(self):
@@ -303,9 +401,9 @@ class TicketStore:
                     summary=dict(waiting_reply=len(waiting), ack_wait=sum(r['stage'] == 'ack_wait' for r in rows), overdue=sum(r['overdue'] for r in rows),
                                  oldest_waiting_seconds=max((r['elapsed_seconds'] for r in waiting), default=None)))
 
-    def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0):
+    def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0, source=None):
         tests, values = [], []
-        for column, value in (('status', status), ('severity', severity), ('verdict', verdict), ('assignee', assignee)):
+        for column, value in (('status', status), ('severity', severity), ('verdict', verdict), ('assignee', assignee), ('source', source)):
             if value:
                 tests.append(f'{column}=?')
                 values.append(value)

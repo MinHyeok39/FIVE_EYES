@@ -24,14 +24,20 @@ def _seconds_between(earlier, later):
 def build_report(record, generated_at):
     """Plain values only. Escaping belongs to each renderer."""
     t, events, requests, history = record['ticket'], record['events'], record['response_requests'], record['history']
-    first_seen = min((e['event_time'] for e in events), default=None)
+    mdr = record.get('mdr_alerts') or []
+    event_min = min((e['event_time'] for e in events), default=None)
+    mdr_min = min((m['detected_at'] for m in mdr), default=None)
+    first_seen = min([ts for ts in (event_min, mdr_min) if ts], default=None)
+    # When the earliest detection is an analyst-entered MDR time, the overview says so: it is not a system-verified time.
+    first_seen_from_mdr = first_seen is not None and first_seen == mdr_min and (event_min is None or mdr_min <= event_min)
+    first_seen_label = labels.kst_text(first_seen) + (' (담당자 입력)' if first_seen_from_mdr else '') if first_seen else labels.kst_text(None)
     ack = f"{t['cert_ack_by']} · {labels.kst_text(t['cert_ack_at'])}" + (f" · {t['cert_ack_note']}" if t['cert_ack_note'] else '') if t.get('cert_ack_at') else None
     by_key = {e['event_key']: e for e in events}
     return dict(
         grade=DOCUMENT_GRADE, ticket_id=t['id'], generated_at=labels.kst_text(generated_at), account=ACCOUNT_NOTE, status=labels.STATUS[t['status']],
         overview=[('제목', t['title']), ('심각도', labels.SEVERITY[t['severity']]), ('대표 출발지', t['primary_src']), ('대표 목적지', t['primary_dst']),
                   ('공격자 라벨', t['attacker_label']), ('담당', t['assignee']),
-                  ('최초 탐지 시각', labels.kst_text(first_seen)),
+                  ('최초 탐지 시각', first_seen_label),
                   ('접수까지 걸린 시간', labels.duration_text(_seconds_between(first_seen, t['created_at'])) if first_seen else None),
                   ('접수 시각', labels.kst_text(t['created_at'])), ('갱신 시각', labels.kst_text(t['updated_at'])), ('이관 시각', labels.kst_text(t.get('escalated_at'))), ('CERT 접수 확인', ack), ('종결 시각', labels.kst_text(t['closed_at']))],
         summary=t['summary'], escalation_reason=t['escalation_reason'],
@@ -39,6 +45,10 @@ def build_report(record, generated_at):
         events=[(labels.kst_text(e['event_time']), e['index'], labels.ENGINE.get(e['engine'], e['engine']), e['detail'].get('action_label') or e['action'], e['src'], e['dst'], e['dport'], e['proto'],
                  e['signature'], e['sid'], e['threat_type'], e['occurrences']) for e in events],
         raw_logs=[dict(time=labels.kst_text(e['event_time']), index=e['index'], text=e['raw_excerpt'], truncated=bool(e['detail'].get('raw_truncated'))) for e in events],
+        mdr_note='담당자 입력 · Falcon 콘솔 기준 · 시스템 검증 안 됨',
+        mdr_headers=('탐지 시각', '단말', '심각도', '탐지명', 'SHA256', '콘솔'),
+        mdr_alerts=[(labels.kst_text(m['detected_at']), m['host_name'], labels.MDR_SEVERITY.get(m['vendor_severity'], m['vendor_severity']),
+                     m['detection_name'], m['file_sha256'] or '—', m['console_url'] or '—') for m in mdr],
         verdict=labels.VERDICT[t['verdict']], attack_result=labels.ATTACK[t['attack_success']],
         request_note=REQUEST_STATE_NOTE, request_headers=('대상', '요청 사유', '요청 시각', '처리 결과', '처리 시각', '처리 메모'),
         requests=[(r['target'], r['reason'], labels.kst_text(r['requested_at']), labels.REQUEST[r['status']], labels.kst_text(r['handled_at']), r['note']) for r in requests],
@@ -113,6 +123,8 @@ def render_markdown(report):
             parts.append(fenced(log['text']))
     else:
         parts.append('없음')
+    if report['mdr_alerts']:
+        parts += [f"## 단말 탐지(MDR) ({len(report['mdr_alerts'])}건)", report['mdr_note'], table(report['mdr_headers'], report['mdr_alerts'])]
     ack, reply = report['cert_ack'], report['cert_reply']
     parts += ['## 3. 판정·공격 결과', f"- 판정: {report['verdict']}\n- 공격 결과: {report['attack_result']}",
               '## 4. 1차 조치(차단 요청)', report['request_note'],

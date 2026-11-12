@@ -9,12 +9,14 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from . import ticket_pdf, ticket_report
-from .tickets import MAX_EVENTS_PER_REQUEST, KEY_PATTERN, TicketError, epoch_to_kst, event_defaults, now_kst, snapshot_event
+from .tickets import MAX_EVENTS_PER_REQUEST, MAX_MDR_ALERTS_PER_REQUEST, KEY_PATTERN, TicketError, epoch_to_kst, event_defaults, now_kst, snapshot_event
 
 log = logging.getLogger('five_eyes')
 REPORT_TYPES = dict(md='text/markdown; charset=utf-8', pdf='application/pdf')
 
 Severity = Literal['critical', 'high', 'medium', 'low']
+VendorSeverity = Literal['critical', 'high', 'medium', 'low', 'informational']
+Source = Literal['network', 'mdr']
 Verdict = Literal['pending', 'true_positive', 'false_positive', 'benign']
 Status = Literal['new', 'investigating', 'response_requested', 'escalated', 'closed']
 AttackResult = Literal['unknown', 'blocked', 'attempted', 'succeeded']
@@ -78,6 +80,42 @@ class Comment(Body):
 
 class EventAdd(Body):
     event_keys: EventKeys
+
+
+# Structural limits only (length, charset where fixed); the semantic checks (future time, SHA256 hex, console domain)
+# live in tickets.normalize_mdr_alert so every refusal is one Korean TicketError with a code.
+HostName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=63)]
+DetectionName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+DetectedAt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+Sha256 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
+ConsoleUrl = Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)]
+MdrNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+
+
+class MdrAlert(Body):
+    detected_at: DetectedAt
+    host_name: HostName
+    vendor_severity: VendorSeverity
+    detection_name: DetectionName
+    file_sha256: Sha256 | None = None
+    console_url: ConsoleUrl | None = None
+    note: MdrNote | None = None
+
+
+MdrAlerts = Annotated[list[MdrAlert], Field(min_length=1, max_length=MAX_MDR_ALERTS_PER_REQUEST)]
+
+
+class MdrTicketCreate(Body):
+    title: Title
+    severity: Severity | None = None  # defaults to the first alert's vendor severity; the analyst may override
+    summary: Summary = ''
+    assignee: Assignee = ''
+    recommendation: Long | None = None
+    mdr_alerts: MdrAlerts
+
+
+class MdrAlertAdd(Body):
+    mdr_alerts: MdrAlerts
 
 
 class ResponseRequestCreate(Body):
@@ -144,19 +182,30 @@ def create_router(analyst, verify_events, parse_time, is_demo):
 
     @router.get('/tickets')
     def list_tickets(status: Status | None = None, severity: Severity | None = None, verdict: Verdict | None = None,
-                     assignee: str | None = Query(None, max_length=64), q: str = Query('', max_length=200),
+                     source: Source | None = None, assignee: str | None = Query(None, max_length=64), q: str = Query('', max_length=200),
                      earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
                      limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=100000),
                      _: str = Depends(analyst), tickets=Depends(store)):
         since = epoch_to_kst(parse_time(earliest, 'earliest')) if earliest else None
         until = epoch_to_kst(parse_time(latest, 'latest')) if latest else None
-        return tickets.list(status, severity, verdict, assignee, q, since, until, limit, offset)
+        return tickets.list(status, severity, verdict, assignee, q, since, until, limit, offset, source=source)
 
     @router.post('/tickets', status_code=201)
     async def create_ticket(body: TicketCreate, actor: str = Depends(writer), tickets=Depends(store)):
         verified = await snapshots(body.event_keys)
         fields = {**event_defaults(verified[0][1]), **body.model_dump(exclude={'event_keys'}, exclude_none=True)}
         return await run_in_threadpool(tickets.create, fields, [s for s, _ in verified], actor)
+
+    @router.post('/tickets/mdr', status_code=201)
+    async def create_mdr_ticket(body: MdrTicketCreate, actor: str = Depends(writer), tickets=Depends(store)):
+        """An endpoint-detection ticket. event_key is never required here, and no Splunk search runs: the backend
+        sends nothing to CrowdStrike or SK쉴더스. The network create path (POST /tickets) is untouched."""
+        fields = body.model_dump(exclude={'mdr_alerts'}, exclude_none=True)
+        return await run_in_threadpool(tickets.create_mdr, fields, [a.model_dump() for a in body.mdr_alerts], actor)
+
+    @router.post('/tickets/{ticket_id}/mdr-alerts')
+    async def add_mdr_alerts(ticket_id: TicketId, body: MdrAlertAdd, actor: str = Depends(writer), tickets=Depends(store)):
+        return await run_in_threadpool(tickets.add_mdr_alerts, ticket_id, [a.model_dump() for a in body.mdr_alerts], actor)
 
     @router.get('/escalations')
     def escalations(_: str = Depends(analyst), tickets=Depends(store)):
