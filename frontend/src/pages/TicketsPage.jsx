@@ -74,8 +74,8 @@ export default function TicketsPage() {
               const origin = sourceOrigin(t);
               return (
               <tr key={t.id}>
-                <td className="ticket-id-cell"><Link className="ticket-id mono" to={ticketHref(t.id, search)}>{t.id}</Link> <SourceBadge value={t.source} /></td>
-                <td className="ticket-title" title={t.title}>{t.title}</td>
+                <td className="mono"><Link className="ticket-id" to={ticketHref(t.id, search)}>{t.id}</Link></td>
+                <td className="ticket-title" title={t.title}>{t.source === 'mdr' && <SourceBadge value="mdr" />}{t.title}</td>
                 <td><SeverityBadge value={t.severity} /></td>
                 <td><VerdictBadge value={t.verdict} /></td>
                 <td><AttackBadge value={t.attack_success} /></td>

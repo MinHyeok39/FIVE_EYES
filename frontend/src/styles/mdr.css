@@ -24,12 +24,10 @@
 
 .mdr-add { margin-top: 8px; }
 
-/* 목록 1280 폭 넘침 해소: 별도 '출처' 열을 없애고 배지를 ID 아래에 쌓는다.
-   (옆에 두면 ID 칸이 넓어져 넘침이 남으므로 아래로 쌓아 가로 폭을 ID 폭 그대로 유지)
-   제목 열 상한도 320→280으로 줄여 여유를 둔다. */
-.ticket-id-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; white-space: nowrap; }
-.ticket-id-cell .badge { margin: 0; }
+/* 목록: 네트워크 행은 배지 없음(기본값 — 필터로 충분). MDR 행만 제목 칸 맨 앞에 한 줄로 작은 MDR 배지.
+   제목은 그대로 말줄임(max-width 280px 캡 안에서 배지+제목이 들어가므로 열 폭·행 높이 28px 불변). */
 .ticket-table .ticket-title { max-width: 280px; }
+.ticket-title .badge { margin-right: 6px; vertical-align: middle; }
 
 /* 상세 카드: 추가 폼을 표와 구분선·간격으로 띄움 */
 .mdr-card-form {
@@ -38,10 +36,12 @@
   border-top: 1px solid var(--sep);
 }
 
-/* 등록·추가 폼: 입력 검증 메시지와 필수 안내 */
+/* 등록·추가 폼: 입력 검증 메시지와 필수 안내.
+   공통 .field-error는 align-self:center(가로 가운데)라 칸 왼쪽 끝에 맞도록 flex-start로 덮어쓴다. */
 .mdr-form .field-error {
-  display: block;
+  align-self: flex-start;
   margin-top: 4px;
+  text-align: left;
   color: var(--danger);
   font-size: 12px;
 }
