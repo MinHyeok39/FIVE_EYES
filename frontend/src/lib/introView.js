@@ -13,7 +13,7 @@ export const LAYER_COLORS = {l1_block: CHART.block, l2_snort: CHART.snort, l3_su
 // The intro leaves out the web 4xx/5xx layer (10-7); the console, the API and the reports keep it.
 export const INTRO_HIDDEN_LAYERS = ['l4_web_error'];
 
-export function topAttacks(data) {
+export function topAttacks(data, limit = 5) {
   const grouped = new Map();
   data.signatures.forEach(s => {
     const item = grouped.get(s.sid_label) || {sid: s.sid_label, message: s.message, count: 0, fp: 0};
@@ -21,7 +21,7 @@ export function topAttacks(data) {
     item.fp += s.false_positive_suspect;
     grouped.set(s.sid_label, item);
   });
-  return [...grouped.values()].sort((a, b) => b.count - a.count).slice(0, 5);
+  return [...grouped.values()].sort((a, b) => b.count - a.count).slice(0, limit);
 }
 
 /** Bar length against the first row: rows of one list share a unit, so this compares like with like. */
@@ -30,17 +30,17 @@ const ratios = values => {
   return values.map(v => (max ? v / max : 0));
 };
 
-/** Top five attacker addresses, then the NAT row. The NAT row is not ranked, so it gets no bar. */
-export function attackerRows(data) {
-  const {top, nat_row: nat, basis} = data.attacker_ips;
+/** Top five (or three, 10-9) attacker addresses, then the NAT row. The NAT row is not ranked, so it gets no bar. */
+export function attackerRows(data, limit = 5) {
+  const {nat_row: nat, basis} = data.attacker_ips, top = data.attacker_ips.top.slice(0, limit);
   const bars = ratios(top.map(t => t.count));
   const rows = top.map((t, i) => ({key: t.ip, ip: t.ip, label: t.label, value: t.count, title: basis, ratio: bars[i]}));
   if (nat.count) rows.push({key: 'nat', ip: nat.ips.join(', '), label: NAT_LABEL, value: nat.count, title: NAT_TITLE, ratio: null});
   return rows;
 }
 
-export function attackRows(data) {
-  const top = topAttacks(data);
+export function attackRows(data, limit = 5) {
+  const top = topAttacks(data, limit);
   const bars = ratios(top.map(a => a.count));
   return top.map((a, i) => ({key: a.sid, label: `(${a.sid}) ${a.message}`, value: a.count, title: a.message, flag: a.fp > 0 ? '오탐 의심' : null, ratio: bars[i]}));
 }
@@ -71,4 +71,41 @@ export function layerRows(data) {
 export function introDelta(card) {
   const delta = deltaText(card);
   return {text: delta.text.replace('직전 기간 대비', '전일 대비').replace('직전 기간', '전일'), tone: delta.tone};
+}
+
+/**
+ * The right column of 10-9: accumulated events with the response status, attacker IPs, victim IPs, attack names, then the
+ * console button. Height it needs at each size step of the intro CSS (style.css media queries), worked out from the CSS
+ * values: panel padding and heading, the total, the four status strips, rows, the victim tiles, the 36px button and four
+ * 12px gaps. Basis: attackers 6 rows (Top5 + NAT) and attack names 5; Top3: attackers 3 + NAT, attack names 3. The column
+ * runs from top to INTRO_FOOT above the bottom of the window. Calculation: ~/fe-notes/ref/p109_calc/heights.py.
+ */
+export const INTRO_COLUMN = {
+  compact: {top: 12, top5: 846, top3: 738},
+  default: {top: 16, top5: 900, top3: 780},
+  large: {top: 20, top5: 1018, top3: 874},
+};
+export const INTRO_FOOT = 36;
+// Top5 only with this much to spare, so a few pixels of font difference never push the button off the column.
+export const TOP5_SPARE = 24;
+// The size steps of the intro CSS, checked in this order; none of them matching is 'default'. Same conditions as style.css.
+export const INTRO_MEDIA = [
+  ['stacked', '(max-width: 1100px), (max-height: 679px)'],
+  ['compact', '(max-width: 1500px) and (max-height: 860px), (max-width: 1340px)'],
+  ['large', '(min-width: 1800px) and (min-height: 1000px)'],
+];
+
+/**
+ * Which layout a window gets (10-9 decision, tried top down), from its CSS size step and its real height:
+ * 1. 'column' with Top5 when the column has TOP5_SPARE px or more left over;
+ * 2. 'column' with Top3 when that fits;
+ * 3. otherwise 'classic', the 10-7 layout (accumulated events top left, Top5).
+ * A stacked screen keeps 'classic': the panels follow one another there, so nothing has to fit.
+ */
+export function introLayout(size, height) {
+  if (!INTRO_COLUMN[size]) return {size, layout: 'classic', top: 5};
+  const {top, top5, top3} = INTRO_COLUMN[size], room = height - top - INTRO_FOOT;
+  if (room - top5 >= TOP5_SPARE) return {size, layout: 'column', top: 5, room, spare: room - top5};
+  if (room >= top3) return {size, layout: 'column', top: 3, room, spare: room - top3};
+  return {size, layout: 'classic', top: 5, room, spare: room - top5};
 }

@@ -1,5 +1,5 @@
 import {geoNaturalEarth1, geoPath} from 'd3-geo';
-import {ROUTE_SEGMENTS, bezierAt, bezierControl} from './globeMath';
+import {FLAT_CENTRE_LON, fitFlat, flatRoute, insideOutline} from './flatMath';
 import {LABEL_ALPHA, labelCount, placeLabels} from './mapLabels';
 import {ArcBatch, DARK, drawMarker, drawRegion, labBox, lineStep, regionBox, rippleStep} from './mapDraw';
 
@@ -16,17 +16,18 @@ function layer(width, height) {
 }
 
 /**
- * The flat view (Natural Earth projection), same dark tone as the globe. It keeps the country names (10-4); the simulated
- * counts sit on the continent names. Nothing on it moves but the lines and the counts, so sea, land, borders and names
- * are drawn once per size or zoom into one picture.
+ * The flat view (Natural Earth projection, centred on Korea at 127°E since 10-9), same dark tone as the globe. It keeps the
+ * country names (10-4); the simulated counts sit on the continent names. Nothing on it moves but the lines and the counts,
+ * so sea, land, borders and names are drawn once per size or zoom into one picture.
  */
 export class FlatView {
   constructor(canvas, map) {
     this.canvas = canvas;
     this.context = canvas.getContext('2d');
     this.map = map;
-    this.projection = geoNaturalEarth1();
+    this.projection = geoNaturalEarth1().rotate([-FLAT_CENTRE_LON, 0]);
     this.zoom = 1;
+    this.regionAt = {};
     this.version = 0;
     this.scene = {};
     this.draws = 0;
@@ -54,10 +55,7 @@ export class FlatView {
 
   fit() {
     if (!this.width) return;
-    const w = this.width, h = this.height, pad = w * 0.04;
-    this.projection.fitExtent([[pad, h * 0.08], [w - pad, h * 0.92]], SPHERE);
-    const s = this.projection.scale(), [tx, ty] = this.projection.translate();
-    this.projection.scale(s * this.zoom).translate([w / 2 + (tx - w / 2) * this.zoom, h / 2 + (ty - h / 2) * this.zoom]);
+    fitFlat(this.projection, this.width, this.height, this.zoom);
     this.version++;
     this.buildBase();
   }
@@ -87,17 +85,24 @@ export class FlatView {
     b.strokeStyle = DARK.border;
     b.lineWidth = 0.5;
     b.stroke();
+    // Region boxes are kept inside the map outline (10-9: South America sits at the seam); the frame draws them here too.
+    const boxes = Object.entries(regions || {}).map(([key, region]) => {
+      const p = this.projection([region.lon, region.lat]), box = regionBox(b, key, region, WIDEST_COUNT, (textSize || 11) + 1, p[0], p[1]);
+      box.x = insideOutline(this.projection, box);
+      return [key, box];
+    });
+    this.regionAt = Object.fromEntries(boxes.map(([key, box]) => [key, [box.x, box.y]]));
     if (names?.sprites) {
       const items = [];
       if (marker) items.push(labBox(b, marker, this.projection([marker.lon, marker.lat])));
-      for (const [key, region] of Object.entries(regions || {})) {
-        const p = this.projection([region.lon, region.lat]);
-        items.push(regionBox(b, key, region, WIDEST_COUNT, textSize + 1, p[0], p[1]));
-      }
+      for (const [, box] of boxes) items.push(box);
       const n = labelCount(this.zoom, names.candidates.length);
       for (let i = 0; i < n; i++) {
         const l = names.candidates[i], sprite = names.sprites.get(l.key), p = this.projection([l.lon, l.lat]);
-        if (sprite && p) items.push({key: l.key, kind: 'name', x: p[0], y: p[1], w: sprite.w, h: sprite.h, sprite});
+        if (!sprite || !p) continue;
+        const box = {key: l.key, kind: 'name', x: p[0], y: p[1], w: sprite.w, h: sprite.h, sprite};
+        box.x = insideOutline(this.projection, box);
+        items.push(box);
       }
       b.globalAlpha = LABEL_ALPHA;
       for (const box of placeLabels(items, new Map())) {
@@ -118,7 +123,7 @@ export class FlatView {
     if (scene.arcs) this.drawLines(c, scene.flow);
     if (scene.sim) {
       for (const [key, region] of Object.entries(scene.regions)) {
-        const p = this.projection([region.lon, region.lat]);
+        const p = this.regionAt[key] || this.projection([region.lon, region.lat]);
         drawRegion(c, regionBox(c, key, region, scene.counts[key] || 0, scene.textSize + 1, p[0], p[1]));
       }
     }
@@ -126,27 +131,27 @@ export class FlatView {
     return true;
   }
 
-  /** A quadratic Bezier per line, raised by 0.3 x its length, grown from the source; the ends are projected once per size or zoom. */
+  /**
+   * Each line's points are made once per size or zoom (flatMath.flatRoute): a raised Bezier, or for a line across the seam the
+   * raised curve that leaves one edge and comes in at the other. A frame draws the points up to how far the line has grown.
+   */
   drawLines(c, flow) {
     const batch = new ArcBatch();
     flow.arcs.forEach((arc, i) => {
       let g = arc.flat;
-      if (!g || g.version !== this.version) {
-        const a = this.projection(arc.from), b = this.projection(arc.to);
-        g = arc.flat = {version: this.version, a, b, control: bezierControl(a, b)};
-      }
-      const dim = flow.dim(i), phase = flow.phase(arc);
-      const end = phase.stage === 'grow' ? phase.t : 1, last = Math.floor(end * ROUTE_SEGMENTS);
-      let prev = g.a;
-      for (let k = 1; k <= last; k++) {
-        const p = bezierAt(g.a, g.control, g.b, k / ROUTE_SEGMENTS);
-        batch.segment(arc.color, lineStep(phase, k / ROUTE_SEGMENTS, end, dim), prev[0], prev[1], p[0], p[1]);
+      if (!g || g.version !== this.version) g = arc.flat = {version: this.version, ...flatRoute(this.projection, arc.from, arc.to)};
+      const dim = flow.dim(i), phase = flow.phase(arc), points = g.points;
+      const end = phase.stage === 'grow' ? phase.t : 1;
+      let prev = points[0], k = 1;
+      for (; k < points.length && points[k][2] <= end; k++) {
+        const p = points[k];
+        if (k !== g.gap) batch.segment(arc.color, lineStep(phase, p[2], end, dim), prev[0], prev[1], p[0], p[1]);
         prev = p;
       }
-      if (end * ROUTE_SEGMENTS > last) {
-        const p = bezierAt(g.a, g.control, g.b, end);
-        batch.segment(arc.color, lineStep(phase, end, end, dim), prev[0], prev[1], p[0], p[1]);
-        prev = p;
+      if (k < points.length && k !== g.gap && end > prev[2]) {
+        const p = points[k], f = (end - prev[2]) / (p[2] - prev[2]), x = prev[0] + (p[0] - prev[0]) * f, y = prev[1] + (p[1] - prev[1]) * f;
+        batch.segment(arc.color, lineStep(phase, end, end, dim), prev[0], prev[1], x, y);
+        prev = [x, y];
       }
       if (phase.stage === 'grow' && !dim) batch.head(arc.color, prev[0], prev[1]);
       if (phase.stage !== 'fade') batch.source(arc.color, g.a[0], g.a[1]);

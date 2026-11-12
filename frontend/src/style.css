@@ -338,7 +338,7 @@ td.summary .badge { margin-right: 4px; }
 /* Intro (P7-1): 1440x900 design coordinates. Left column, right column with the toolbar at the edge,
    victim tiles and trend charts at the bottom between them; the globe stays in the middle. */
 .intro { --hud-col: 300px; --hud-tool: 32px; --hud-gap: 12px; --hud-side: 24px; --hud-top: 16px; --hud-left-top: 150px;
-  --hud-bottom: 224px; --hud-foot: 36px; --hud-row: 30px; --hud-layer: 26px;
+  --hud-bottom: 224px; --hud-foot: 36px; --hud-row: 30px; --hud-layer: 26px; --hud-tab: 28px;
   /* Colours matched to the globe, in this scope only: the console keeps its tokens. A slight blue-grey (14:0x team lead),
      not the old navy. Ratios are at worst, the panel over the lit sea; meaningful colours stay as they are. */
   --accent: #5ab4d6; /* neutral accent: SIEM, status dot, console button, toolbar, pressed buttons. 7.1:1 */
@@ -381,6 +381,20 @@ td.summary .badge { margin-right: 4px; }
 .panel-head-hud .panel-title { min-width: 0; color: #fff; font-size: 14px; font-weight: 400; line-height: 1.3; letter-spacing: .02em; }
 .panel-head-hud .sub { font-size: 11px; }
 .hud-recent { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+/* Recent alerts close to a thin tab at the left edge (10-9). Fixed class names: hud-recent-toggle (in the heading),
+   hud-recent-tab (the tab), hud-recent-badge (stage 4's unread count; empty and not shown until then). */
+.hud-recent-toggle { flex: none; align-self: center; width: 22px; height: 20px; min-height: 0; padding: 0; border-color: var(--hud-border); background: var(--hud-ink); color: var(--text-2); }
+.hud-recent-tab { position: relative; flex: none; align-self: flex-start; display: flex; flex-direction: column; align-items: center; gap: 8px; width: var(--hud-tab); min-height: 0; padding: 10px 0; border-color: var(--hud-border); background: var(--hud-bg); color: var(--text-2); font-size: 12px; }
+.hud-recent-tab[hidden] { display: none; }
+.hud-recent-tab:hover { color: var(--text-1); }
+.hud-recent-tab-text { writing-mode: vertical-rl; letter-spacing: .12em; }
+.hud-recent-badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.hud-recent-badge:empty { display: none; }
+/* Closed, the left column lets the map be dragged through; only what it still shows takes the pointer. */
+.intro.recent-closed .hud-col-left { pointer-events: none; }
+.intro.recent-closed .hud-col-left > * { pointer-events: auto; }
+.hud-shown { animation: hud-shown .16s ease-out; }
+@keyframes hud-shown { from { opacity: 0; transform: translateX(-6px); } }
 .hud-empty { margin: 0; padding: 6px 0; color: var(--text-3); font-size: 12px; }
 .hud-subhead { margin: 10px 0 6px; color: var(--text-2); font-size: 11px; }
 
@@ -407,7 +421,11 @@ td.summary .badge { margin-right: 4px; }
 .hud-layer .hud-num { color: var(--strip); font-size: 17px; }
 
 /* Bottom: victim tiles and the two trend charts */
-.hud-bottom { position: absolute; bottom: var(--hud-foot); left: calc(var(--hud-side) + var(--hud-col) + 20px); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + 20px); height: var(--hud-bottom); }
+.hud-bottom { position: absolute; bottom: var(--hud-foot); left: calc(var(--hud-side) + var(--hud-col) + 20px); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + 20px); height: var(--hud-bottom);
+  container: hud-trends / inline-size; transition: left .16s ease-out; }
+/* Recent alerts closed: the charts reach left to the tab (10-9); the charts redraw at the new width (ResponsiveContainer). */
+.intro.recent-closed .hud-bottom { left: calc(var(--hud-side) + var(--hud-tab) + 20px); }
+@media (prefers-reduced-motion: reduce) { .hud-bottom { transition: none; } .hud-shown { animation: none; } }
 /* Victim tiles sit in the right column (10-7), two side by side to keep the column short. */
 .hud-targets { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
 .hud-targets > .panel-head, .hud-targets > .hud-empty { grid-column: 1 / -1; }
@@ -417,7 +435,7 @@ td.summary .badge { margin-right: 4px; }
 .hud-tile-label { color: #e2e8f0; font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
 .hud-tile-note { display: block; }
 .hud-tile-ip { color: var(--text-2); font-size: 11px; }
-/* Trend charts: a bar with the period buttons (10-7, class hud-trend-range) and, on a narrow screen, the chart buttons. */
+/* Trend charts: a bar with the period buttons (10-7, class hud-trend-range) and, in a narrow chart area, the chart buttons. */
 .hud-trends { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px var(--hud-gap); min-width: 0; height: 100%; }
 .hud-trend-bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .hud-trend-range, .hud-tabs { display: flex; gap: 4px; }
@@ -465,8 +483,10 @@ td.summary .badge { margin-right: 4px; }
   .hud-layer .hud-num { font-size: 15px; }
   .hud-subhead { margin: 6px 0 4px; }
 }
-/* One trend chart at a time, picked by two small buttons at the top right (decision B-1). */
-@media (max-width: 1340px) {
+/* One trend chart at a time, picked by two small buttons at the top right (decision B-1), when the chart area is narrower than
+   660px (10-9: the area's width decides, not the window's). 1280 open 628px: one at a time; 1280 closed 860px and 1440x900
+   open 708px: side by side. */
+@container hud-trends (width < 660px) {
   .hud-trends { grid-template-columns: minmax(0, 1fr); }
   .hud-tabs { display: flex; }
   .hud-chart:not(.selected) { display: none; }
@@ -495,7 +515,6 @@ td.summary .badge { margin-right: 4px; }
   .hud { position: static; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 28px; }
   .hud-brand-block, .hud-col, .hud-bottom { position: static; width: auto; }
   .hud-bottom { display: flex; flex-direction: column; height: auto; }
-  .hud-trends { grid-template-columns: minmax(0, 1fr); }
   .hud-chart { height: 220px; }
   .hud-recent { flex: none; }
   .hud-footnote { position: static; padding: 8px 0; }

@@ -1,4 +1,6 @@
 {
-  "_note": "P7-1 A: country name positions that the largest-piece centroid gets wrong. Keys are world-atlas countries-110m names. Empty until a name is seen in the wrong place.",
-  "positions": {}
+  "_note": "P7-1 A: country name positions that the largest-piece centroid gets wrong. Keys are world-atlas countries-110m names. Brazil (10-9): the flat view's seam at 53°W cuts its largest piece 48/52, so the name sits at the centroid of the larger, eastern part.",
+  "positions": {
+    "Brazil": [-46.3, -13.0]
+  }
 }

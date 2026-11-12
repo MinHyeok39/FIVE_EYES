@@ -1,11 +1,11 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
+import {Bell, ChevronsLeft, CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
 import AttackMap, {TrailKey} from '../components/AttackMap';
 import {Legend, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
 import {PanelHead} from '../components/Panel';
 import {CHART, num} from '../lib/format';
-import {NO_DATA, attackRows, attackerRows, introDelta, layerRows, splitTileLabel, targetRows} from '../lib/introView';
+import {INTRO_MEDIA, NO_DATA, attackRows, attackerRows, introDelta, introLayout, layerRows, splitTileLabel, targetRows} from '../lib/introView';
 import {TREND_RANGES, mapViewOf, perfOn, trendFix, trendLabel, trendRangeOf, withMapView, withTrendRange, withoutIntroKeys} from '../lib/mapQuery';
 import {navigate} from '../lib/router';
 import {INTRO_STATUS, connectionStatus, modeOf} from '../lib/status';
@@ -35,12 +35,66 @@ function Clock() {
   );
 }
 
-function HudPanel({title, subtitle, className = '', children}) {
+function HudPanel({title, subtitle, className = '', action, id, hidden, children}) {
   return (
-    <section className={'hud-panel ' + className} aria-label={`${title} ${subtitle}`}>
-      <PanelHead title={title} subtitle={subtitle} tone="hud" />
+    <section className={'hud-panel ' + className} id={id} hidden={hidden} aria-label={`${title} ${subtitle}`}>
+      <PanelHead title={title} subtitle={subtitle} action={action} tone="hud" />
       {children}
     </section>
+  );
+}
+
+/** The window's intro size step (the CSS media queries) and real height decide the right column (introLayout, 10-9). */
+function readLayout() {
+  const size = INTRO_MEDIA.find(([, query]) => window.matchMedia(query).matches)?.[0] || 'default';
+  return introLayout(size, window.innerHeight);
+}
+
+function useIntroLayout() {
+  const [layout, setLayout] = useState(readLayout);
+  useEffect(() => {
+    const update = () => setLayout(prev => {
+      const next = readLayout();
+      return next.size === prev.size && next.layout === prev.layout && next.top === prev.top ? prev : next;
+    });
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return layout;
+}
+
+/**
+ * Recent alerts (10-9): open by default and in memory only (a reload opens it). Closed, it is a thin tab at the left edge
+ * with the bell and its name, and room for the unread count of stage 4 (hud-recent-badge, empty until then). Focus follows
+ * to the control that is shown, so a keyboard user is not dropped.
+ */
+function RecentAlerts({open, onOpen}) {
+  const toggle = useRef(null), tab = useRef(null), moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) (open ? toggle : tab).current?.focus();
+  }, [open]);
+  const set = next => {
+    moved.current = true;
+    onOpen(next);
+  };
+  const action = (
+    <button ref={toggle} type="button" className="hud-recent-toggle" aria-expanded="true" aria-controls="hud-recent-panel"
+            aria-label="최근 경보 접기" title="최근 경보 접기" onClick={() => set(false)}>
+      <ChevronsLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+    </button>
+  );
+  return (
+    <>
+      <HudPanel title="최근 경보" subtitle="LAB 실제 경보" className={'hud-recent' + (moved.current ? ' hud-shown' : '')} id="hud-recent-panel" hidden={!open} action={action}>
+        <p className="hud-empty">경보 기능 준비 중</p>
+      </HudPanel>
+      <button ref={tab} type="button" className={'hud-recent-tab' + (moved.current ? ' hud-shown' : '')} hidden={open} aria-expanded="false"
+              aria-controls="hud-recent-panel" aria-label="최근 경보 펼치기" title="최근 경보 펼치기" onClick={() => set(true)}>
+        <Bell size={14} strokeWidth={1.5} aria-hidden="true" />
+        <span className="hud-recent-tab-text">최근 경보</span>
+        <span className="hud-recent-badge" aria-hidden="true" />
+      </button>
+    </>
   );
 }
 
@@ -191,6 +245,8 @@ function Help({stage, status, perf}) {
 export default function IntroPage({auth, search}) {
   const [tick, setTick] = useState(0), [panelsHidden, setPanelsHidden] = useState(false), [helpOpen, setHelpOpen] = useState(false);
   const [status, setStatus] = useState({paused: false, reduced: false, label: ''}), [simOn, setSimOn] = useState(true);
+  const [recentOpen, setRecentOpen] = useState(true);
+  const layout = useIntroLayout(), column = layout.layout === 'column', top = layout.top;
   const stage = useRef(null);
   const view = mapViewOf(search), perf = perfOn(search), trendRange = trendRangeOf(search);
   const setView = next => navigate('/intro' + withMapView(search, next), {replace: true});
@@ -227,9 +283,19 @@ export default function IntroPage({auth, search}) {
   const sensorText = world.data ? (online ? 'World 센서 연결' : 'World 센서 미연결') : world.error ? 'World 센서 상태 없음' : 'World 센서 확인 중';
   const total = kpi.data?.total_events;
   const delta = introDelta(total);
+  const events = (
+    <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events">
+      <div className="hud-total" title={total?.basis}>
+        <strong className="hud-num">{kpi.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
+        {total && <span className={'hud-delta ' + delta.tone}>{delta.text}</span>}
+      </div>
+      <p className="hud-subhead">대응 현황</p>
+      <Rows state={funnel} rows={d => layerRows(d).map(r => <LayerRow key={r.key} {...r} />)} />
+    </HudPanel>
+  );
 
   return (
-    <div className={'intro' + (panelsHidden ? ' presenting' : '')}>
+    <div className={`intro layout-${layout.layout} rank-top${top}` + (recentOpen ? '' : ' recent-closed') + (panelsHidden ? ' presenting' : '')}>
       <AttackMap stageRef={stage} view={view} simOn={simOn} marker={marker} onChange={onChange} />
       <Controls stage={stage} status={status} view={view} onView={setView} simOn={simOn} onSim={setSimOn} panelsHidden={panelsHidden}
                 onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
@@ -241,28 +307,21 @@ export default function IntroPage({auth, search}) {
             <Clock />
             <span className={'hud-status' + (statusTone ? ' ' + statusTone : '')}><i />{statusText} · 공격 지도: {mapText}</span>
           </div>
+          {/* 10-9: the right column holds the accumulated events when it fits (introLayout); otherwise the 10-7 layout. */}
           <div className="hud-col hud-col-left">
-            <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events">
-              <div className="hud-total" title={total?.basis}>
-                <strong className="hud-num">{kpi.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
-                {total && <span className={'hud-delta ' + delta.tone}>{delta.text}</span>}
-              </div>
-              <p className="hud-subhead">대응 현황</p>
-              <Rows state={funnel} rows={d => layerRows(d).map(r => <LayerRow key={r.key} {...r} />)} />
-            </HudPanel>
-            <HudPanel title="최근 경보" subtitle="LAB 실제 경보" className="hud-recent">
-              <p className="hud-empty">경보 기능 준비 중</p>
-            </HudPanel>
+            {!column && events}
+            <RecentAlerts open={recentOpen} onOpen={setRecentOpen} />
           </div>
           <div className="hud-col hud-col-right">
-            <HudPanel title="공격자 IP" subtitle="Top5">
-              <Rows state={attackers} rows={d => attackerRows(d).map(r => <RankRow key={r.key} {...r} />)} />
+            {column && events}
+            <HudPanel title="공격자 IP" subtitle={`Top${top}`}>
+              <Rows state={attackers} rows={d => attackerRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
             <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
               <Rows state={funnel} rows={d => targetRows(d).map(t => <TargetTile key={t.key} {...t} />)} />
             </HudPanel>
-            <HudPanel title="공격명" subtitle="Top5">
-              <Rows state={detections} rows={d => attackRows(d).map(r => <RankRow key={r.key} {...r} />)} />
+            <HudPanel title="공격명" subtitle={`Top${top}`}>
+              <Rows state={detections} rows={d => attackRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
             <Link className="enter-button" to={'/console' + withoutIntroKeys(search)}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
           </div>

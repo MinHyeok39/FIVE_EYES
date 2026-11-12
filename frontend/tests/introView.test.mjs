@@ -122,3 +122,37 @@ test('a victim label splits into the name and its trailing note; the text itself
   assert.deepEqual(splitTileLabel(undefined), ['', '']);
   for (const t of targetRows(funnel)) assert.equal(splitTileLabel(t.label).join(''), t.label.replace(/\s+\(/, '('));
 });
+
+// 10-9: the right column takes the accumulated events when it fits; Top3 when Top5 does not; else the 10-7 layout.
+import {INTRO_COLUMN, INTRO_FOOT, TOP5_SPARE, introLayout} from '../src/lib/introView.js';
+
+test('Top3 cuts the attackers to three plus the NAT row and the attack names to three, same values otherwise', () => {
+  const many = {attacker_ips: {...attackers.attacker_ips, top: ['1', '2', '3', '4', '5'].map((n, i) => ({ip: '10.0.0.' + n, label: 'h' + n, count: 50 - i}))}};
+  assert.deepEqual(attackerRows(many, 3).map(r => r.key), ['10.0.0.1', '10.0.0.2', '10.0.0.3', 'nat']);
+  assert.deepEqual(attackerRows(many, 3).slice(0, 3), attackerRows(many).slice(0, 3));
+  assert.deepEqual(attackRows(detections, 3), attackRows(detections).slice(0, 3));
+  assert.equal(attackerRows(attackers, 3).length, 3, 'fewer than three addresses: all of them and the NAT row');
+});
+
+test('the check sizes get the decided layouts (1920x1080 is 1075px high in the team lead Chrome)', () => {
+  const at = (size, h) => { const l = introLayout(size, h); return `${l.layout}/${l.top}`; };
+  assert.equal(at('compact', 680), 'classic/5'); // 1280x680
+  assert.equal(at('compact', 800), 'column/3'); // 1280x800
+  assert.equal(at('default', 900), 'column/3'); // 1440x900
+  assert.equal(at('default', 936), 'column/3'); // 1920x936
+  assert.equal(at('large', 1075), 'column/3'); // 1920x1080
+  assert.equal(at('large', 1080), 'column/3', 'one spare pixel short of Top5 by far');
+  assert.equal(at('stacked', 600), 'classic/5');
+});
+
+test('the switch points are the column heights with the 24px spare for Top5', () => {
+  for (const [size, {top, top5, top3}] of Object.entries(INTRO_COLUMN)) {
+    const five = top + INTRO_FOOT + top5 + TOP5_SPARE, three = top + INTRO_FOOT + top3;
+    assert.equal(introLayout(size, five).top, 5, size);
+    assert.equal(introLayout(size, five - 1).top, 3, size);
+    assert.equal(introLayout(size, three).layout, 'column', size);
+    assert.equal(introLayout(size, three - 1).layout, 'classic', size);
+  }
+  assert.deepEqual([918, 786, 976, 832, 1098, 930].map(String), Object.values(INTRO_COLUMN).flatMap(({top, top5, top3}) =>
+    [top + INTRO_FOOT + top5 + TOP5_SPARE, top + INTRO_FOOT + top3]).map(String));
+});
