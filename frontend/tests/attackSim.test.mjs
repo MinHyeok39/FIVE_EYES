@@ -81,3 +81,31 @@ test('a stopped clock makes nothing', () => {
   assert.deepEqual(feed.pull(0), []);
   assert.deepEqual(feed.pull(-1), []);
 });
+
+// 11-06 rule, checked over the whole frontend on 11-12 (commit C): no "LAB" in any string of the code or data, drawn or
+// not. The LAB destination keeps its lab flag; its name is FIVE_EYES, as the map marker says.
+import {readFileSync, readdirSync, statSync} from 'node:fs';
+
+test('the simulated LAB destination is named FIVE_EYES and flagged lab', () => {
+  const lab = config.destinations.filter(d => d.lab);
+  assert.deepEqual(lab.map(d => d.name), ['FIVE_EYES']);
+});
+
+test('no string in frontend/src says "LAB" (comments are not screen text)', () => {
+  const root = new URL('../src/', import.meta.url);
+  const files = [];
+  const walk = dir => readdirSync(dir).forEach(name => {
+    const url = new URL(name, dir);
+    if (statSync(url).isDirectory()) walk(new URL(name + '/', dir));
+    else if (/\.(js|jsx|json|css)$/.test(name)) files.push(url);
+  });
+  walk(root);
+  const found = [];
+  for (const url of files) {
+    const text = readFileSync(url, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    const strings = [...text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)].map(m => m[2]);
+    for (const s of strings) if (/\bLAB\b/.test(s)) found.push(`${url.pathname.split('/src/')[1]}: ${s.slice(0, 60)}`);
+  }
+  assert.ok(files.length > 50, String(files.length));
+  assert.deepEqual(found, []);
+});

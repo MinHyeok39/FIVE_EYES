@@ -7,7 +7,7 @@ import {Legend, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
 import {PanelHead} from '../components/Panel';
 import {CHART, num} from '../lib/format';
-import {INTRO_MEDIA, NO_DATA, attackRows, attackerRows, introDelta, introLayout, layerRows, splitTileLabel, targetRows} from '../lib/introView';
+import {INTRO_MEDIA, NO_DATA, attackRows, attackerRows, introDelta, introLayout, introTotal, layerRows, splitTileLabel, targetRows} from '../lib/introView';
 import {TREND_RANGES, mapViewOf, perfOn, trendFix, trendLabel, trendRangeOf, withMapView, withTrendRange, withoutIntroKeys} from '../lib/mapQuery';
 import {navigate} from '../lib/router';
 import {INTRO_STATUS, connectionStatus, modeOf} from '../lib/status';
@@ -150,7 +150,8 @@ function TargetTile({ip, label, value}) {
   );
 }
 
-const DETECTION_SERIES = [['snort', 'Snort', CHART.snort], ['suricata', 'Suricata', CHART.suricata], ['apache', 'Apache', CHART.apache]];
+// No Snort series on the intro (Snort stopped 11-12, Suricata only); the console's detection trend keeps it.
+const DETECTION_SERIES = [['suricata', 'Suricata', CHART.suricata], ['apache', 'Apache', CHART.apache]];
 const FIREWALL_SERIES = [['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]];
 const TRENDS = [
   {id: 'detection', title: '탐지 장비별 이벤트 추이', tab: '탐지 장비별', pick: d => d.detection, series: DETECTION_SERIES},
@@ -277,9 +278,14 @@ export default function IntroPage({auth, search}) {
     return () => clearInterval(timer);
   }, []);
   const kpi = useIntroData('/api/kpi', auth, tick);
+  // Suricata only, same window and cached rows: the total below leaves Snort out, now and the day before.
+  const kpiSuricata = useApi(`/api/kpi?${QUERY}&engine=suricata`, auth, tick);
   const attackers = useIntroData('/api/attackers', auth, tick);
   const detections = useIntroData('/api/detections', auth, tick);
   const funnel = useIntroData('/api/funnel', auth, tick);
+  // Snort only, same window and cached rows: its victim counts are taken off the tiles (commit C, no Snort on the intro).
+  const funnelSnort = useApi(`/api/funnel?${QUERY}&engine=snort`, auth, tick);
+  const victims = {error: funnel.error || funnelSnort.error, data: funnel.data && funnelSnort.data ? {all: funnel.data, snort: funnelSnort.data} : null};
   // The console's own endpoint and ranges, so the buckets follow the console's rule (1h: 1 min, 24h and 7d: 1 h).
   const trend = useApi(`/api/timeseries?range=${trendRange}&exclude_system=true`, auth, tick);
   const world = useIntroData('/api/world', auth, tick);
@@ -294,15 +300,15 @@ export default function IntroPage({auth, search}) {
   const mapText = simOn ? SIM_ON_TEXT : SIM_OFF_TEXT;
 
   // Same rule as the console top bar: only a failed search or lost connection is a disconnect.
-  const states = [kpi, attackers, detections, funnel, trend, world];
+  const states = [kpi, kpiSuricata, attackers, detections, funnel, funnelSnort, trend, world];
   const [statusText, statusTone] = INTRO_STATUS[connectionStatus(states, modeOf(states))];
   const sensorText = world.data ? (online ? 'World 센서 연결' : 'World 센서 미연결') : world.error ? 'World 센서 상태 없음' : 'World 센서 확인 중';
-  const total = kpi.data?.total_events;
+  const total = introTotal(kpi.data, kpiSuricata.data);
   const delta = introDelta(total);
   const events = (
     <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events">
       <div className="hud-total" title={total?.basis}>
-        <strong className="hud-num">{kpi.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
+        <strong className="hud-num">{kpi.error || kpiSuricata.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
         {total && <span className={'hud-delta ' + delta.tone}>{delta.text}</span>}
       </div>
       <p className="hud-subhead">대응 현황</p>
@@ -334,7 +340,7 @@ export default function IntroPage({auth, search}) {
               <Rows state={attackers} rows={d => attackerRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
             </HudPanel>
             <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
-              <Rows state={funnel} rows={d => targetRows(d).map(t => <TargetTile key={t.key} {...t} />)} />
+              <Rows state={victims} rows={d => targetRows(d.all, d.snort).map(t => <TargetTile key={t.key} {...t} />)} />
             </HudPanel>
             <HudPanel title="공격명" subtitle={`Top${top}`}>
               <Rows state={detections} rows={d => attackRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />

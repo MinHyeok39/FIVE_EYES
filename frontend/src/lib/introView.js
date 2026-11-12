@@ -14,9 +14,14 @@ export const LAYER_COLORS = {l1_block: CHART.block, l2_snort: CHART.snort, l3_su
 // and the accumulated total keep them.
 export const INTRO_HIDDEN_LAYERS = ['l4_web_error', 'l2_snort'];
 
+// The intro leaves Snort out (11-12: Snort stopped at 12:39, Suricata only): the trend's Snort series, Snort signatures in
+// the attack name Top (GID 120 http_inspect and the rest) and Snort alerts in the accumulated total. The console, the API
+// defaults and the daily report keep them.
+export const INTRO_LEFT_OUT_ENGINES = ['snort'];
+
 export function topAttacks(data, limit = 5) {
   const grouped = new Map();
-  data.signatures.forEach(s => {
+  data.signatures.filter(s => !INTRO_LEFT_OUT_ENGINES.includes(s.engine)).forEach(s => {
     const item = grouped.get(s.sid_label) || {sid: s.sid_label, message: s.message, count: 0, fp: 0};
     item.count += s.count;
     item.fp += s.false_positive_suspect;
@@ -46,8 +51,13 @@ export function attackRows(data, limit = 5) {
   return top.map((a, i) => ({key: a.sid, label: `(${a.sid}) ${a.message}`, value: a.count, title: a.message, flag: a.fp > 0 ? '오탐 의심' : null, ratio: bars[i]}));
 }
 
-export function targetRows(data) {
-  return data.targets.map(t => ({key: t.id, ip: t.ip, label: t.label, value: t.count}));
+/**
+ * Victim tiles. leftOut: the same funnel answer for the engines the intro leaves out (engine=snort, commit C); its counts
+ * per target are taken off, so the tiles count no Snort alert. Same cached rows, no extra Splunk search.
+ */
+export function targetRows(data, leftOut) {
+  const less = new Map((leftOut?.targets || []).map(t => [t.id, t.count]));
+  return data.targets.map(t => ({key: t.id, ip: t.ip, label: t.label, value: t.count - (less.get(t.id) || 0)}));
 }
 
 /**
@@ -66,6 +76,22 @@ export function splitTileLabel(label) {
 export function layerRows(data) {
   return data.layers.filter(l => !INTRO_HIDDEN_LAYERS.includes(l.id))
     .map(l => ({key: l.id, label: l.label, value: l.count, title: l.basis, color: LAYER_COLORS[l.id] || CHART.other}));
+}
+
+/**
+ * The accumulated total without Snort, now and the day before: the whole total less the IDS alerts that are not
+ * Suricata. suricataOnly is /api/kpi?engine=suricata over the same window; the backend filters its cached cube rows in
+ * Python, so this second answer costs no Splunk search. null until both answers are in. Same percent rule as the API.
+ */
+export function introTotal(all, suricataOnly) {
+  const sum = all?.total_events, ids = all?.cards?.ids_detections, suricata = suricataOnly?.cards?.ids_detections;
+  if (!sum || !ids || !suricata) return null;
+  const snort = ids.value - suricata.value;
+  const value = sum.value - snort;
+  const previous = sum.previous == null || ids.previous == null || suricata.previous == null ? null : sum.previous - (ids.previous - suricata.previous);
+  const delta = previous == null ? null : value - previous;
+  return {value, previous, delta, delta_pct: previous ? Math.round((delta / previous) * 1000) / 10 : null, snort,
+          basis: '세 인덱스 이벤트 합계에서 Snort 경보를 뺀 수(인트로만, Suricata 단일화)'};
 }
 
 /** The KPI card's comparison in the intro's words: the intro always compares one day with the day before. */

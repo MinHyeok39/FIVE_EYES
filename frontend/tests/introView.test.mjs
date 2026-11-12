@@ -158,3 +158,49 @@ test('the switch points are the column heights with the 24px spare for Top5', ()
   assert.deepEqual([891, 759, 946, 802, 1062, 894].map(String), Object.values(INTRO_COLUMN).flatMap(({top, top5, top3}) =>
     [top + INTRO_FOOT + top5 + TOP5_SPARE, top + INTRO_FOOT + top3]).map(String));
 });
+
+// Commit C (11-12): the intro leaves Snort out (stopped at 12:39, Suricata only). Console, API defaults and the daily report keep it.
+import {INTRO_LEFT_OUT_ENGINES, introTotal} from '../src/lib/introView.js';
+
+test('the attack name Top leaves Snort signatures out, http_inspect (GID 120) included', () => {
+  assert.deepEqual(INTRO_LEFT_OUT_ENGINES, ['snort']);
+  const data = {signatures: [
+    {engine: 'snort', sid_label: '120:3', message: '(http_inspect) NO CONTENT-LENGTH', count: 900, false_positive_suspect: 0},
+    {engine: 'snort', sid_label: '1000101', message: 'CUSTOM WEB SQLi', count: 70, false_positive_suspect: 0},
+    {engine: 'suricata', sid_label: '1000101', message: 'CUSTOM WEB SQLi', count: 30, false_positive_suspect: 0},
+    {engine: 'suricata', sid_label: '2049400', message: 'ET SCAN', count: 12, false_positive_suspect: 0},
+  ]};
+  assert.deepEqual(topAttacks(data).map(a => [a.sid, a.count]), [['1000101', 30], ['2049400', 12]], 'Suricata counts only, no 120:3');
+  assert.deepEqual(attackRows(data, 3).map(r => r.label), ['(1000101) CUSTOM WEB SQLi', '(2049400) ET SCAN']);
+});
+
+test('the accumulated total leaves the Snort alerts out, now and the day before, with the API percent rule', () => {
+  const all = {total_events: {value: 1000, previous: 800}, cards: {ids_detections: {value: 300, previous: 200}}};
+  const suricata = {cards: {ids_detections: {value: 250, previous: 150}}};
+  const t = introTotal(all, suricata);
+  assert.deepEqual([t.value, t.previous, t.delta, t.delta_pct, t.snort], [950, 750, 200, 26.7, 50]);
+  assert.equal(introDelta(t).text, '전일 대비 +26.7%');
+  const noPrevious = introTotal({...all, total_events: {value: 1000, previous: null}}, suricata);
+  assert.deepEqual([noPrevious.value, noPrevious.previous, noPrevious.delta_pct], [950, null, null]);
+  assert.equal(introDelta(noPrevious).text, '전일 비교 불가');
+  assert.equal(introTotal(all, null), null, 'nothing until both answers are in');
+  assert.equal(introTotal(all, {cards: {ids_detections: {value: 300, previous: 200}}}).value, 1000, 'no Snort: the same total');
+});
+
+test('the intro asks the Suricata-only KPI over the same window and draws no Snort series', async () => {
+  const {readFileSync} = await import('node:fs');
+  const page = readFileSync(new URL('../src/pages/IntroPage.jsx', import.meta.url), 'utf8');
+  assert.ok(page.includes("useApi(`/api/kpi?${QUERY}&engine=suricata`, auth, tick)"));
+  assert.ok(page.includes('const total = introTotal(kpi.data, kpiSuricata.data);'));
+  const series = /const DETECTION_SERIES = (\[.*\]);/.exec(page)[1];
+  assert.ok(!series.includes('snort') && series.includes('suricata') && series.includes('apache'));
+});
+
+test('victim tiles take the Snort alerts off each target (engine=snort funnel, same cached rows)', async () => {
+  const snort = {targets: [{id: 'victim', count: 76}, {id: 'wan_vip', count: 1000}]};
+  assert.deepEqual(targetRows(funnel, snort).map(t => [t.key, t.value]), [['victim', 9800], ['wan_vip', 234]]);
+  assert.deepEqual(targetRows(funnel).map(t => t.value), [9876, 1234], 'without the second answer nothing changes');
+  const {readFileSync} = await import('node:fs');
+  const page = readFileSync(new URL('../src/pages/IntroPage.jsx', import.meta.url), 'utf8');
+  assert.ok(page.includes("useApi(`/api/funnel?${QUERY}&engine=snort`, auth, tick)") && page.includes('targetRows(d.all, d.snort)'));
+});

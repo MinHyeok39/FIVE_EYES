@@ -14,7 +14,7 @@
   "hold_seconds": 1.0,
   "fade_seconds": 0.6,
   "destinations": [
-    {"name": "FIVE_EYES LAB", "lat": 37.5665, "lon": 126.978, "weight": 8, "lab": true},
+    {"name": "FIVE_EYES", "lat": 37.5665, "lon": 126.978, "weight": 8, "lab": true},
     {"name": "Tokyo", "lat": 35.68, "lon": 139.69, "weight": 0.6},
     {"name": "Singapore", "lat": 1.35, "lon": 103.82, "weight": 0.5},
     {"name": "Frankfurt", "lat": 50.11, "lon": 8.68, "weight": 0.5},
