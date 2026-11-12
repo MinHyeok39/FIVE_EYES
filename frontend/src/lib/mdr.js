@@ -38,19 +38,19 @@ export const shortSha = sha => (sha ? sha.slice(0, 12) : '');
 /** field → message for one alert. An empty object means valid. `now` is a Date, injected so tests are deterministic. */
 export function mdrAlertErrors(a, now = new Date()) {
   const e = {};
-  if (!HOST.test((a.host_name || '').trim())) e.host_name = '단말 이름은 영문·숫자·하이픈 1~63자여야 합니다';
+  if (!HOST.test((a.host_name || '').trim())) e.host_name = '영문·숫자·하이픈만 (1~63자)';
   if (!MDR_SEVERITIES[a.vendor_severity]) e.vendor_severity = '심각도를 선택하세요';
   const detection = (a.detection_name || '').trim();
-  if (!detection || detection.length > DETECTION_MAX) e.detection_name = '탐지명을 1~200자로 입력하세요';
+  if (!detection || detection.length > DETECTION_MAX) e.detection_name = '1~200자로 입력하세요';
   const when = (a.detected_at || '').trim();
   if (!when) e.detected_at = '탐지 시각을 입력하세요';
-  else if (Number.isNaN(Date.parse(when))) e.detected_at = '탐지 시각 형식이 올바르지 않습니다';
-  else if (Date.parse(when) - now.getTime() > FUTURE_MARGIN_MS) e.detected_at = '탐지 시각이 현재보다 미래입니다';
+  else if (Number.isNaN(Date.parse(when))) e.detected_at = '시각 형식이 올바르지 않습니다';
+  else if (Date.parse(when) - now.getTime() > FUTURE_MARGIN_MS) e.detected_at = '미래 시각은 넣을 수 없습니다';
   const sha = (a.file_sha256 || '').trim();
-  if (sha && !SHA256.test(sha)) e.file_sha256 = 'SHA256은 64자리 16진수여야 합니다';
+  if (sha && !SHA256.test(sha)) e.file_sha256 = '64자리 16진수여야 합니다';
   const url = (a.console_url || '').trim();
-  if (url && !url.startsWith(MDR_CONSOLE_PREFIX)) e.console_url = '콘솔 URL은 Falcon 콘솔 주소로 시작해야 합니다';
-  if ((a.note || '').length > NOTE_MAX) e.note = '메모는 1000자 이내로 입력하세요';
+  if (url && !url.startsWith(MDR_CONSOLE_PREFIX)) e.console_url = 'https://falcon.us-2.crowdstrike.com/ 주소만 됩니다';
+  if ((a.note || '').length > NOTE_MAX) e.note = '1000자 이내로 입력하세요';
   return e;
 }
 

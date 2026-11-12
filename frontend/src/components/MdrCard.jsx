@@ -45,7 +45,7 @@ export default function MdrCard({ticketId, alerts, editable, reload}) {
         </div>
       ) : <p className="empty small">등록된 단말 탐지가 없습니다.</p>}
       {editable && (adding
-        ? <MdrAlertAddForm ticketId={ticketId} onDone={() => { setAdding(false); reload(); }} onCancel={() => setAdding(false)} />
+        ? <div className="mdr-card-form"><MdrAlertAddForm ticketId={ticketId} onDone={() => { setAdding(false); reload(); }} onCancel={() => setAdding(false)} /></div>
         : <div className="form-actions mdr-add"><button onClick={() => setAdding(true)}>+ MDR 탐지 추가</button></div>)}
     </Panel>
   );

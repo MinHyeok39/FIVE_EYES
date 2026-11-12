@@ -69,14 +69,13 @@ export default function TicketsPage() {
       <Load state={list}>{d => (d.rows.length ? (
         <div className="table-wrap">
           <table className="event-table ticket-table">
-            <thead><tr><th>ID</th><th>제목</th><th>출처</th><th>심각도</th><th>판정</th><th>공격 결과</th><th>상태</th><th>담당</th><th>출발지</th><th>생성</th><th>갱신</th></tr></thead>
+            <thead><tr><th>ID</th><th>제목</th><th>심각도</th><th>판정</th><th>공격 결과</th><th>상태</th><th>담당</th><th>출발지</th><th>생성</th><th>갱신</th></tr></thead>
             <tbody>{d.rows.map(t => {
               const origin = sourceOrigin(t);
               return (
               <tr key={t.id}>
-                <td className="mono"><Link className="ticket-id" to={ticketHref(t.id, search)}>{t.id}</Link></td>
+                <td className="ticket-id-cell"><Link className="ticket-id mono" to={ticketHref(t.id, search)}>{t.id}</Link> <SourceBadge value={t.source} /></td>
                 <td className="ticket-title" title={t.title}>{t.title}</td>
-                <td><SourceBadge value={t.source} /></td>
                 <td><SeverityBadge value={t.severity} /></td>
                 <td><VerdictBadge value={t.verdict} /></td>
                 <td><AttackBadge value={t.attack_success} /></td>

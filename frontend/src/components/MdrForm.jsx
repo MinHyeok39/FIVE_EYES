@@ -7,10 +7,10 @@ import {MDR_SEVERITIES, mdrAlertErrors, mdrAlertPayload, mdrTicketSeverity, mdrT
 
 const emptyAlert = () => ({detected_at: '', host_name: '', vendor_severity: 'low', detection_name: '', file_sha256: '', console_url: '', note: ''});
 
-/** The 2-2 fields of one analyst-entered detection. Errors show once the form has been submitted. */
-function AlertFields({alert, set, errors, show}) {
-  const bind = name => ({value: alert[name], onChange: e => set(name, e.target.value)});
-  const err = name => (show && errors[name] ? <small className="field-error" role="alert">{errors[name]}</small> : null);
+/** The 2-2 fields of one analyst-entered detection. An error shows once its field is touched, or after a submit. */
+function AlertFields({alert, set, touch, errors, touched, show}) {
+  const bind = name => ({value: alert[name], onChange: e => { set(name, e.target.value); touch(name); }, onBlur: () => touch(name)});
+  const err = name => ((touched.has(name) || show) && errors[name] ? <small className="field-error" role="alert">{errors[name]}</small> : null);
   return (
     <>
       <div className="form-row">
@@ -30,10 +30,22 @@ function AlertFields({alert, set, errors, show}) {
   );
 }
 
+/** The hint beside a disabled submit button: why it is disabled. */
+function SubmitRow({busy, invalid, label, busyLabel, onCancel}) {
+  return (
+    <div className="form-actions">
+      {invalid && <span className="form-hint">필수 항목을 입력하세요</span>}
+      <button type="button" onClick={onCancel}>취소</button>
+      <button className="primary" disabled={busy || invalid}>{busy ? busyLabel : label}</button>
+    </div>
+  );
+}
+
 /** A new MDR ticket. No event_key: the analyst's console entry is the detection. The backend verifies again. */
 export function MdrTicketCreateForm({onCancel}) {
   const {auth, search, showToast, ticketsChanged} = useConsole();
   const [alert, setAlert] = useState(emptyAlert);
+  const [touched, setTouched] = useState(() => new Set());
   const [title, setTitle] = useState(''), [titleEdited, setTitleEdited] = useState(false);
   const [severity, setSeverity] = useState(''), [severityEdited, setSeverityEdited] = useState(false);
   const [assignee, setAssignee] = useState('');
@@ -44,6 +56,7 @@ export function MdrTicketCreateForm({onCancel}) {
   const severityValue = severityEdited ? severity : mdrTicketSeverity(alert.vendor_severity);
   const invalid = Object.keys(errors).length > 0 || !titleValue.trim();
   const set = (name, value) => setAlert(a => ({...a, [name]: value}));
+  const touch = name => setTouched(t => (t.has(name) ? t : new Set(t).add(name)));
 
   async function submit(e) {
     e.preventDefault();
@@ -65,7 +78,7 @@ export function MdrTicketCreateForm({onCancel}) {
 
   return (
     <form className="ticket-form mdr-form" onSubmit={submit}>
-      <h3>MDR 탐지 등록 <span className="muted">MDR(SK쉴더스) · CrowdStrike Falcon</span></h3>
+      <p className="form-note mdr-origin">MDR(SK쉴더스) · CrowdStrike Falcon</p>
       <label className="form-field">제목<input required maxLength={200} value={titleValue} onChange={e => { setTitleEdited(true); setTitle(e.target.value); }} /></label>
       <div className="form-row">
         <label className="form-field">심각도
@@ -75,12 +88,9 @@ export function MdrTicketCreateForm({onCancel}) {
         </label>
         <label className="form-field">담당<input maxLength={64} value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름 (선택)" /></label>
       </div>
-      <AlertFields alert={alert} set={set} errors={errors} show={show} />
+      <AlertFields alert={alert} set={set} touch={touch} errors={errors} touched={touched} show={show} />
       {error && <p className="load-error" role="alert">{error}</p>}
-      <div className="form-actions">
-        <button type="button" onClick={onCancel}>취소</button>
-        <button className="primary" disabled={busy || invalid}>{busy ? '등록 중…' : '등록'}</button>
-      </div>
+      <SubmitRow busy={busy} invalid={invalid} label="등록" busyLabel="등록 중…" onCancel={onCancel} />
     </form>
   );
 }
@@ -89,10 +99,12 @@ export function MdrTicketCreateForm({onCancel}) {
 export function MdrAlertAddForm({ticketId, onDone, onCancel}) {
   const {auth, showToast} = useConsole();
   const [alert, setAlert] = useState(emptyAlert);
+  const [touched, setTouched] = useState(() => new Set());
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [show, setShow] = useState(false);
   const errors = useMemo(() => mdrAlertErrors(alert), [alert]);
   const invalid = Object.keys(errors).length > 0;
   const set = (name, value) => setAlert(a => ({...a, [name]: value}));
+  const touch = name => setTouched(t => (t.has(name) ? t : new Set(t).add(name)));
 
   async function submit(e) {
     e.preventDefault();
@@ -113,12 +125,9 @@ export function MdrAlertAddForm({ticketId, onDone, onCancel}) {
   return (
     <form className="ticket-form mdr-form" onSubmit={submit}>
       <h4>단말 탐지 추가 <span className="muted">Falcon 콘솔 기준</span></h4>
-      <AlertFields alert={alert} set={set} errors={errors} show={show} />
+      <AlertFields alert={alert} set={set} touch={touch} errors={errors} touched={touched} show={show} />
       {error && <p className="load-error" role="alert">{error}</p>}
-      <div className="form-actions">
-        <button type="button" onClick={onCancel}>취소</button>
-        <button className="primary" disabled={busy || invalid}>{busy ? '추가 중…' : '추가'}</button>
-      </div>
+      <SubmitRow busy={busy} invalid={invalid} label="추가" busyLabel="추가 중…" onCancel={onCancel} />
     </form>
   );
 }

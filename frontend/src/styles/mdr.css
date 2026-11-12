@@ -24,12 +24,32 @@
 
 .mdr-add { margin-top: 8px; }
 
-/* 등록·추가 폼: 입력 검증 메시지 */
+/* 목록 1280 폭 넘침 해소: 별도 '출처' 열을 없애고 배지를 ID 아래에 쌓는다.
+   (옆에 두면 ID 칸이 넓어져 넘침이 남으므로 아래로 쌓아 가로 폭을 ID 폭 그대로 유지)
+   제목 열 상한도 320→280으로 줄여 여유를 둔다. */
+.ticket-id-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; white-space: nowrap; }
+.ticket-id-cell .badge { margin: 0; }
+.ticket-table .ticket-title { max-width: 280px; }
+
+/* 상세 카드: 추가 폼을 표와 구분선·간격으로 띄움 */
+.mdr-card-form {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sep);
+}
+
+/* 등록·추가 폼: 입력 검증 메시지와 필수 안내 */
 .mdr-form .field-error {
   display: block;
   margin-top: 4px;
   color: var(--danger);
   font-size: 12px;
 }
-.mdr-form h3,
+.mdr-form .form-hint {
+  margin-right: auto;
+  align-self: center;
+  color: var(--text-2);
+  font-size: 12px;
+}
 .mdr-form h4 { margin: 0 0 4px; }
+.mdr-form .mdr-origin { margin: 0 0 8px; }
