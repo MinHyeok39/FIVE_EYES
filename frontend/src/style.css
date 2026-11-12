@@ -339,6 +339,8 @@ td.summary .badge { margin-right: 4px; }
    victim tiles and trend charts at the bottom between them; the globe stays in the middle. */
 .intro { --hud-col: 300px; --hud-tool: 32px; --hud-gap: 12px; --hud-side: 24px; --hud-top: 16px; --hud-left-top: 150px;
   --hud-bottom: 224px; --hud-foot: 36px; --hud-row: 30px; --hud-layer: 26px; --hud-tab: 28px;
+  /* 10-11: the console button (36px) with its top on the toolbar top, and the right sidebar 12px below it. */
+  --hud-enter-gap: 12px; --hud-side-top: calc(var(--hud-top) + 36px + var(--hud-enter-gap));
   /* Colours matched to the globe, in this scope only: the console keeps its tokens. A slight blue-grey (14:0x team lead),
      not the old navy. Ratios are at worst, the panel over the lit sea; meaningful colours stay as they are. */
   --accent: #5ab4d6; /* neutral accent: SIEM, status dot, console button, toolbar, pressed buttons. 7.1:1 */
@@ -372,7 +374,24 @@ td.summary .badge { margin-right: 4px; }
 /* Panels: no border, translucent, a thin heading over a rule */
 .hud-col { position: absolute; display: flex; flex-direction: column; gap: var(--hud-gap); width: var(--hud-col); }
 .hud-col-left { top: var(--hud-left-top); bottom: var(--hud-foot); left: var(--hud-side); }
-.hud-col-right { top: var(--hud-top); bottom: var(--hud-foot); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap)); }
+.hud-col-right { top: var(--hud-side-top); bottom: var(--hud-foot); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap)); }
+/* The right sidebar (10-11): one group that folds toward the right edge like the recent alerts fold to the left.
+   Fixed class names: hud-side-toggle (in the first panel's heading), hud-side-tab (the tab left of the toolbar). */
+/* It fills its column down to the same bottom as the recent alerts; the last panel (attack names) takes what is left. */
+.hud-side { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--hud-gap); min-height: 0; }
+.hud-side > :last-child { flex: 1 0 auto; }
+.hud-side[hidden] { display: none; }
+/* Too short even for Top3: the sidebar scrolls inside instead of switching to another layout. */
+.intro.side-scroll .hud-side { overflow-y: auto; overscroll-behavior: contain; }
+.hud-side-toggle { flex: none; align-self: center; width: 22px; height: 20px; min-height: 0; padding: 0; border-color: var(--hud-border); background: var(--hud-ink); color: var(--text-2); }
+.hud-side-tab { flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: center; gap: 8px; width: var(--hud-tab); min-height: 0; padding: 10px 0; border-color: var(--hud-border); background: var(--hud-bg); color: var(--text-2); font-size: 12px; }
+.hud-side-tab[hidden] { display: none; }
+.hud-side-tab:hover { color: var(--text-1); }
+.hud-side-tab-text { writing-mode: vertical-rl; letter-spacing: .12em; }
+.intro.side-closed .hud-col-right { pointer-events: none; }
+.intro.side-closed .hud-col-right > * { pointer-events: auto; }
+.hud-shown-right { animation: hud-shown-right .16s ease-out; }
+@keyframes hud-shown-right { from { opacity: 0; transform: translateX(6px); } }
 .hud-panel { min-width: 0; padding: 10px 14px 12px; border: 1px solid var(--hud-border); border-radius: var(--radius); background: var(--hud-bg); }
 /* Chart axis labels: recharts writes the fill as an attribute, which a CSS rule outranks. Intro only. */
 .intro .recharts-cartesian-axis-tick-value { fill: var(--hud-tick); }
@@ -429,10 +448,11 @@ td.summary .badge { margin-right: 4px; }
 
 /* Bottom: victim tiles and the two trend charts */
 .hud-bottom { position: absolute; bottom: var(--hud-foot); left: calc(var(--hud-side) + var(--hud-col) + 20px); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + 20px); height: var(--hud-bottom);
-  container: hud-trends / inline-size; transition: left .16s ease-out; }
+  container: hud-trends / inline-size; transition: left .16s ease-out, right .16s ease-out; }
 /* Recent alerts closed: the charts reach left to the tab (10-9); the charts redraw at the new width (ResponsiveContainer). */
 .intro.recent-closed .hud-bottom { left: calc(var(--hud-side) + var(--hud-tab) + 20px); }
-@media (prefers-reduced-motion: reduce) { .hud-bottom { transition: none; } .hud-shown { animation: none; } }
+.intro.side-closed .hud-bottom { right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-tab) + 20px); }
+@media (prefers-reduced-motion: reduce) { .hud-bottom { transition: none; } .hud-shown, .hud-shown-right { animation: none; } }
 /* Victim tiles sit in the right column (10-7), two side by side to keep the column short. */
 .hud-targets { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
 .hud-targets > .panel-head, .hud-targets > .hud-empty { grid-column: 1 / -1; }
@@ -470,7 +490,10 @@ td.summary .badge { margin-right: 4px; }
 .intro.presenting .hud-tools { opacity: .45; transform: scale(.85); transform-origin: top right; transition: opacity .2s; }
 /* Only a keyboard focus brings it back up: after a mouse click it stays faint (a clicked button keeps focus, so :focus-within would not). */
 .intro.presenting .hud-tools:hover, .intro.presenting .hud-tools:has(:focus-visible) { opacity: 1; }
-.hud-col-right .enter-button { flex: none; gap: 10px; margin-top: auto; color: var(--text-1); font-size: 13px; letter-spacing: .02em; }
+/* The console button (10-11): top right, its top on the toolbar top, left of the toolbar. Presenting keeps it, small and faint like the toolbar. */
+.hud-enter { position: absolute; top: var(--hud-top); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap)); z-index: 2; gap: 10px; color: var(--text-1); font-size: 13px; letter-spacing: .02em; }
+.intro.presenting .hud-enter { opacity: .45; transform: scale(.85); transform-origin: top right; transition: opacity .2s; }
+.intro.presenting .hud-enter:hover, .intro.presenting .hud-enter:focus-visible { opacity: 1; }
 .enter-button:hover { background: color-mix(in srgb, var(--accent) 24%, #000); }
 /* Opens towards the globe, left of the right column, so the Top5 lists stay visible. */
 .hud-help { position: absolute; top: var(--hud-top); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + var(--hud-gap)); z-index: 3; width: calc(var(--hud-col) + 60px); padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: rgb(13 20 30 / .96); color: var(--text-2); font-size: 12px; line-height: 1.6; }
@@ -528,6 +551,7 @@ td.summary .badge { margin-right: 4px; }
   .hud-footnote { position: static; padding: 8px 0; }
   .hud-tools { top: 12px; right: 12px; }
   .hud-help { top: 12px; right: 56px; }
+  .hud-enter { top: 12px; right: calc(12px + var(--hud-tool) + var(--hud-gap)); }
 }
 
 /* Tickets */

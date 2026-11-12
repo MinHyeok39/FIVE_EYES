@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Bell, ChevronsLeft, CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
+import {Activity, Bell, ChevronsLeft, ChevronsRight, CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
 import {AlertBoundary, AlertList, useAlertControl, useAlerts} from '../components/AlertCenter';
 import {INTRO_WINDOW_SECONDS, introSeesList} from '../lib/alerts';
 import AttackMap, {TrailKey} from '../components/AttackMap';
@@ -46,7 +46,7 @@ function HudPanel({title, subtitle, className = '', action, id, hidden, children
   );
 }
 
-/** The window's intro size step (the CSS media queries) and real height decide the right column (introLayout, 10-9). */
+/** The window's intro size step (the CSS media queries) and real height decide Top5/Top3 and scrolling (introLayout, 10-11). */
 function readLayout() {
   const size = INTRO_MEDIA.find(([, query]) => window.matchMedia(query).matches)?.[0] || 'default';
   return introLayout(size, window.innerHeight);
@@ -57,7 +57,7 @@ function useIntroLayout() {
   useEffect(() => {
     const update = () => setLayout(prev => {
       const next = readLayout();
-      return next.size === prev.size && next.layout === prev.layout && next.top === prev.top ? prev : next;
+      return next.size === prev.size && next.layout === prev.layout && next.top === prev.top && next.scroll === prev.scroll ? prev : next;
     });
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
@@ -99,6 +99,41 @@ function RecentAlerts({open, onOpen}) {
         <Bell size={14} strokeWidth={1.5} aria-hidden="true" />
         <span className="hud-recent-tab-text">최근 경보</span>
         <span className="hud-recent-badge mono" aria-hidden="true">{unread ? (unread > 99 ? '99+' : unread) : ''}</span>
+      </button>
+    </>
+  );
+}
+
+/**
+ * The right sidebar (10-11): accumulated events, attacker IPs, victim IPs and attack names in one group that folds the way
+ * the recent alerts do, toward the right edge. The fold button sits in the first panel's heading (head(action)); folded,
+ * a thin tab "관제 현황" stays left of the toolbar. Open by default and in memory only. Focus follows to the control shown.
+ */
+function Sidebar({open, onOpen, head, children}) {
+  const toggle = useRef(null), tab = useRef(null), moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) (open ? toggle : tab).current?.focus();
+  }, [open]);
+  const set = next => {
+    moved.current = true;
+    onOpen(next);
+  };
+  const action = (
+    <button ref={toggle} type="button" className="hud-side-toggle" aria-expanded="true" aria-controls="hud-side-panel"
+            aria-label="관제 현황 접기" title="관제 현황 접기" onClick={() => set(false)}>
+      <ChevronsRight size={14} strokeWidth={1.5} aria-hidden="true" />
+    </button>
+  );
+  return (
+    <>
+      <div className={'hud-side' + (moved.current ? ' hud-shown-right' : '')} id="hud-side-panel" hidden={!open} role="group" aria-label="관제 현황">
+        {head(action)}
+        {children}
+      </div>
+      <button ref={tab} type="button" className={'hud-side-tab' + (moved.current ? ' hud-shown-right' : '')} hidden={open} aria-expanded="false"
+              aria-controls="hud-side-panel" aria-label="관제 현황 펼치기" title="관제 현황 펼치기" onClick={() => set(true)}>
+        <Activity size={14} strokeWidth={1.5} aria-hidden="true" />
+        <span className="hud-side-tab-text">관제 현황</span>
       </button>
     </>
   );
@@ -259,7 +294,8 @@ export default function IntroPage({auth, search}) {
   const [tick, setTick] = useState(0), [panelsHidden, setPanelsHidden] = useState(false), [helpOpen, setHelpOpen] = useState(false);
   const [status, setStatus] = useState({paused: false, reduced: false, label: ''}), [simOn, setSimOn] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
-  const layout = useIntroLayout(), column = layout.layout === 'column', top = layout.top;
+  const [sideOpen, setSideOpen] = useState(true);
+  const layout = useIntroLayout(), top = layout.top;
   const stage = useRef(null);
   const {setQuiet} = useAlertControl();
   // Presenting: alert toasts hide (they come back with the panels); the one line below the map stays.
@@ -305,8 +341,8 @@ export default function IntroPage({auth, search}) {
   const sensorText = world.data ? (online ? 'World 센서 연결' : 'World 센서 미연결') : world.error ? 'World 센서 상태 없음' : 'World 센서 확인 중';
   const total = introTotal(kpi.data, kpiSuricata.data);
   const delta = introDelta(total);
-  const events = (
-    <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events">
+  const events = action => (
+    <HudPanel title="누적 이벤트" subtitle="최근 24시간 · 시스템 트래픽 제외" className="hud-events" action={action}>
       <div className="hud-total" title={total?.basis}>
         <strong className="hud-num">{kpi.error || kpiSuricata.error ? NO_DATA : total ? num(total.value) : '—'}</strong>
         {total && <span className={'hud-delta ' + delta.tone}>{delta.text}</span>}
@@ -317,10 +353,13 @@ export default function IntroPage({auth, search}) {
   );
 
   return (
-    <div className={`intro layout-${layout.layout} rank-top${top}` + (recentOpen ? '' : ' recent-closed') + (panelsHidden ? ' presenting' : '')}>
+    <div className={`intro layout-${layout.layout} rank-top${top}` + (layout.scroll ? ' side-scroll' : '') + (recentOpen ? '' : ' recent-closed')
+                    + (sideOpen ? '' : ' side-closed') + (panelsHidden ? ' presenting' : '')}>
       <AttackMap stageRef={stage} view={view} simOn={simOn} marker={marker} onChange={onChange} />
       <Controls stage={stage} status={status} view={view} onView={setView} simOn={simOn} onSim={setSimOn} panelsHidden={panelsHidden}
                 onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
+      {/* 10-11: on the clock row, left of the toolbar; outside the panels, so presenting keeps it small and faint. */}
+      <Link className="enter-button hud-enter" to={'/console' + withoutIntroKeys(search)}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
       {helpOpen && <Help stage={stage} status={status} perf={perf} />}
       {!panelsHidden && (
         <div className="hud">
@@ -329,23 +368,22 @@ export default function IntroPage({auth, search}) {
             <Clock />
             <span className={'hud-status' + (statusTone ? ' ' + statusTone : '')}><i />{statusText} · 공격 지도: {mapText}</span>
           </div>
-          {/* 10-9: the right column holds the accumulated events when it fits (introLayout); otherwise the 10-7 layout. */}
           <div className="hud-col hud-col-left">
-            {!column && events}
             <RecentAlerts open={recentOpen} onOpen={setRecentOpen} />
           </div>
+          {/* 10-11: one foldable sidebar; Top5 or Top3 by introLayout, scrolling inside when even Top3 does not fit. */}
           <div className="hud-col hud-col-right">
-            {column && events}
-            <HudPanel title="공격자 IP" subtitle={`Top${top}`}>
-              <Rows state={attackers} rows={d => attackerRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
-            </HudPanel>
-            <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
-              <Rows state={victims} rows={d => targetRows(d.all, d.snort).map(t => <TargetTile key={t.key} {...t} />)} />
-            </HudPanel>
-            <HudPanel title="공격명" subtitle={`Top${top}`}>
-              <Rows state={detections} rows={d => attackRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
-            </HudPanel>
-            <Link className="enter-button" to={'/console' + withoutIntroKeys(search)}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
+            <Sidebar open={sideOpen} onOpen={setSideOpen} head={events}>
+              <HudPanel title="공격자 IP" subtitle={`Top${top}`}>
+                <Rows state={attackers} rows={d => attackerRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
+              </HudPanel>
+              <HudPanel title="피해자 IP" subtitle="목적지 기준" className="hud-targets">
+                <Rows state={victims} rows={d => targetRows(d.all, d.snort).map(t => <TargetTile key={t.key} {...t} />)} />
+              </HudPanel>
+              <HudPanel title="공격명" subtitle={`Top${top}`}>
+                <Rows state={detections} rows={d => attackRows(d, top).map(r => <RankRow key={r.key} {...r} />)} />
+              </HudPanel>
+            </Sidebar>
           </div>
           <div className="hud-bottom">
             <Trends state={trend} range={trendRange} onRange={setTrendRange} />

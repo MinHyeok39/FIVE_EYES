@@ -101,21 +101,31 @@ export function introDelta(card) {
 }
 
 /**
- * The right column of 10-9: accumulated events with the response status, attacker IPs, victim IPs, attack names, then the
- * console button. Height it needs at each size step of the intro CSS (style.css media queries), worked out from the CSS
- * values: panel padding and heading, the total, the three status strips (10-10: Snort strip removed), rows, the victim
- * tiles, the 36px button and four 12px gaps. Basis: attackers 6 rows (Top5 + NAT) and attack names 5; Top3: attackers 3 +
- * NAT, attack names 3. The column runs from top to INTRO_FOOT above the bottom of the window.
- * Calculation: ~/fe-notes/ref/p1010_calc/heights.py (10-9 with four strips: p109_calc, 846/738, 900/780, 1018/874).
+ * The right sidebar (10-9, reworked in 10-11): accumulated events with the response status, attacker IPs, victim IPs and
+ * attack names. Since 10-11 the console button sits left of the toolbar with its top on the toolbar top, so the sidebar
+ * starts ENTER_GAP below it and no longer holds it; the events heading shares its row with the sidebar's fold button, which
+ * makes it two lines at 260 and 300 px. The sidebar runs down to the same bottom as the recent alerts on the left. Height it needs per size step, from the CSS values (panel padding and heading, the total, three
+ * status strips, rows, the victim tiles, three 12px gaps). Basis: attackers 6 rows (Top5 + NAT) and attack names 5; Top3:
+ * attackers 3 + NAT, attack names 3. sideTop: where the sidebar starts. Calculation: ~/fe-notes/ref/p1011b_calc/heights.py.
  */
 export const INTRO_COLUMN = {
-  compact: {top: 12, top5: 819, top3: 711},
-  default: {top: 16, top5: 870, top3: 750},
-  large: {top: 20, top5: 982, top3: 838},
+  compact: {sideTop: 60, top5: 771, top3: 663},
+  default: {sideTop: 64, top5: 840, top3: 720},
+  large: {sideTop: 68, top5: 934, top3: 790},
 };
 export const INTRO_FOOT = 36;
-// Top5 only with this much to spare, so a few pixels of font difference never push the button off the column.
+// Top5 only with this much to spare, so a few pixels of font difference never push a panel off the sidebar.
 export const TOP5_SPARE = 24;
+// The console button (10-11): 36px high, its top on the toolbar top (--hud-top); the sidebar, and the folded tab at its
+// top, start ENTER_GAP below it (8px or more, 10-11 check: they touched).
+export const ENTER_BUTTON = 36;
+export const ENTER_GAP = 12;
+export const INTRO_ENTER_TOP = {compact: 12, default: 16, large: 20};
+// Column and toolbar widths per size step and the fixed sizes around them, as in style.css (a test compares the two).
+export const INTRO_GEOMETRY = {compact: {col: 260, tool: 32}, default: {col: 300, tool: 32}, large: {col: 400, tool: 36}};
+export const HUD_SIDE = 24, HUD_GAP = 12, HUD_TAB = 28;
+// Two trend charts side by side from this chart area width, one at a time below it (10-9 container query).
+export const CHART_SIDE_BY_SIDE = 660;
 // The size steps of the intro CSS, checked in this order; none of them matching is 'default'. Same conditions as style.css.
 export const INTRO_MEDIA = [
   ['stacked', '(max-width: 1100px), (max-height: 679px)'],
@@ -124,16 +134,26 @@ export const INTRO_MEDIA = [
 ];
 
 /**
- * Which layout a window gets (10-9 decision, tried top down), from its CSS size step and its real height:
- * 1. 'column' with Top5 when the column has TOP5_SPARE px or more left over;
- * 2. 'column' with Top3 when that fits;
- * 3. otherwise 'classic', the 10-7 layout (accumulated events top left, Top5).
- * A stacked screen keeps 'classic': the panels follow one another there, so nothing has to fit.
+ * How the sidebar fits a window (tried top down), from its CSS size step and its real height:
+ * 1. Top5 when the sidebar has TOP5_SPARE px or more left over;
+ * 2. otherwise Top3, and when even that does not fit the sidebar scrolls inside (scroll: true).
+ * There is no 10-7 layout any more (10-11). A stacked screen (under 680 high or 1100 wide) keeps Top5, panels in a row.
  */
 export function introLayout(size, height) {
-  if (!INTRO_COLUMN[size]) return {size, layout: 'classic', top: 5};
-  const {top, top5, top3} = INTRO_COLUMN[size], room = height - top - INTRO_FOOT;
-  if (room - top5 >= TOP5_SPARE) return {size, layout: 'column', top: 5, room, spare: room - top5};
-  if (room >= top3) return {size, layout: 'column', top: 3, room, spare: room - top3};
-  return {size, layout: 'classic', top: 5, room, spare: room - top5};
+  if (!INTRO_COLUMN[size]) return {size, layout: 'stacked', top: 5, scroll: false};
+  const {sideTop, top5, top3} = INTRO_COLUMN[size], room = height - sideTop - INTRO_FOOT;
+  if (room - top5 >= TOP5_SPARE) return {size, layout: 'column', top: 5, room, spare: room - top5, scroll: false};
+  return {size, layout: 'column', top: 3, room, spare: room - top3, scroll: room < top3};
+}
+
+/**
+ * The trend chart area between the left column (recent alerts) and the right sidebar: each side gives way to a thin tab
+ * when folded (10-11), so the charts grow to the left, to the right or both. Side by side from CHART_SIDE_BY_SIDE px.
+ */
+export function chartArea(width, size, {leftOpen = true, rightOpen = true} = {}) {
+  const g = INTRO_GEOMETRY[size];
+  const left = HUD_SIDE + (leftOpen ? g.col : HUD_TAB) + 20;
+  const right = HUD_SIDE + g.tool + HUD_GAP + (rightOpen ? g.col : HUD_TAB) + 20;
+  const area = width - left - right;
+  return {width: area, sideBySide: area >= CHART_SIDE_BY_SIDE};
 }

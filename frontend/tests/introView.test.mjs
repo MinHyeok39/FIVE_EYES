@@ -125,7 +125,8 @@ test('a victim label splits into the name and its trailing note; the text itself
 });
 
 // 10-9: the right column takes the accumulated events when it fits; Top3 when Top5 does not; else the 10-7 layout.
-import {INTRO_COLUMN, INTRO_FOOT, TOP5_SPARE, introLayout} from '../src/lib/introView.js';
+import {CHART_SIDE_BY_SIDE, ENTER_BUTTON, ENTER_GAP, HUD_GAP, HUD_SIDE, HUD_TAB, INTRO_COLUMN, INTRO_ENTER_TOP, INTRO_FOOT, INTRO_GEOMETRY, TOP5_SPARE, chartArea,
+        introLayout} from '../src/lib/introView.js';
 
 test('Top3 cuts the attackers to three plus the NAT row and the attack names to three, same values otherwise', () => {
   const many = {attacker_ips: {...attackers.attacker_ips, top: ['1', '2', '3', '4', '5'].map((n, i) => ({ip: '10.0.0.' + n, label: 'h' + n, count: 50 - i}))}};
@@ -135,28 +136,102 @@ test('Top3 cuts the attackers to three plus the NAT row and the attack names to 
   assert.equal(attackerRows(attackers, 3).length, 3, 'fewer than three addresses: all of them and the NAT row');
 });
 
-// 10-10: three status strips (Snort removed), so the column needs 27 / 30 / 36 px less and 1920x1080 takes Top5.
-test('the check sizes get the decided layouts (1906x1075 is the team lead Chrome full screen)', () => {
-  const at = (size, h) => { const l = introLayout(size, h); return `${l.layout}/${l.top}/${l.spare ?? '-'}`; };
-  assert.equal(at('large', 1080), 'column/5/42'); // 1920x1080
-  assert.equal(at('large', 1075), 'column/5/37'); // 1906x1075
-  assert.equal(at('default', 936), 'column/3/134'); // 1920x936: Top5 would leave 14px, under 24
-  assert.equal(at('default', 900), 'column/3/98'); // 1440x900
-  assert.equal(at('compact', 800), 'column/3/41'); // 1280x800
-  assert.equal(at('compact', 680), 'classic/5/-187'); // 1280x680: spare against Top5; Top3 would need 79px more
-  assert.equal(at('stacked', 600), 'classic/5/-');
+// 10-11: the console button moved to the clock row, so the sidebar starts below it and no longer holds it; the events
+// heading shares its row with the fold button (two lines at 260 and 300 px). No 10-7 layout any more: when Top3 does not
+// fit either, the sidebar scrolls. Expected values from ~/fe-notes/ref/p1011_calc/heights.py, not from the code.
+test('sidebar heights and where it starts, per size step', () => {
+  assert.deepEqual(INTRO_COLUMN, {
+    compact: {sideTop: 60, top5: 771, top3: 663},
+    default: {sideTop: 64, top5: 840, top3: 720},
+    large: {sideTop: 68, top5: 934, top3: 790},
+  });
 });
 
-test('the switch points are the column heights with the 24px spare for Top5', () => {
-  for (const [size, {top, top5, top3}] of Object.entries(INTRO_COLUMN)) {
-    const five = top + INTRO_FOOT + top5 + TOP5_SPARE, three = top + INTRO_FOOT + top3;
-    assert.equal(introLayout(size, five).top, 5, size);
-    assert.equal(introLayout(size, five - 1).top, 3, size);
-    assert.equal(introLayout(size, three).layout, 'column', size);
-    assert.equal(introLayout(size, three - 1).layout, 'classic', size);
+test('switch points: Top5 with 24px to spare, Top3 below that, the sidebar scrolls where Top3 does not fit', () => {
+  const at = (size, h) => { const l = introLayout(size, h); return `${l.layout}/${l.top}${l.scroll ? '/scroll' : ''}`; };
+  // 10-11 adjust: the button on the toolbar row, the sidebar 12px below it (p1011b_calc).
+  // compact: Top5 from 891, Top3 from 759, scroll below
+  assert.equal(at('compact', 891), 'column/5');
+  assert.equal(at('compact', 890), 'column/3');
+  assert.equal(at('compact', 759), 'column/3');
+  assert.equal(at('compact', 758), 'column/3/scroll');
+  // default: Top5 from 964, Top3 from 820
+  assert.equal(at('default', 964), 'column/5');
+  assert.equal(at('default', 963), 'column/3');
+  assert.equal(at('default', 820), 'column/3');
+  assert.equal(at('default', 819), 'column/3/scroll');
+  // large (1000 high and over): Top5 from 1062, Top3 below that; Top3 always fits there (from 894)
+  assert.equal(at('large', 1062), 'column/5');
+  assert.equal(at('large', 1061), 'column/3');
+  assert.equal(at('large', 1000), 'column/3');
+  assert.equal(at('stacked', 600), 'stacked/5');
+  for (const size of ['compact', 'default', 'large']) for (const h of [680, 700, 800, 900, 1000, 1200]) assert.notEqual(introLayout(size, h).layout, 'classic');
+});
+
+test('the check sizes (1906x1075 is the team lead Chrome full screen)', () => {
+  const at = (size, h) => { const l = introLayout(size, h); return `${l.layout}/${l.top}${l.scroll ? '/scroll' : ''}`; };
+  assert.equal(at('large', 1080), 'column/5'); // 1920x1080: 42px to spare
+  assert.equal(at('large', 1075), 'column/5'); // 1906x1075: 37px to spare
+  assert.equal(at('default', 936), 'column/3'); // 1920x936
+  assert.equal(at('default', 900), 'column/3'); // 1440x900
+  assert.equal(at('compact', 800), 'column/3'); // 1280x800
+  assert.equal(at('compact', 768), 'column/3'); // 1366x768: Top3 fits with 9px
+  assert.equal(at('compact', 680), 'column/3/scroll'); // 1280x680
+});
+
+test('chart area for the four fold states: side by side from 660px, one at a time below', () => {
+  const four = (w, size) => [[true, true], [false, true], [true, false], [false, false]].map(([leftOpen, rightOpen]) => {
+    const a = chartArea(w, size, {leftOpen, rightOpen});
+    return `${a.width}${a.sideBySide ? '' : '/tabs'}`;
+  });
+  assert.deepEqual(four(1280, 'compact'), ['628/tabs', '860', '860', '1092']); // 1280x800
+  assert.deepEqual(four(1366, 'compact'), ['714', '946', '946', '1178']); // 1366x768
+  assert.deepEqual(four(1366, 'default'), ['634/tabs', '906', '906', '1178']); // 1366x900
+  assert.deepEqual(four(1440, 'default'), ['708', '980', '980', '1252']); // 1440x900
+  assert.deepEqual(four(1920, 'default'), ['1188', '1460', '1460', '1732']); // 1920x936 and 1920x847
+  assert.deepEqual(four(1906, 'large'), ['970', '1342', '1342', '1714']); // 1906x1075
+  assert.deepEqual(four(1920, 'large'), ['984', '1356', '1356', '1728']); // 1920x1080
+});
+
+test('the console button sits left of the toolbar with its top on the toolbar top; sidebar and folded tab 8px or more below', () => {
+  assert.deepEqual(INTRO_ENTER_TOP, {compact: 12, default: 16, large: 20}, 'the toolbar top (--hud-top) of each size step');
+  assert.ok(ENTER_GAP >= 8);
+  for (const [size, {sideTop}] of Object.entries(INTRO_COLUMN)) {
+    const g = INTRO_GEOMETRY[size], buttonBottom = INTRO_ENTER_TOP[size] + ENTER_BUTTON;
+    assert.equal(sideTop - buttonBottom, ENTER_GAP, `${size}: sidebar (and the folded tab, which sits at its top) ${ENTER_GAP}px below the button`);
+    assert.ok(HUD_SIDE + g.tool + HUD_GAP > HUD_SIDE + g.tool, 'one gap between the button and the toolbar');
   }
-  assert.deepEqual([891, 759, 946, 802, 1062, 894].map(String), Object.values(INTRO_COLUMN).flatMap(({top, top5, top3}) =>
-    [top + INTRO_FOOT + top5 + TOP5_SPARE, top + INTRO_FOOT + top3]).map(String));
+});
+
+test('style.css holds the same numbers as these tables', async () => {
+  const {readFileSync} = await import('node:fs');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const block = start => css.slice(css.indexOf(start), css.indexOf('}', css.indexOf(start)));
+  const value = (text, name) => Number(new RegExp(`--${name}: (\\d+)px`).exec(text)?.[1]);
+  const base = block('.intro { --hud-col:'), compact = block('  .intro { --hud-col: 260px'), large = block('  .intro { --hud-col: 400px');
+  assert.deepEqual([value(base, 'hud-col'), value(base, 'hud-tool'), value(base, 'hud-top')], [INTRO_GEOMETRY.default.col, INTRO_GEOMETRY.default.tool, INTRO_ENTER_TOP.default]);
+  assert.deepEqual([value(compact, 'hud-col'), value(compact, 'hud-top')], [INTRO_GEOMETRY.compact.col, INTRO_ENTER_TOP.compact]);
+  assert.deepEqual([value(large, 'hud-col'), value(large, 'hud-tool'), value(large, 'hud-top')], [INTRO_GEOMETRY.large.col, INTRO_GEOMETRY.large.tool, INTRO_ENTER_TOP.large]);
+  assert.deepEqual([value(base, 'hud-side'), value(base, 'hud-gap'), value(base, 'hud-tab'), value(base, 'hud-foot'), value(base, 'hud-enter-gap')], [HUD_SIDE, HUD_GAP, HUD_TAB, INTRO_FOOT, ENTER_GAP]);
+  assert.ok(css.includes('--hud-side-top: calc(var(--hud-top) + 36px + var(--hud-enter-gap));'));
+  assert.ok(/\.hud-enter \{ position: absolute; top: var\(--hud-top\);/.test(css), 'button top = toolbar top');
+  assert.ok(/\.hud-tools \{ position: absolute; top: var\(--hud-top\);/.test(css));
+  // Bottom edges line up: both columns end at --hud-foot; the sidebar fills its column and the last panel takes what is left.
+  assert.ok(css.includes('.hud-col-left { top: var(--hud-left-top); bottom: var(--hud-foot);') && css.includes('.hud-col-right { top: var(--hud-side-top); bottom: var(--hud-foot);'));
+  assert.ok(css.includes('.hud-side { display: flex; flex: 1 1 auto;') && css.includes('.hud-side > :last-child { flex: 1 0 auto; }'));
+  assert.ok(css.includes('.intro.side-closed .hud-bottom { right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-tab) + 20px); }'));
+  assert.ok(css.includes('@container hud-trends (width < 660px)') && CHART_SIDE_BY_SIDE === 660);
+  assert.ok(/\.intro\.presenting \.hud-enter \{[^}]*opacity: \.45/.test(css), 'presenting: small and faint like the toolbar');
+});
+
+test('the sidebar folds like the recent alerts: toggle in its head, a tab at the right edge, open by default, in memory', async () => {
+  const {readFileSync} = await import('node:fs');
+  const page = readFileSync(new URL('../src/pages/IntroPage.jsx', import.meta.url), 'utf8');
+  assert.ok(page.includes('className="hud-side-toggle" aria-expanded="true" aria-controls="hud-side-panel"'));
+  assert.ok(/className=\{'hud-side-tab'[^}]*\} hidden=\{open\} aria-expanded="false"/.test(page));
+  assert.ok(page.includes('const [sideOpen, setSideOpen] = useState(true);'));
+  assert.ok(page.includes('<Link className="enter-button hud-enter"'), 'the console button outside the panels, so presenting keeps it');
+  assert.ok(!page.includes("layout.layout === 'column'"), 'no 10-7 layout switch left');
 });
 
 // Commit C (11-12): the intro leaves Snort out (stopped at 12:39, Suricata only). Console, API defaults and the daily report keep it.
