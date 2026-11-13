@@ -9,6 +9,7 @@ import Panel, {Load} from '../components/Panel';
 import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
+import {num} from '../lib/format';
 import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, stageNote, ticketRules} from '../lib/tickets';
 import {evidenceEmptyNotice} from '../lib/mdr';
 import {useApi} from '../lib/useApi';
@@ -156,7 +157,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
         <Stages ticket={ticket} history={history} escalation={escalation} />
         {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}
       </Panel>
-      <Panel title="근거 이벤트" subtitle={`${events.length}건 · 티켓에 저장된 스냅샷`}>
+      <Panel title="근거 이벤트" subtitle={`${num(events.length)}건 · 티켓에 저장된 스냅샷`}>
         {events.length
           ? <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
           : <p className="empty small">{evidenceEmptyNotice(ticket)}</p>}
@@ -169,7 +170,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
         <CertCard ticket={ticket} escalation={escalation} rules={rules} reload={reload} />
         <ClosePanel ticket={ticket} rules={rules} run={run} />
       </div>
-      <Panel title="타임라인" subtitle={`${history.length}건 · 처리 계정 공용`}><Timeline history={history} /></Panel>
+      <Panel title="타임라인" subtitle={`${num(history.length)}건 · 처리 계정 공용`}><Timeline history={history} /></Panel>
     </>
   );
 }

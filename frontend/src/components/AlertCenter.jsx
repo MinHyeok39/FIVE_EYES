@@ -92,7 +92,7 @@ export default function AlertCenter({auth, pathname, children}) {
   }, [toasts, quiet]);
 
   const markRead = useCallback(() => setReadSeq(s => Math.max(s, current.current.seq)), []);
-  const open = useCallback(alert => navigate(alertHref(alert)), []);
+  const open = useCallback(alert => navigate(alertHref(alert, window.location.search)), []);
   const control = useMemo(() => ({markRead, open, setQuiet}), [markRead, open]);
   const value = useMemo(() => ({
     state, items: listItems(state), unread: unreadCount(state.alerts, readSeq), status: statusLine(state), line: oneLine(state), ...control,

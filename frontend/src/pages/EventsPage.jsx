@@ -4,7 +4,9 @@ import EventTable from '../components/EventTable';
 import Panel, {Load} from '../components/Panel';
 import {TicketAttachForm, TicketCreateForm} from '../components/TicketForm';
 import {useConsole, useData} from '../lib/console';
-import {makeIsCross, names} from '../lib/format';
+import {names, num, stamp} from '../lib/format';
+import {alertRange, alertRangeQuery, withoutAlertRange} from '../lib/alerts';
+import {navigate} from '../lib/router';
 import {MAX_EVENTS} from '../lib/tickets';
 
 const PAGE = 50;
@@ -20,7 +22,7 @@ function SelectionForm({rows, mode, onClose}) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <section role="dialog" aria-modal="true" aria-label="선택한 이벤트로 티켓 작업" className="modal ticket-modal" onClick={e => e.stopPropagation()}>
-        <div className="modal-head"><h2>선택한 이벤트 {rows.length}건</h2><button aria-label="닫기" onClick={onClose}><X size={16} /></button></div>
+        <div className="modal-head"><h2>선택한 이벤트 {num(rows.length)}건</h2><button aria-label="닫기" onClick={onClose}><X size={16} /></button></div>
         <Form rows={rows} onCancel={onClose} />
       </section>
     </div>
@@ -28,12 +30,12 @@ function SelectionForm({rows, mode, onClose}) {
 }
 
 export default function EventsPage({onDetail}) {
-  const {eventParams, changeEventParams} = useConsole();
+  const {eventParams, changeEventParams, filters, rawSearch} = useConsole();
   const {source, q, offset} = eventParams;
   const params = new URLSearchParams({view: 'parsed', limit: PAGE, source, q, offset});
-  const events = useData('/api/events', params.toString());
-  const detections = useData('/api/detections');
-  const isCross = makeIsCross(detections.data?.cross || []);
+  // Opened from an alert: the list shows the alert's minutes and source; the console filters (and the other menus) keep theirs.
+  const scope = alertRange(rawSearch);
+  const events = useData('/api/events', params.toString(), scope ? alertRangeQuery(filters, scope) : undefined);
   const [term, setTerm] = useState(q);
   useEffect(() => setTerm(q), [q]);
   const [chosen, setChosen] = useState(new Map()), [form, setForm] = useState(null);
@@ -57,10 +59,17 @@ export default function EventsPage({onDetail}) {
         </select>
         <button className="primary">검색</button>
       </form>
-      <Load state={events}>{d => (d.rows.length ? <EventTable rows={d.rows} isCross={isCross} onDetail={r => onDetail(r, isCross)} selection={selection} /> : <p className="empty">선택 조건에 이벤트가 없습니다.</p>)}</Load>
+      {scope && (
+        <p className="alert-scope" role="status">
+          <b>경보에서 연 범위</b> <span className="mono">{stamp(scope.earliest)} – {stamp(scope.latest)}</span>{scope.src && <> · 출발지 <span className="mono">{scope.src}</span></>}
+          <span className="muted"> · 위 필터의 기간·출발지 대신 적용</span>
+          <button type="button" className="link-button" onClick={() => navigate(withoutAlertRange(rawSearch))}>해제</button>
+        </p>
+      )}
+      <Load state={events}>{d => (d.rows.length ? <EventTable rows={d.rows} onDetail={onDetail} selection={selection} /> : <p className="empty">선택 조건에 이벤트가 없습니다.</p>)}</Load>
       {chosen.size > 0 && (
         <div className="selection-bar" role="status">
-          <span>선택 <b className="mono">{chosen.size}</b>건{selection.full && ` (한 번에 최대 ${MAX_EVENTS}건)`}</span>
+          <span>선택 <b className="mono">{num(chosen.size)}</b>건{selection.full && ` (한 번에 최대 ${num(MAX_EVENTS)}건)`}</span>
           <button className="primary" onClick={() => setForm('create')}>티켓 생성</button>
           <button onClick={() => setForm('attach')}>기존 티켓에 추가</button>
           <button className="link-button" onClick={() => setChosen(new Map())}>선택 해제</button>
@@ -68,7 +77,7 @@ export default function EventsPage({onDetail}) {
       )}
       {form && <SelectionForm rows={[...chosen.values()]} mode={form} onClose={() => setForm(null)} />}
       <div className="pagination">
-        <small>{events.data?.window_note || '최신 이벤트부터 조회'} · {offset + 1}–{offset + (events.data?.rows.length || 0)}</small>
+        <small>{events.data?.window_note || '최신 이벤트부터 조회'} · {num(offset + 1)}–{num(offset + (events.data?.rows.length || 0))}</small>
         <button disabled={!offset} onClick={() => changeEventParams({offset: Math.max(0, offset - PAGE)})}>이전</button>
         <button disabled={!events.data?.has_more} onClick={() => changeEventParams({offset: offset + PAGE})}>다음</button>
       </div>

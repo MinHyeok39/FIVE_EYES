@@ -102,7 +102,7 @@ test('the link opens the console event list for the same source, SID and minutes
   const a = alert({gid: '1', sid: '1000101'});
   const url = new URL(alertHref(a), 'http://x');
   assert.equal(url.pathname, '/console/events');
-  assert.deepEqual(Object.fromEntries(url.searchParams), {earliest: String(T + 1), latest: String(T + 51), src: '10.10.10.101', source: 'fiveeyes_ids', q: '[1:1000101:', alert: a.id});
+  assert.deepEqual(Object.fromEntries(url.searchParams), {alert_from: String(T + 1), alert_to: String(T + 51), alert_src: '10.10.10.101', source: 'fiveeyes_ids', q: '[1:1000101:', alert: a.id});
 });
 
 test('an attack string in the request line is rendered as text, never as markup', () => {

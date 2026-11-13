@@ -1,40 +1,101 @@
-import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
-import {CHART, TOOLTIP_STYLE, axisTime, num, stamp} from '../lib/format';
+import {useState} from 'react';
+import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
+import {CHART, TOOLTIP_STYLE, num, stamp} from '../lib/format';
+import {tickLabel, tickStep, timeTicks} from '../lib/timeTicks';
+import {anomalySpans} from '../lib/consoleCharts';
 
 const tick = {fill: CHART.tick, fontSize: 11};
 const tooltipProps = {contentStyle: TOOLTIP_STYLE, labelFormatter: stamp, labelStyle: {color: '#F1F5F9'}, isAnimationActive: false};
+// Counts with thousands separators on the value axis and in the tooltip, the console's and the intro's (P7-2 decision 4).
+const countAxis = {tickFormatter: num};
+const countTooltip = {...tooltipProps, formatter: v => num(v)};
 const rows = trend => trend.buckets.map(b => ({t: b.t, ...b.values}));
-const timeAxis = {dataKey: 't', tick, tickFormatter: axisTime, minTickGap: 60, stroke: CHART.grid};
+
+/**
+ * The time axis of every trend chart, the intro's and the console's (P7-2): ticks on whole KST boundaries
+ * (lib/timeTicks.js), so the gaps are equal and the labels fall on :00 :05 … , whole hours or midnight. The step is the
+ * densest one that keeps about 80 px between labels at the drawn width; recharts' equidistant interval is the last guard
+ * against overlap and keeps the gaps equal too.
+ */
+function useTimeAxis(times, yWidth) {
+  const [width, setWidth] = useState(0);
+  const first = Number(times[0]), last = Number(times[times.length - 1]);
+  const plot = Math.max(0, width - yWidth - 10); // recharts keeps a 5 px margin on each side
+  const step = times.length > 1 ? tickStep(first, last, plot) : 0;
+  const ticks = timeTicks(times, plot);
+  return {
+    onResize: w => setWidth(w),
+    xAxis: {dataKey: 't', tick, ticks: ticks.length ? ticks : undefined, interval: 'equidistantPreserveStart', tickFormatter: t => tickLabel(t, step), stroke: CHART.grid},
+  };
+}
+
+// Known anomaly periods (rules.yaml): a faint band with its name over the buckets it covers (4th round, plan A). marks: the
+// periods from /api/filters; the console's time charts pass them, the intro does not.
+const MARK_COLOR = '#F59E0B';
+function anomalyBands(data, marks) {
+  return anomalySpans(data.map(r => r.t), marks).map(m => (
+    <ReferenceArea key={m.id} x1={m.x1} x2={m.x2} fill={MARK_COLOR} fillOpacity={0.1} stroke={MARK_COLOR} strokeOpacity={0.35} strokeDasharray="3 3"
+                   ifOverflow="hidden" label={{value: m.label, position: 'insideTopLeft', fill: MARK_COLOR, fontSize: 10}} />
+  ));
+}
 
 export function Legend({items}) {
   return <div className="legend">{items.map(([label, color]) => <span key={label}><i style={{background: color}} />{label}</span>)}</div>;
 }
 
 /** Stacked straight-line area over fixed buckets: an empty bucket is drawn as a flat 0, never bridged by a curve. */
-export function StackedArea({trend, series, height = 200}) {
+export function StackedArea({trend, series, height = 200, marks}) {
+  const data = rows(trend);
+  const time = useTimeAxis(data.map(r => r.t), 44);
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <AreaChart data={rows(trend)}>
+    <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
+      <AreaChart data={data}>
         <CartesianGrid stroke={CHART.grid} vertical={false} />
-        <XAxis {...timeAxis} />
-        <YAxis tick={tick} width={44} allowDecimals={false} stroke={CHART.grid} />
-        <Tooltip {...tooltipProps} />
+        <XAxis {...time.xAxis} />
+        <YAxis tick={tick} width={44} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
+        <Tooltip {...countTooltip} />
+        {anomalyBands(data, marks)}
         {series.map(([key, label, color]) => <Area key={key} name={label} dataKey={key} stackId="a" type="linear" stroke={color} fill={color} fillOpacity={.45} strokeWidth={1} dot={false} isAnimationActive={false} />)}
       </AreaChart>
     </ResponsiveContainer>
   );
 }
 
-export function StackedBars({trend, series, height = 200, data, stacked = true}) {
+/** data: rows of {t, ...} when the page makes its own buckets; they must start on KST boundaries (timeTicks bucketStart). */
+export function StackedBars({trend, series, height = 200, data, stacked = true, marks}) {
+  const shown = data || rows(trend);
+  const time = useTimeAxis(shown.map(r => r.t), 36);
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data || rows(trend)} barCategoryGap={1}>
+    <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
+      <BarChart data={shown} barCategoryGap={1}>
         <CartesianGrid stroke={CHART.grid} vertical={false} />
-        <XAxis {...timeAxis} />
-        <YAxis tick={tick} width={36} allowDecimals={false} stroke={CHART.grid} />
-        <Tooltip {...tooltipProps} cursor={{fill: '#ffffff10'}} />
+        <XAxis {...time.xAxis} />
+        <YAxis tick={tick} width={36} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
+        <Tooltip {...countTooltip} cursor={{fill: '#ffffff10'}} />
+        {anomalyBands(shown, marks)}
         {series.map(([key, label, color]) => <Bar key={key} name={label} dataKey={key} stackId={stacked ? 'a' : undefined} fill={color} isAnimationActive={false} />)}
       </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * One line per series over fixed buckets, never stacked: an empty bucket is a 0 on the line (console threat trend, P7-2).
+ * The tooltip opens with the total of that moment.
+ */
+export function TrendLines({trend, series, height = 200, marks}) {
+  const data = trend.buckets.map(b => ({t: b.t, _total: b.total, ...b.values}));
+  const time = useTimeAxis(data.map(r => r.t), 44);
+  return (
+    <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
+      <LineChart data={data}>
+        <CartesianGrid stroke={CHART.grid} vertical={false} />
+        <XAxis {...time.xAxis} />
+        <YAxis tick={tick} width={44} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
+        <Tooltip {...countTooltip} cursor={{stroke: '#ffffff30'}} labelFormatter={(t, payload) => `${stamp(t)} · 합계 ${num(payload?.[0]?.payload?._total)}`} />
+        {anomalyBands(data, marks)}
+        {series.map(([key, label, color]) => <Line key={key} name={label} dataKey={key} type="linear" stroke={color} strokeWidth={1.5} dot={false} activeDot={{r: 3}} isAnimationActive={false} />)}
+      </LineChart>
     </ResponsiveContainer>
   );
 }

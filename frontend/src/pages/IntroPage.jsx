@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Activity, Bell, ChevronsLeft, ChevronsRight, CircleHelp, Eye, EyeOff, Globe, Map as MapIcon, Minus, Pause, Play, Plus, Radar} from 'lucide-react';
 import {AlertBoundary, AlertList, useAlertControl, useAlerts} from '../components/AlertCenter';
 import {INTRO_WINDOW_SECONDS, introSeesList} from '../lib/alerts';
@@ -193,13 +193,13 @@ const TRENDS = [
   {id: 'firewall', title: '방화벽 세션 추이', tab: '방화벽 세션', pick: d => d.firewall, series: FIREWALL_SERIES},
 ];
 
-function TrendPanel({title, period, state, pick, series, selected}) {
+function TrendPanel({title, period, state, pick, series, selected, drawn}) {
   return (
     <section className={'hud-panel hud-chart' + (selected ? ' selected' : '')} aria-label={title}>
       <PanelHead title={title} subtitle={period} tone="hud" />
       {state.error ? <p className="hud-empty" role="alert">{NO_DATA} (조회 실패)</p> : !state.data ? <p className="hud-empty">조회 중…</p> : (
         <>
-          <div className="hud-chart-plot"><StackedArea trend={pick(state.data)} series={series} height="100%" /></div>
+          <div className="hud-chart-plot">{drawn && <StackedArea trend={pick(state.data)} series={series} height="100%" />}</div>
           <Legend items={series.map(([, label, color]) => [label, color])} />
         </>
       )}
@@ -211,10 +211,32 @@ function TrendPanel({title, period, state, pick, series, selected}) {
  * Side by side; on a narrow screen one at a time, picked by the two buttons (decision B-1). The period buttons (10-7) apply
  * to these two charts only; every other intro panel stays on the last 24 hours.
  */
+// The container query's test (.hud-bottom, width < 660px, style.css): below it one chart at a time.
+const TREND_TABS_BELOW = 660;
+
+/** Layout width of the trends area (ResizeObserver content box, the box the container query reads; transforms ignored). */
+function useLayoutWidth(ref) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    setWidth(element.clientWidth);
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
 function Trends({state, range, onRange}) {
   const [shown, setShown] = useState(TRENDS[0].id);
+  const box = useRef(null);
+  const width = useLayoutWidth(box);
+  // Only the charts on screen are drawn: in tab mode the hidden one (display: none) is not mounted at all, so recharts never
+  // measures a 0×0 box and warns "width(0) and height(0)" (P7-2 decision 2). Nothing is drawn until the width is known.
+  const drawn = id => width > 0 && (width >= TREND_TABS_BELOW || shown === id);
   return (
-    <div className="hud-trends">
+    <div className="hud-trends" ref={box}>
       <div className="hud-trend-bar">
         <div className="hud-trend-range" role="group" aria-label="추이 차트 기간">
           {TREND_RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => onRange(key)}>{label}</button>)}
@@ -223,7 +245,7 @@ function Trends({state, range, onRange}) {
           {TRENDS.map(t => <button key={t.id} type="button" aria-pressed={shown === t.id} onClick={() => setShown(t.id)}>{t.tab}</button>)}
         </div>
       </div>
-      {TRENDS.map(t => <TrendPanel key={t.id} title={t.title} period={trendLabel(range)} state={state} pick={t.pick} series={t.series} selected={shown === t.id} />)}
+      {TRENDS.map(t => <TrendPanel key={t.id} title={t.title} period={trendLabel(range)} state={state} pick={t.pick} series={t.series} selected={shown === t.id} drawn={drawn(t.id)} />)}
     </div>
   );
 }

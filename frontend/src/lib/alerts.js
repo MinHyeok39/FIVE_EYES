@@ -3,6 +3,8 @@
  * the browser never reaches Splunk. Pure functions here, so a test holds the rules; AlertCenter keeps the state.
  * Real alerts never draw lines on the attack map (decision E-3): nothing here feeds the map.
  */
+import {apiParams, filterParams, parseFilters} from './filters.js';
+
 export const POLL_MS = 10000;
 export const KEEP = 200;
 export const MAX_TOASTS = 4; // directive: 3 to 5 on screen at once, the rest folded into "외 N건"
@@ -93,17 +95,43 @@ export function alertTime(a) {
 
 export const endpoint = (ip, port) => (ip ? ip + (port ? ':' + port : '') : '—');
 export const sourceText = a => `${endpoint(a.src, a.src_port)}${a.many_ports ? ' (포트 여러 개)' : ''} ${a.src_label || ''}`.trim();
+/** The range an alert link opened on the event screen, or null. */
+export function alertRange(search) {
+  const p = new URLSearchParams(search);
+  const [from, to, src] = ALERT_RANGE_KEYS.map(k => p.get(k) || '');
+  return /^\d+$/.test(from) && /^\d+$/.test(to) && Number(from) < Number(to) ? {earliest: from, latest: to, src} : null;
+}
+
+/** The event list's API query in that range: the console filters with the alert's minutes and source in their place. */
+export function alertRangeQuery(filters, range) {
+  return apiParams({...filters, custom: true, earliest: range.earliest, latest: range.latest, src: range.src || filters.src}).toString();
+}
+
+/** The event screen's address without the alert range (the 해제 button): console filters, source and search term stay. */
+export function withoutAlertRange(search) {
+  const p = new URLSearchParams(search);
+  [...ALERT_RANGE_KEYS, 'alert', 'offset'].forEach(k => p.delete(k));
+  const text = p.toString();
+  return '/console/events' + (text ? '?' + text : '');
+}
+
 export const targetText = a => `${endpoint(a.dest_ip, a.dest_port)} ${a.dest_label || ''}`.trim();
 export const actionText = a => (a.actions || []).map(x => `${x.label} ×${x.count}`).join(' · ') || '—';
 export const nameText = a => `(${a.sid_label}) ${a.signature || '시그니처 없음'}`;
 export const clip = (text, n = REQUEST_CHARS) => (text && text.length > n ? text.slice(0, n) + '…' : text || '');
 
-/** The console's event list for this alert (same source, same SID, its minutes), opening its detail (?alert=). */
-export function alertHref(a) {
-  const p = new URLSearchParams();
-  p.set('earliest', String(Math.floor(a.first_seen)));
-  p.set('latest', String(Math.floor(a.last_seen) + 1));
-  p.set('src', a.src);
+/**
+ * The console's event list for this alert (same source, same SID, its minutes), opening its detail (?alert=).
+ * P7-2 decision 2: the alert's minutes and source go in event-screen keys (alert_from, alert_to, alert_src), never in the
+ * console's filter keys (earliest, latest, src). search: the page's query when the alert is clicked; its console filters
+ * stay as they were, so the other menus keep the period and source chosen before the click.
+ */
+export const ALERT_RANGE_KEYS = ['alert_from', 'alert_to', 'alert_src'];
+export function alertHref(a, search = '') {
+  const p = filterParams(parseFilters(search));
+  p.set('alert_from', String(Math.floor(a.first_seen)));
+  p.set('alert_to', String(Math.floor(a.last_seen) + 1));
+  p.set('alert_src', a.src);
   p.set('source', 'fiveeyes_ids');
   if (a.gid && a.sid) p.set('q', `[${a.gid}:${a.sid}:`);
   p.set('alert', a.id);

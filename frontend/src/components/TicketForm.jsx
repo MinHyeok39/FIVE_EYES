@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {apiSend} from '../api';
 import {useConsole} from '../lib/console';
+import {num} from '../lib/format';
 import {navigate} from '../lib/router';
 import {SEVERITIES, STATUSES, eventDefaults, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
@@ -29,7 +30,7 @@ export function TicketCreateForm({rows, onCancel}) {
 
   return (
     <form className="ticket-form" onSubmit={submit}>
-      <h3>티켓 생성 <span className="muted">근거 이벤트 {rows.length}건</span></h3>
+      <h3>티켓 생성 <span className="muted">근거 이벤트 {num(rows.length)}건</span></h3>
       <label className="form-field">제목<input required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} /></label>
       <div className="form-row">
         <label className="form-field">심각도
@@ -71,7 +72,7 @@ export function TicketAttachForm({rows, onCancel}) {
 
   return (
     <form className="ticket-form" onSubmit={submit}>
-      <h3>기존 티켓에 추가 <span className="muted">근거 이벤트 {rows.length}건</span></h3>
+      <h3>기존 티켓에 추가 <span className="muted">근거 이벤트 {num(rows.length)}건</span></h3>
       {list.error && <p className="load-error" role="alert">티켓 목록 조회 실패: {list.error}</p>}
       {list.data && !open.length && <p className="empty small">열린 티켓이 없습니다.</p>}
       {open.length > 0 && (

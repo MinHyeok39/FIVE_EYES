@@ -4,6 +4,7 @@ import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
 import {ATTACKER_COLORS, TYPE_COLORS, num, stamp, typeColor, leftOutNotes} from '../lib/format';
+import {rhythm} from '../lib/consoleCharts';
 
 function Profile({p, color}) {
   const {eventsHref} = useConsole();
@@ -11,7 +12,7 @@ function Profile({p, color}) {
   return (
     <Panel title={<span style={{color}}>{p.name}</span>} subtitle={`${p.label}${p.active ? ' · 최근 5분 활동' : ''}`} action={<Link className="panel-link" to={eventsHref({attacker: p.id})}>이벤트 보기 →</Link>}>
       <dl className="profile-grid">
-        <dt>IP</dt><dd className="mono">{p.ip}{p.past_ips.map(x => <span key={x.ip} className="muted" title={x.note}> · 옛 {x.ip}</span>)}</dd>
+        <dt>IP</dt><dd className="mono">{p.ip}</dd>
         <dt>첫 탐지</dt><dd className="mono">{stamp(p.first_seen)}</dd>
         <dt>마지막</dt><dd className="mono">{stamp(p.last_seen)}</dd>
         <dt>분당 이벤트</dt><dd title={p.per_minute.basis}><span className="mono">최대 {num(p.per_minute.max)} · 평균 {p.per_minute.avg}</span></dd>
@@ -51,22 +52,9 @@ function Swimlanes({lanes, earliest, latest}) {
   );
 }
 
-function rhythm(lanes, earliest, latest) {
-  const span = Math.max(60, Math.ceil((latest - earliest) / 120 / 60) * 60), buckets = new Map();
-  for (let t = Math.floor(earliest / span) * span; t <= latest; t += span) buckets.set(t, {t});
-  lanes.forEach(l => {
-    const minutes = new Map();
-    (l.state.data?.points || []).forEach(p => minutes.set(p.t, (minutes.get(p.t) || 0) + p.count));
-    minutes.forEach((n, t) => {
-      const b = buckets.get(Math.floor(t / span) * span);
-      if (b) b[l.id] = Math.max(b[l.id] || 0, n);
-    });
-  });
-  return [...buckets.values()];
-}
-
 /** ids is fixed for the life of this component (the parent keys it), so the hook order inside the loop never changes. */
 function Timelines({ids, attackers}) {
+  const {options} = useConsole();
   const states = ids.map(id => useData(`/api/attackers/${id}/timeline`));
   const lanes = ids.map((id, i) => {
     const at = attackers.findIndex(a => a.id === id);
@@ -74,7 +62,7 @@ function Timelines({ids, attackers}) {
   });
   const first = states[0].data;
   const range = first && {earliest: first.earliest, latest: first.latest};
-  const data = useMemo(() => (range ? rhythm(lanes, range.earliest, range.latest) : []), [states.map(s => s.data).join()]);
+  const data = useMemo(() => (range ? rhythm(lanes.map(l => ({id: l.id, points: l.state.data?.points || []})), range.earliest, range.latest) : []), [states.map(s => s.data).join()]);
   const failed = states.find(s => s.error);
   const failure = failed && <p className="load-error" role="alert">조회 실패: {failed.error}</p>;
   const pending = <p className="empty">조회 중…</p>;
@@ -92,7 +80,7 @@ function Timelines({ids, attackers}) {
         {failure || (range ? (
           <>
             <Legend items={lanes.map(l => [l.name, l.color])} />
-            <StackedBars data={data} stacked={false} series={lanes.map(l => [l.id, l.name, l.color])} height={170} />
+            <StackedBars data={data} stacked={false} series={lanes.map(l => [l.id, l.name, l.color])} height={170} marks={options?.anomaly_periods} />
           </>
         ) : pending)}
       </Panel>

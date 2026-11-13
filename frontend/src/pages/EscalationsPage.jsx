@@ -6,6 +6,7 @@ import Panel, {Load} from '../components/Panel';
 import ReportMenu from '../components/ReportMenu';
 import {SeverityBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
+import {num} from '../lib/format';
 import {navigate} from '../lib/router';
 import {ESCALATION_STAGES, REPLY_TIME_LABEL, RESPONSE_KINDS, elapsedText, kstText, newResponseDraft, responseBody, responseBlock, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
@@ -15,7 +16,7 @@ const FLASH_MS = 4000;
 
 function requestText(row) {
   if (!row.requests_total) return '없음';
-  return row.requests_open ? `처리 대기 ${row.requests_open}/${row.requests_total}` : `처리 완료 ${row.requests_total}건`;
+  return row.requests_open ? `처리 대기 ${num(row.requests_open)}/${num(row.requests_total)}` : `처리 완료 ${num(row.requests_total)}건`;
 }
 
 function Row({row, highlighted, search, recordButton, draft, busy, onToggle, onChange, onSubmit, onCancel}) {
@@ -125,15 +126,15 @@ export default function EscalationsPage() {
         <Load state={state}>{d => (
           <>
             <div className="esc-summary">
-              <div><small>회신 대기</small><b className="mono">{d.summary.waiting_reply}건</b></div>
+              <div><small>회신 대기</small><b className="mono">{num(d.summary.waiting_reply)}건</b></div>
               <div><small>가장 오래된 대기</small><b className="mono">{d.summary.oldest_waiting_seconds == null ? '없음' : elapsedText(d.summary.oldest_waiting_seconds)}</b></div>
-              <div><small>기준 {d.wait_minutes}분 초과</small><b className={'mono' + (d.summary.overdue ? ' overdue-text' : '')}>{d.summary.overdue}건</b></div>
+              <div><small>기준 {d.wait_minutes}분 초과</small><b className={'mono' + (d.summary.overdue ? ' overdue-text' : '')}>{num(d.summary.overdue)}건</b></div>
             </div>
             {d.stages.map(stage => {
               const stageRows = d.rows.filter(r => r.stage === stage);
               return (
                 <section key={stage} className="esc-group">
-                  <h3><span className="badge" style={{borderColor: ESCALATION_STAGES[stage].color, color: ESCALATION_STAGES[stage].color}}>{ESCALATION_STAGES[stage].label}</span><span className="mono muted">{stageRows.length}</span>{stage === 'closed' && <small className="muted">최근 {d.recent_closed_days}일</small>}</h3>
+                  <h3><span className="badge" style={{borderColor: ESCALATION_STAGES[stage].color, color: ESCALATION_STAGES[stage].color}}>{ESCALATION_STAGES[stage].label}</span><span className="mono muted">{num(stageRows.length)}</span>{stage === 'closed' && <small className="muted">최근 {d.recent_closed_days}일</small>}</h3>
                   {stageRows.length ? (
                     <div className="table-wrap">
                       <table className="event-table ticket-table esc-table">

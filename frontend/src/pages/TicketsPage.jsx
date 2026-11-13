@@ -5,6 +5,7 @@ import Panel, {Load} from '../components/Panel';
 import {MdrTicketCreateForm} from '../components/MdrForm';
 import {AttackBadge, SeverityBadge, SourceBadge, StatusBadge, VerdictBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
+import {num} from '../lib/format';
 import {navigate} from '../lib/router';
 import {SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, ticketHref} from '../lib/tickets';
 import {SOURCES, sourceOrigin} from '../lib/mdr';
@@ -48,9 +49,9 @@ export default function TicketsPage() {
            action={<button className="primary" onClick={() => setRegister(true)}>+ MDR 탐지 등록</button>}>
       <div className="ticket-tabs" role="tablist" aria-label="티켓 상태">
         {[...STAGES.map(s => [s, STATUSES[s].label, counts?.[s]]), [ALL, '전체', total]].map(([id, label, count]) => (
-          <button key={id} role="tab" aria-selected={tab === id} onClick={() => change({status: id})}>{label}{count != null && <span className="mono">{count}</span>}</button>
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => change({status: id})}>{label}{count != null && <span className="mono">{num(count)}</span>}</button>
         ))}
-        <Link className="tab-link" to={'/console/escalations' + search}>이관 현황{ticketStats.data?.escalations_waiting > 0 && <span className="mono">회신 대기 {ticketStats.data.escalations_waiting}</span>}</Link>
+        <Link className="tab-link" to={'/console/escalations' + search}>이관 현황{ticketStats.data?.escalations_waiting > 0 && <span className="mono">회신 대기 {num(ticketStats.data.escalations_waiting)}</span>}</Link>
       </div>
       <form className="searchbar" onSubmit={e => { e.preventDefault(); change({q: term}); }}>
         <Search size={16} strokeWidth={1.5} />
@@ -90,7 +91,7 @@ export default function TicketsPage() {
         </div>
       ) : <p className="empty">조건에 맞는 티켓이 없습니다. 네트워크 티켓은 이벤트 상세에서, 단말 탐지(MDR)는 위 버튼으로 만듭니다.</p>)}</Load>
       <div className="pagination">
-        <small>{list.data ? `전체 ${list.data.total}건 · ${list.data.rows.length ? offset + 1 : 0}–${offset + list.data.rows.length}` : ''}</small>
+        <small>{list.data ? `전체 ${num(list.data.total)}건 · ${num(list.data.rows.length ? offset + 1 : 0)}–${num(offset + list.data.rows.length)}` : ''}</small>
         <button disabled={!offset} onClick={() => change({offset: String(Math.max(0, offset - PAGE))})}>이전</button>
         <button disabled={!list.data?.has_more} onClick={() => change({offset: String(offset + PAGE)})}>다음</button>
       </div>

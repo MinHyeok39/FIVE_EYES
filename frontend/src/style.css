@@ -250,7 +250,7 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .map-tile { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: #000; color: var(--accent); font-family: var(--font-mono); }
 .map-label { padding: 0 4px; background: #000; line-height: 1.5; text-align: center; }
 .map-label .muted { font-size: 10px; }
-.map-caption { position: absolute; top: 7%; left: 30%; padding: 0 4px; color: var(--text-2); font-size: 10px; letter-spacing: .1em; }
+.map-caption { position: absolute; top: 7%; left: 47.5%; padding: 0 4px; color: var(--text-2); font-size: 10px; letter-spacing: .1em; }
 .map-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 10px; }
 .map-legend .legend { margin: 0; gap: 12px; }
 .legend-extra { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
@@ -282,8 +282,6 @@ td.narrow { max-width: 220px; }
 .actions-cell span { margin-right: 8px; font-size: 11px; color: var(--text-2); }
 .actions-cell b { color: var(--text-1); font-weight: 400; }
 
-.cross-numbers { display: flex; flex-wrap: wrap; gap: 28px; margin-bottom: 12px; color: var(--text-2); font-size: 12px; }
-.cross-numbers b { display: block; margin-top: 2px; color: var(--text-1); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .quality { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 14px; border: 1px solid #1e293b; border-radius: var(--radius); color: var(--text-2); font-size: 11px; }
 .quality b { color: var(--text-1); font-weight: 500; }
@@ -610,7 +608,7 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .timeline-head b { font-weight: 500; }
 .timeline-change, .timeline-note { margin: 3px 0 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .timeline-change { color: var(--text-2); }
-.ticket-summary { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; }
+.ticket-summary { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 14px; }
 .ticket-summary small { display: block; margin-bottom: 4px; color: var(--text-2); font-size: 12px; }
 .ticket-summary b { font-size: 20px; font-weight: 500; }
 .select-cell { width: 28px; }
@@ -739,3 +737,24 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .daily-comment { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .daily-actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--panel-border); background: #03070b; }
 .left-out-note { margin-top: 8px; }
+
+/* P7-2 console: threat type donut on the dashboard. Every slice is listed with name, count and share, so colour is never
+   the only way to tell types apart. Next to the donut on wide screens, under it where the side column is narrow. */
+.type-donut { display: flex; align-items: center; gap: 14px; }
+.type-list { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; }
+.type-list > a, .type-list > div { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 46px; align-items: center; gap: 6px; min-height: 24px; padding: 0 4px; border-radius: var(--radius); }
+.type-list > a:hover { background: var(--btn-bg); }
+.type-list i { width: 8px; height: 8px; }
+.type-list b { color: var(--num); font-family: var(--font-mono); font-size: 13px; font-weight: 400; text-align: right; }
+.type-list small { color: var(--text-2); font-family: var(--font-mono); font-size: 11px; text-align: right; }
+@media (max-width: 1599px) {
+  .type-donut { flex-direction: column; align-items: stretch; }
+  .type-donut .donut { align-self: center; }
+}
+/* P7-2: a narrow table (Top 차단 출발지 at 1280: 401px in a 394px panel) gives the label column whatever the IP, time and
+   count columns leave, cut with an ellipsis; numbers are never cut. */
+table.compact.fit td.ellipsis-cell { width: 100%; max-width: 0; }
+/* P7-2 decision 2: the event list opened from an alert says which range it shows, with a button to leave it. */
+.alert-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--accent);
+  border-radius: var(--radius); color: var(--text-1); font-size: 12px; }
+.alert-scope .link-button { margin-left: auto; }

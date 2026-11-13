@@ -18,7 +18,7 @@ function Ratio({title, actions}) {
 }
 
 export default function FirewallPage() {
-  const {eventsHref} = useConsole();
+  const {eventsHref, options} = useConsole();
   const state = useData('/api/firewall');
   const trend = useData('/api/timeseries');
   return (
@@ -52,7 +52,7 @@ export default function FirewallPage() {
         </Panel>
       </div>
       <Panel title="방화벽 세션 추이" subtitle="누적 · 빈 구간 0">
-        <Load state={trend}>{d => <><Legend items={[['pass', CHART.pass], ['block', CHART.block]]} /><StackedArea trend={d.firewall} series={[['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]]} height={180} /></>}</Load>
+        <Load state={trend}>{d => <><Legend items={[['pass', CHART.pass], ['block', CHART.block]]} /><StackedArea trend={d.firewall} series={[['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]]} height={180} marks={options?.anomaly_periods} /></>}</Load>
       </Panel>
       <div className="three-even">
         <Panel title="Top 차단 출발지"><Load state={state}>{d => <TopBlockRows rows={d.top_block_sources} />}</Load></Panel>
@@ -81,7 +81,7 @@ function TopBlockRows({rows}) {
   const {eventsHref} = useConsole();
   if (!rows.length) return <p className="empty">차단 기록이 없습니다.</p>;
   return (
-    <table className="compact">
+    <table className="compact fit">
       <thead><tr><th>IP</th><th>라벨</th><th>마지막</th><th className="right">건수</th></tr></thead>
       <tbody>{rows.map(r => <tr key={`${r.ip}|${r.label}`}><td className="mono"><Link to={eventsHref({src: r.ip}, {source: 'fiveeyes_fw'})}>{r.ip}</Link></td><td className="muted ellipsis-cell" title={r.label}>{r.label}</td><td className="mono">{stamp(r.last_seen)}</td><td className="mono num right">{num(r.count)}</td></tr>)}</tbody>
     </table>

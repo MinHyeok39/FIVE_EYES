@@ -1,6 +1,7 @@
 import {Globe, LogOut, Shield} from 'lucide-react';
 import {AlertBell} from './AlertCenter';
 import Link from './Link';
+import {num} from '../lib/format';
 import {CONSOLE_STATUS} from '../lib/status';
 
 const TICKETS_PATH = '/console/tickets';
@@ -27,7 +28,7 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
           return (
             <Link key={path} to={path + query} aria-current={current ? 'page' : undefined}>
               {label}
-              {path === TICKETS_PATH && openTickets > 0 && <span className="menu-count mono" title={`열린 티켓 ${openTickets}건`}>{openTickets}</span>}
+              {path === TICKETS_PATH && openTickets > 0 && <span className="menu-count mono" title={`열린 티켓 ${num(openTickets)}건`}>{num(openTickets)}</span>}
             </Link>
           );
         })}

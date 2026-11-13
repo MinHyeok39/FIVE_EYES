@@ -1,13 +1,13 @@
 import {Activity, Crosshair, Network, Shield, ShieldAlert} from 'lucide-react';
-import {Donut, Legend, StackedBars} from '../components/Charts';
+import {Donut, Legend, TrendLines} from '../components/Charts';
 import {EventFlags} from '../components/Badges';
-import CrossPanel from '../components/CrossPanel';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
-import {SEVERITIES, STATUSES, durationText} from '../lib/tickets';
+import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
+import {SEVERITIES, STAGES, STATUSES, durationText} from '../lib/tickets';
 import {ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
 const short = (type) => type.split(' / ')[0];
@@ -16,10 +16,9 @@ function Kpis({state, excludeSystem}) {
   const d = state.data, cards = d?.cards;
   const suricata = d?.suricata_actions || [];
   const action = id => suricata.find(a => a.action === id)?.count ?? 0;
-  const suricataTotal = suricata.reduce((a, x) => a + x.count, 0);
   const items = [
     [Crosshair, 'attack_attempts', '공격 시도', cards && `FW ${num(cards.attack_attempts.by_layer.fw)} · IDS ${num(cards.attack_attempts.by_layer.ids)} · 웹 ${num(cards.attack_attempts.by_layer.web)}`],
-    [Shield, 'ids_detections', 'IDS 탐지', cards && `Snort ${num(cards.ids_detections.value - suricataTotal)} · Suricata ${num(suricataTotal)}`],
+    [Shield, 'ids_detections', 'IDS 탐지', 'Suricata 내부 IPS 경보'],
     [ShieldAlert, 'ips_drop_verdict', 'IPS Drop 판정', cards && `차단 룰(미차단) ${num(action('wDrop'))} · 경보 ${num(action('alert'))}`],
     [Network, 'fw_block', excludeSystem ? 'FW 차단 · 잡음 제외' : 'FW 차단', d && (excludeSystem ? `제외된 시스템 이벤트 ${num(d.excluded_system_events)}건` : '시스템 트래픽 포함')],
     [Activity, 'active_attacker_ips', '활성 공격자 IP', '공격 시도 출발지 · 선택 기간'],
@@ -46,7 +45,7 @@ function Kpis({state, excludeSystem}) {
 
 function Verdicts({state}) {
   return (
-    <Panel title="Suricata 판정 분포" subtitle="경보 기준">
+    <Panel title="IPS 판정 분포" subtitle="경보 기준">
       <Load state={state}>{d => {
         const items = d.suricata_actions.map(a => ({...a, color: VERDICT_COLORS[a.action]}));
         return (
@@ -95,7 +94,7 @@ function Center({funnel, feed}) {
                   <Link className="feed-row" key={i} to={eventsHref({}, {source: 'fiveeyes_ids', q: sidTerm(r)})} title={r.summary}>
                     <i style={{background: typeColor(r.threat_type)}} />
                     <span className="feed-text"><span className="ellipsis">{r.signature || r.summary}</span><span className="mono muted">{stamp(r._time)}</span></span>
-                    <EventFlags row={r} /><span className="muted nowrap">{r.actor?.label || r.estimate?.label || r.src_label} → {r.engine === 'snort' ? 'Snort' : 'Suricata'}</span>
+                    <EventFlags row={r} /><span className="muted nowrap">{r.actor?.label || r.estimate?.label || r.src_label} → Suricata</span>
                   </Link>
                 )) : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
               </div>
@@ -119,13 +118,12 @@ function Layers({funnel}) {
   const web = layer('l4_web_error').by_source;
   const rows = [
     ['L0', '공격 시도', num(step('attack_attempts').count), step('attack_attempts').basis],
-    ['L2', 'Snort 경계 탐지', num(layer('l2_snort').count), layer('l2_snort').basis],
     ['L1', 'FW 통과 (포트포워딩)', num(step('fw_pass').count), step('fw_pass').basis],
     ['L3', 'Suricata 탐지 / Drop', `${num(layer('l3_suricata').count)} / ${num(layer('l3_drop').count)}`, layer('l3_drop').basis],
     ['L4', 'Victim 웹 4xx·5xx (전체)', num(layer('l4_web_error').count), `${layer('l4_web_error').basis}. 공격자 ${num(web.attacker)} · 출발지 불명(NAT) ${num(web.nat_unknown)} · 기타 ${num(web.other)}`],
   ];
   const nat = id => { const n = (funnel.steps.find(s => s.id === id) || funnel.layers.find(l => l.id === id))?.unattributed; return n ? ` 출발지 불명(NAT) ${num(n)}건은 공격자를 구분할 수 없어 빠짐.` : ''; };
-  const keys = ['attack_attempts', 'l2_snort', 'fw_pass', 'l3_suricata', 'l4_web_error'];
+  const keys = ['attack_attempts', 'fw_pass', 'l3_suricata', 'l4_web_error'];
   return rows.map(([tag, label, value, basis], i) => <div className="layer-row" key={tag} title={basis + nat(keys[i])}><span className="mono muted">{tag}</span><span>{label}</span><b>{value}</b></div>);
 }
 
@@ -136,26 +134,40 @@ function MapLegend() {
 }
 
 function Right({threats, eventsHref}) {
+  const {options} = useConsole();
   return (
     <>
       <Panel title="위협 추이" subtitle="유형별 · 빈 구간 0">
-        <Load state={threats}>{d => (d.trend.series.length
-          ? <StackedBars trend={d.trend} series={d.trend.series.map(s => [s, s, typeColor(s)])} height={170} />
-          : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
-      </Panel>
-      <Panel title="유형별 분포" subtitle="경보 기준">
         <Load state={threats}>{d => {
-          const max = Math.max(1, ...d.distribution.map(x => x.count));
-          return d.distribution.length ? d.distribution.map(x => (
-            <Link key={x.type} className="dist-row" to={eventsHref({type: x.type}, {source: 'fiveeyes_ids'})} title={`${x.type} ${num(x.count)}건 · 이벤트 탐색으로 이동`}>
-              <span className="ellipsis">{short(x.type)}</span>
-              <span className="dist-bar"><i style={{width: `${(x.count / max) * 100}%`, background: typeColor(x.type)}} /></span>
-              <b>{num(x.count)}</b>
-            </Link>
-          )) : <p className="empty">선택 기간에 경보가 없습니다.</p>;
+          const series = d.trend.series.map(s => [s, s, typeColor(s)]);
+          return series.length
+            ? <><Legend items={series.map(([, label, color]) => [label, color])} /><TrendLines trend={d.trend} series={series} height={170} marks={options?.anomaly_periods} /></>
+            : <p className="empty">선택 기간에 경보가 없습니다.</p>;
         }}</Load>
       </Panel>
+      <Panel title="유형별 분포" subtitle="경보 기준">
+        <Load state={threats}>{d => (d.distribution.length ? <TypeDonut distribution={d.distribution} eventsHref={eventsHref} /> : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
+      </Panel>
     </>
+  );
+}
+
+/** Name, count and share next to every slice, so no type is told apart by colour alone. A single type opens its events. */
+function TypeDonut({distribution, eventsHref}) {
+  const slices = typeSlices(distribution).map(s => ({...s, label: s.label || short(s.type), color: s.type ? typeColor(s.type) : REST_COLOR}));
+  const total = slices.reduce((a, s) => a + s.count, 0);
+  return (
+    <div className="type-donut">
+      <Donut items={slices} size={130} />
+      <div className="type-list">
+        {slices.map(s => {
+          const cells = <><i style={{background: s.color}} /><span className="ellipsis">{s.label}</span><b>{num(s.count)}</b><small>{pct(s.count / total)}</small></>;
+          return s.type
+            ? <Link key={s.type} to={eventsHref({type: s.type}, {source: 'fiveeyes_ids'})} title={`${s.type} ${num(s.count)}건 · 이벤트 탐색으로 이동`}>{cells}</Link>
+            : <div key="rest" title={s.members.map(m => `${m.type} ${num(m.count)}`).join(' · ')}>{cells}</div>;
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -168,6 +180,8 @@ export function DataQuality({state}) {
         <span title={d.excluded_system.rules.map(r => `${r.label} ${num(r.count)}`).join(' · ')}><b>제외된 시스템 이벤트</b> {num(d.excluded_system.total)}건</span>
         {d.excluded_web?.text && <span title={d.excluded_web.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`).join(' · ') || undefined}><b>웹 인덱스에서 제외한 sourcetype</b> {d.excluded_web.text}</span>}
         {d.excluded_ids?.text && <span title={['SID 없는 엔진 시작·정지 알림 줄. 탐지 집계·Top·경보에서 제외', ...d.excluded_ids.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`)].join(' · ')}><b>IDS 엔진 알림(시작·정지)</b> {d.excluded_ids.text}</span>}
+        {(d.anomalies || []).map(a => <span key={a.id} title={`${a.label}: 숫자는 그대로(제외하지 않음). 시간 차트에 음영으로 표시`}><b>이상 구간</b> {a.text}</span>)}
+        {d.excluded_snort?.text && <span title={`Suricata 단일화. Snort 경보는 탐지 집계·Top·차트·이벤트 탐색 기본 목록에서 제외(원본은 Splunk에 그대로). 마지막 Snort 경보 ${stamp(d.excluded_snort.last_seen)}`}><b>Snort 이벤트</b> {d.excluded_snort.text}</span>}
       </div>
     )}</Load>
   );
@@ -177,10 +191,10 @@ export function DataQuality({state}) {
 function TicketSummary() {
   const {ticketStats, search} = useConsole();
   return (
-    <Panel title="열린 티켓" subtitle="티켓 저장소 기준 · 기간 필터 무관" action={<Link className="panel-link" to={'/console/tickets' + search}>티켓 보기 →</Link>}>
+    <Panel title="티켓 처리 현황" subtitle="티켓 저장소 기준 · 기간 필터 무관" action={<Link className="panel-link" to={'/console/tickets' + search}>티켓 보기 →</Link>}>
       <Load state={ticketStats}>{s => (
         <div className="ticket-summary">
-          {['new', 'investigating', 'response_requested', 'escalated'].map(key => (
+          {STAGES.map(key => (
             <div key={key}><small>{STATUSES[key].label}</small><b className="mono" style={{color: s.by_status[key] ? STATUSES[key].color : undefined}}>{num(s.by_status[key])}</b></div>
           ))}
           <div><small>이관 회신 대기</small><b className="mono" style={{color: s.escalations_waiting ? STATUSES.escalated.color : undefined}}>{num(s.escalations_waiting)}</b></div>
@@ -201,7 +215,6 @@ export default function OverviewPage({onDetail}) {
   const feed = useData('/api/feed');
   const quality = useData('/api/data-quality');
   const firewall = useData('/api/firewall');
-  const detections = useData('/api/detections');
   const events = useData('/api/events', 'focus=attack&limit=20&source=all');
   return (
     <>
@@ -221,7 +234,6 @@ export default function OverviewPage({onDetail}) {
           <small className="footnote">사설 IP라 국가·도시 정보 없음</small>
         </Panel>
       </div>
-      <CrossPanel state={detections} limit={5} />
       <DataQuality state={quality} />
     </>
   );

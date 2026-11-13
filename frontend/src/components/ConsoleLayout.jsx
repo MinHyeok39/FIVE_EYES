@@ -7,7 +7,7 @@ import ErrorBoundary from './ErrorBoundary';
 import FilterBar from './FilterBar';
 import TopBar, {MENU} from './TopBar';
 import {ConsoleContext} from '../lib/console';
-import {alertDetail} from '../lib/alerts';
+import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
@@ -38,7 +38,8 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const filters = useMemo(() => parseFilters(search), [search]);
   const eventParams = useMemo(() => {
     const p = new URLSearchParams(search);
-    return {source: p.get('source') || 'all', q: p.get('q') || '', offset: Math.max(0, Number(p.get('offset')) || 0)};
+    return {source: p.get('source') || 'all', q: p.get('q') || '', offset: Math.max(0, Number(p.get('offset')) || 0),
+            ...Object.fromEntries(ALERT_RANGE_KEYS.map(k => [k, p.get(k) || '']))};
   }, [search]);
   const [ticketTick, setTicketTick] = useState(0);
   const options = useApi('/api/filters', auth);
@@ -72,7 +73,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     navigate(withQuery(path, p));
   };
   const onEvents = pathname === EVENTS_PATH;
-  const changeFilters = patch => go(pathname, {...filters, ...patch}, onEvents ? {source: eventParams.source, q: eventParams.q} : {});
+  const changeFilters = patch => go(pathname, {...filters, ...patch}, onEvents ? {source: eventParams.source, q: eventParams.q, ...Object.fromEntries(ALERT_RANGE_KEYS.map(k => [k, eventParams[k]]))} : {});
   const changeEventParams = patch => go(pathname, filters, {...eventParams, ...patch});
   const eventsHref = (patch = {}, extra = {}) => {
     const p = filterParams({...filters, ...patch});
@@ -138,7 +139,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
               {Page ? <Page onDetail={openDetail} ticketId={ticketRoute?.[1]} /> : <p className="empty">없는 화면입니다.</p>}
             </Suspense>
           </ErrorBoundary>
-          <footer>FIVE_EYES / SECURITY OPERATIONS <span>pfSense · Snort · Suricata · Apache</span></footer>
+          <footer>FIVE_EYES / SECURITY OPERATIONS <span>pfSense · Suricata · Apache</span></footer>
         </main>
         {toast && <div className={'toast ' + toast.tone} role="status">{toast.text}</div>}
         {dailyOpen && (
