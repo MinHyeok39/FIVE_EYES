@@ -179,6 +179,51 @@ def _seconds(earlier, later):
     return int((datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).total_seconds())
 
 
+SOC_OPEN_STATUSES = ('new', 'investigating', 'response_requested')
+
+
+def soc_close(ticket, history, as_of=None):
+    """관제 종결 (SOC close): the one definition of when SOC work on a ticket ended. Computed, never stored.
+
+    If, since the ticket's last reopen, it was escalated to CERT, SOC-close = that escalation time (kind 'escalated',
+    = CERT 이관) and it does not move when CERT later completes (escalated→closed). If it was closed without escalation,
+    SOC-close = the close time (kind 'closed', = 종결). Otherwise the ticket is still SOC-open.
+
+    as_of (KST ISO text) reconstructs the value at a past moment: history entries at or after as_of are ignored, so the
+    daily report's end-of-day view uses this same function. Times are one KST offset and a fixed format, so the text
+    compares correctly. history needs each row's 'at'/'action'/'to_value' (and 'id' to break ties)."""
+    status, cyc_escalated_at, cyc_closed_at, reopened = 'new', None, None, False
+    for entry in sorted(history, key=lambda e: (e['at'], e.get('id') or 0)):
+        if as_of is not None and entry['at'] >= as_of:
+            break
+        action = entry['action']
+        if action in ('create', 'status'):
+            status = entry['to_value']
+        elif action == 'escalate':
+            status, cyc_escalated_at = 'escalated', entry['at']
+        elif action == 'close':
+            status, cyc_closed_at = 'closed', entry['at']
+        elif action == 'reopen':
+            status, cyc_escalated_at, cyc_closed_at, reopened = 'investigating', None, None, True
+    if status in ('escalated', 'closed') and (cyc_escalated_at or cyc_closed_at):
+        closed_at, kind = (cyc_escalated_at, 'escalated') if cyc_escalated_at else (cyc_closed_at, 'closed')
+        return dict(soc_closed_at=closed_at, soc_close_kind=kind, soc_duration_sec=_seconds(ticket['created_at'], closed_at),
+                    soc_open=False, soc_reopened=reopened)
+    return dict(soc_closed_at=None, soc_close_kind=None, soc_duration_sec=None, soc_open=True, soc_reopened=reopened)
+
+
+def _history_for(conn, ids):
+    """{ticket_id: [history rows oldest first]} for the given ids, one query. Empty dict for no ids."""
+    out = {}
+    ids = list(ids)
+    if not ids:
+        return out
+    marks = ','.join('?' * len(ids))
+    for r in conn.execute(f'SELECT * FROM ticket_history WHERE ticket_id IN ({marks}) ORDER BY id', ids):
+        out.setdefault(r['ticket_id'], []).append(dict(r))
+    return out
+
+
 def escalation_state(ticket, now, wait_minutes):
     """None unless the ticket is escalated, or was closed after escalating. Times are from the server, so a wrong PC clock cannot change them."""
     escalated_at = ticket.get('escalated_at')
@@ -375,6 +420,7 @@ class TicketStore:
             event['detail'] = json.loads(event.pop('detail_json'))
             event['index'] = event.pop('event_index')
         by_key = {event['event_key']: event for event in events}
+        ticket.update(soc_close(ticket, history))
         for entry in history:
             entry['text'] = ticket_labels.history_text(entry, by_key)
         return dict(ticket=ticket, events=events, mdr_alerts=mdr_alerts, history=history, response_requests=requests,
@@ -401,7 +447,7 @@ class TicketStore:
                     summary=dict(waiting_reply=len(waiting), ack_wait=sum(r['stage'] == 'ack_wait' for r in rows), overdue=sum(r['overdue'] for r in rows),
                                  oldest_waiting_seconds=max((r['elapsed_seconds'] for r in waiting), default=None)))
 
-    def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0, source=None):
+    def list(self, status=None, severity=None, verdict=None, assignee=None, q='', since=None, until=None, limit=50, offset=0, source=None, soc_kind=None):
         tests, values = [], []
         for column, value in (('status', status), ('severity', severity), ('verdict', verdict), ('assignee', assignee), ('source', source)):
             if value:
@@ -419,22 +465,46 @@ class TicketStore:
             tests.append('created_at<=?')
             values.append(until)
         where = ' WHERE ' + ' AND '.join(tests) if tests else ''
+        def add_soc(conn, rows):
+            hist = _history_for(conn, [r['id'] for r in rows])
+            for r in rows:
+                r.update(soc_close(r, hist.get(r['id'], [])))
         with self._read() as conn:
-            total = conn.execute(f'SELECT COUNT(*) FROM tickets{where}', values).fetchone()[0]
-            rows = [dict(r) for r in conn.execute(f'SELECT * FROM tickets{where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?', (*values, limit, offset))]
+            if soc_kind:
+                # soc_close_kind depends on reopen-aware history, so it cannot be a SQL filter: classify the whole match
+                # set, then paginate. The non-soc_kind path's SQL is unchanged, so status/severity/etc. filters are too.
+                matched = [dict(r) for r in conn.execute(f'SELECT * FROM tickets{where} ORDER BY updated_at DESC, id DESC', values)]
+                add_soc(conn, matched)
+                matched = [r for r in matched if r['soc_close_kind'] == soc_kind]
+                total, rows = len(matched), matched[offset:offset + limit]
+            else:
+                total = conn.execute(f'SELECT COUNT(*) FROM tickets{where}', values).fetchone()[0]
+                rows = [dict(r) for r in conn.execute(f'SELECT * FROM tickets{where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?', (*values, limit, offset))]
+                add_soc(conn, rows)
         return dict(rows=rows, total=total, offset=offset, has_more=offset + len(rows) < total)
 
     def stats(self):
+        # 관제 종결(soc_close) is the single definition for every count here: "열린"=SOC-open (escalated is NOT open),
+        # 평균 처리 시간=mean SOC-close duration, 종결 수=SOC-closed. by_status stays raw for the list's status tabs.
         with self._read() as conn:
-            by_status = {status: 0 for status in STATUSES}
-            by_status.update({r['status']: r['n'] for r in conn.execute('SELECT status, COUNT(*) AS n FROM tickets GROUP BY status')})
-            open_severity = {severity: 0 for severity in SEVERITIES}
-            open_severity.update({r['severity']: r['n'] for r in conn.execute("SELECT severity, COUNT(*) AS n FROM tickets WHERE status!='closed' GROUP BY severity")})
-            average = conn.execute("SELECT AVG((julianday(closed_at)-julianday(created_at))*86400) FROM tickets WHERE status='closed'").fetchone()[0]
+            tickets = [dict(r) for r in conn.execute('SELECT * FROM tickets')]
+            hist = _history_for(conn, [t['id'] for t in tickets])
             waiting = conn.execute("SELECT COUNT(*) FROM tickets WHERE status='escalated' AND cert_reply IS NULL").fetchone()[0]
-        return dict(by_status=by_status, open_total=sum(n for s, n in by_status.items() if s != 'closed'), open_by_severity=open_severity,
-                    open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=by_status['closed'],
-                    avg_close_seconds=round(average) if average is not None else None, escalations_waiting=waiting)
+        by_status = {status: 0 for status in STATUSES}
+        open_severity = {severity: 0 for severity in SEVERITIES}
+        durations, open_total, closed_total = [], 0, 0
+        for t in tickets:
+            by_status[t['status']] = by_status.get(t['status'], 0) + 1
+            soc = soc_close(t, hist.get(t['id'], []))
+            if soc['soc_open']:
+                open_total += 1
+                open_severity[t['severity']] = open_severity.get(t['severity'], 0) + 1
+            else:
+                closed_total += 1
+                durations.append(soc['soc_duration_sec'])
+        return dict(by_status=by_status, open_total=open_total, open_by_severity=open_severity,
+                    open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=closed_total,
+                    avg_close_seconds=round(sum(durations) / len(durations)) if durations else None, escalations_waiting=waiting)
 
     def day_records(self, until):
         """Read only: every ticket created before until (KST ISO text) with its whole history, oldest entry first.

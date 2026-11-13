@@ -445,11 +445,15 @@ def records():
 def test_ticket_counts_are_the_state_at_the_end_of_the_day():
     section = by_id(build([], [], records=records()), 'tickets')
     rows = {r[0]: r for r in section['tables'][0]['rows']}
-    assert rows['신규 생성'][1:] == ['1', '2', '+1'] and rows['종결'][1:] == ['0', '2', '+2'] and rows['CERT 이관'][1:] == ['0', '1', '+1']
-    assert rows['하루 종료 시점 미종결(상태별 합계)'][1:] == ['1 (분석 중 1)', '1 (CERT 이관 1)', '0']
+    # P6-8 관제 종결: escalated counts as SOC-closed at its escalation time. FE-1 자체 종결(09:30), FE-2 CERT 이관(11:30),
+    # FE-3 reopen→자체 종결(15:00). So 관제 종결 3 = CERT 이관 1 + 자체 종결 2.
+    assert rows['신규 생성'][1:] == ['1', '2', '+1'] and rows['관제 종결'][1:] == ['0', '3', '+3']
+    assert rows['└ CERT 이관'][1:] == ['0', '1', '+1'] and rows['└ 자체 종결'][1:] == ['0', '2', '+2']
+    # FE-2 is SOC-closed (escalated), so it is no longer "미종결"; end-of-day 관제 미종결 is 0 on the day.
+    assert rows['하루 종료 시점 관제 미종결(상태별 합계)'][1:] == ['1 (분석 중 1)', '0', '-1']
     assert rows['이관 회신 대기 / 기준(30분) 초과'][1:] == ['0 / 0', '1 / 1', '+1 / +1']
-    # FE-1: 23h30m; FE-3: created 12:00, last close of the day 15:00 = 3h. Average 13h15m.
-    assert rows['평균 처리 시간(그날 종결 건)'][1:] == ['—', '13시간 15분', '—']
+    # FE-1 23h30m(84600s) + FE-2 30m(1800s) + FE-3 reopen→last close 3h(10800s). 관제 종결 평균 97200/3 = 32400s = 9시간.
+    assert rows['평균 처리 시간(그날 관제 종결 건)'][1:] == ['—', '9시간', '—']
     listed = section['tables'][1]['rows']
     assert [r[0] for r in listed] == ['FE-1', 'FE-2', 'FE-3']
     assert listed[0][1] == 'FE-1 제목' and listed[0][3] == '정탐' and listed[0][4] == '종결'
@@ -463,6 +467,21 @@ def test_ticket_state_before_a_change_and_a_reply_ends_the_wait():
     assert rows['이관 회신 대기 / 기준(30분) 초과'][2] == '0 / 0'
     state = dr.state_at(data['tickets'][0], [h for h in data['history'] if h['ticket_id'] == 'FE-1'], datetime.fromisoformat(at(9, 10)))
     assert state['status'] == 'investigating' and state['verdict'] == 'true_positive' and state['title'] == 'FE-1 제목'
+
+
+def test_ticket_day_reconstructs_soc_close_at_the_end_moment():
+    # P6-8: the daily report's end-of-day view uses soc_close(as_of=end). A ticket escalated on DAY is SOC-open the day
+    # before (전날 23:59:59 → 미종결) and SOC-closed as CERT 이관 on the day itself (당일 23:59:59 → 관제 종결).
+    epoch = lambda d, h: int(datetime(d.year, d.month, d.day, h, tzinfo=KST).timestamp())
+    NEXT = DAY + timedelta(days=1)
+    recs = dict(tickets=[ticket('FE-9', at(10, day=PREV), status='escalated', verdict='true_positive')],
+                history=history(('FE-9', at(10, day=PREV), 'create', None, 'new', None),
+                                ('FE-9', at(10, 5, day=PREV), 'status', 'new', 'investigating', None),
+                                ('FE-9', at(11, 30), 'escalate', 'investigating', 'escalated', '요청')))
+    prev = dr.ticket_day(recs, epoch(PREV, 0), epoch(DAY, 0), 30)   # reconstruct at PREV end (= DAY 00:00)
+    day = dr.ticket_day(recs, epoch(DAY, 0), epoch(NEXT, 0), 30)    # reconstruct at DAY end (= NEXT 00:00)
+    assert prev['open_total'] == 1 and prev['soc_closed'] == 0 and prev['cert_escalated'] == 0
+    assert day['open_total'] == 0 and day['soc_closed'] == 1 and day['cert_escalated'] == 1
 
 
 def test_ticket_store_failure_is_its_own_section_failure():

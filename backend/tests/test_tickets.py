@@ -1250,6 +1250,56 @@ def test_stats_count_open_and_closed(api):
     assert api.get('/api/tickets/stats', headers=AUTH).json()['avg_close_seconds'] is None
 
 
+# ---- P6-8 관제 종결(SOC close)
+
+def test_escalated_ticket_is_soc_closed_not_open_in_stats(api):
+    at_status(api, 'escalated')
+    at_status(api, 'new')
+    s = api.get('/api/tickets/stats', headers=AUTH).json()
+    # 이관(escalated)은 관제 종결 — 열린 티켓에서 빠지고, 종결 수·평균에 들어간다.
+    assert s['by_status']['escalated'] == 1 and s['open_total'] == 1  # only the 'new' ticket is SOC-open
+    assert s['closed_total'] == 1 and s['avg_close_seconds'] is not None and s['avg_close_seconds'] >= 0
+    assert s['escalations_waiting'] == 1 and s['open_critical_high'] == 1  # the open 'new' is high
+
+
+def test_list_carries_soc_fields(api):
+    esc = at_status(api, 'escalated')
+    closed = at_status(api, 'closed')
+    newt = at_status(api, 'new')
+    rows = {r['id']: r for r in api.get('/api/tickets', headers=AUTH).json()['rows']}
+    assert rows[esc]['soc_close_kind'] == 'escalated' and rows[esc]['soc_open'] is False and rows[esc]['soc_duration_sec'] >= 0
+    assert rows[closed]['soc_close_kind'] == 'closed' and rows[closed]['soc_open'] is False
+    assert rows[newt]['soc_open'] is True and rows[newt]['soc_closed_at'] is None and rows[newt]['soc_close_kind'] is None
+
+
+def test_closed_after_escalation_keeps_the_cert_kind(api):
+    tid = at_status(api, 'escalated')
+    post(api, tid, 'close', reason='처리')
+    row = {r['id']: r for r in api.get('/api/tickets', headers=AUTH).json()['rows']}[tid]
+    assert row['soc_close_kind'] == 'escalated' and state(api, tid) == 'closed'  # CERT 완료가 관제 종결 시각을 옮기지 않는다
+    s = api.get('/api/tickets/stats', headers=AUTH).json()
+    assert s['open_total'] == 0 and s['closed_total'] == 1
+
+
+def test_soc_kind_filter_does_not_change_the_status_filter(api):
+    esc = at_status(api, 'escalated')
+    closed = at_status(api, 'closed')
+    newt = at_status(api, 'new')
+    get = lambda **p: api.get('/api/tickets', params=p, headers=AUTH).json()
+    assert {r['id'] for r in get(soc_kind='escalated')['rows']} == {esc} and get(soc_kind='escalated')['total'] == 1
+    assert {r['id'] for r in get(soc_kind='closed')['rows']} == {closed} and get(soc_kind='closed')['total'] == 1
+    # Adding the soc_kind parameter must not change the existing status/all results.
+    assert {r['id'] for r in get(status='escalated')['rows']} == {esc}
+    assert {r['id'] for r in get(status='closed')['rows']} == {closed}
+    assert {r['id'] for r in get()['rows']} == {esc, closed, newt} and get()['total'] == 3
+
+
+def test_detail_carries_soc_fields(api):
+    tid = at_status(api, 'escalated')
+    t = detail(api, tid)['ticket']
+    assert t['soc_close_kind'] == 'escalated' and t['soc_open'] is False and t['soc_duration_sec'] >= 0
+
+
 # ---- storage
 
 def test_id_format_and_daily_numbers(api):

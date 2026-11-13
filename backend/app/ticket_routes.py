@@ -19,6 +19,7 @@ VendorSeverity = Literal['critical', 'high', 'medium', 'low', 'informational']
 Source = Literal['network', 'mdr']
 Verdict = Literal['pending', 'true_positive', 'false_positive', 'benign']
 Status = Literal['new', 'investigating', 'response_requested', 'escalated', 'closed']
+SocKind = Literal['escalated', 'closed']  # 관제 종결 구분: CERT 이관 / 이관 없이 종결. See tickets.soc_close.
 AttackResult = Literal['unknown', 'blocked', 'attempted', 'succeeded']
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Assignee = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
@@ -182,13 +183,13 @@ def create_router(analyst, verify_events, parse_time, is_demo):
 
     @router.get('/tickets')
     def list_tickets(status: Status | None = None, severity: Severity | None = None, verdict: Verdict | None = None,
-                     source: Source | None = None, assignee: str | None = Query(None, max_length=64), q: str = Query('', max_length=200),
+                     source: Source | None = None, soc_kind: SocKind | None = None, assignee: str | None = Query(None, max_length=64), q: str = Query('', max_length=200),
                      earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
                      limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=100000),
                      _: str = Depends(analyst), tickets=Depends(store)):
         since = epoch_to_kst(parse_time(earliest, 'earliest')) if earliest else None
         until = epoch_to_kst(parse_time(latest, 'latest')) if latest else None
-        return tickets.list(status, severity, verdict, assignee, q, since, until, limit, offset, source=source)
+        return tickets.list(status, severity, verdict, assignee, q, since, until, limit, offset, source=source, soc_kind=soc_kind)
 
     @router.post('/tickets', status_code=201)
     async def create_ticket(body: TicketCreate, actor: str = Depends(writer), tickets=Depends(store)):

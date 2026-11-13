@@ -13,6 +13,10 @@ from . import analytics
 from . import ticket_labels as labels
 from .queries import Filters
 from .settings_rules import IDS_OUTSIDE, IDS_SERVER_RESPONSE, KST, RULES
+from .tickets import soc_close
+
+# P6-8: from this date the ticket chapter and its definition use 관제 종결 (SOC close) = escalation time or close time.
+SOC_CLOSE_FROM = date(2026, 11, 13)
 
 DAY = 86400
 # Shift basis (decision 2): the KST hour a report day starts. A code constant until a shift schedule exists.
@@ -484,28 +488,33 @@ def state_at(ticket, history, moment):
 
 def ticket_day(records, start, end, wait_minutes):
     s, e = datetime.fromtimestamp(start, KST), datetime.fromtimestamp(end, KST)
+    as_of = e.isoformat(timespec='seconds')  # the end-of-day (or as-of) moment, shared with soc_close
     by_ticket = defaultdict(list)
     for entry in records['history']:
         by_ticket[entry['ticket_id']].append(entry)
     tickets = [t for t in records['tickets'] if when(t['created_at']) < e]
-    in_day = lambda entry: s <= when(entry['at']) < e
-    closed = {h['ticket_id'] for h in records['history'] if h['action'] == 'close' and in_day(h)}
-    escalated = {h['ticket_id'] for h in records['history'] if h['action'] == 'escalate' and in_day(h)}
+    in_day = lambda dt: s <= dt < e
     open_by, waiting, overdue, listed, durations = Counter(), 0, 0, [], []
+    cert_escalated = self_closed = 0
     for ticket in tickets:
         history = by_ticket[ticket['id']]
         state = state_at(ticket, history, e)
-        if state['status'] != 'closed':
-            open_by[state['status']] += 1
+        soc = soc_close(ticket, history, as_of=as_of)  # 관제 종결 as it stood at end of day — the one definition
+        if soc['soc_open']:
+            open_by[state['status']] += 1  # SOC-open never includes escalated (that is SOC-closed)
         if state['status'] == 'escalated' and not state['replied']:
             waiting += 1
             overdue += (e - state['escalated_at']).total_seconds() > wait_minutes * 60
-        if ticket['id'] in closed:
-            last = max(when(h['at']) for h in history if h['action'] == 'close' and in_day(h))
-            durations.append((last - when(ticket['created_at'])).total_seconds())
-        if any(in_day(h) and h['action'] != 'report_export' for h in history):
+        if soc['soc_close_kind'] and in_day(when(soc['soc_closed_at'])):  # SOC-closed that day, by escalation or close
+            durations.append(soc['soc_duration_sec'])
+            if soc['soc_close_kind'] == 'escalated':
+                cert_escalated += 1
+            else:
+                self_closed += 1
+        if any(in_day(when(h['at'])) and h['action'] != 'report_export' for h in history):
             listed.append((ticket, state))
-    return dict(created=sum(s <= when(t['created_at']) < e for t in tickets), closed=len(closed), escalated=len(escalated),
+    return dict(created=sum(in_day(when(t['created_at'])) for t in tickets),
+                soc_closed=cert_escalated + self_closed, cert_escalated=cert_escalated, self_closed=self_closed,
                 open_total=sum(open_by.values()), open_by=dict(open_by), waiting=waiting, overdue=overdue,
                 avg_close_seconds=round(sum(durations) / len(durations)) if durations else None, listed=listed)
 
@@ -528,13 +537,13 @@ def ticket_section(records, period, wait_minutes, store_error=None):
         return section('tickets', chapter, title, failed=f'{FAILED}({store_error})')
     a = ticket_day(records, period.start, period.end, wait_minutes)
     b = ticket_day(records, period.compare_start, period.compare_end, wait_minutes)
-    end_label = '작성 시각 기준 미종결(상태별 합계)' if period.today else '하루 종료 시점 미종결(상태별 합계)'
+    end_label = '작성 시각 기준 관제 미종결(상태별 합계)' if period.today else '하루 종료 시점 관제 미종결(상태별 합계)'
     row = lambda label, key: [label, num(b[key]), num(a[key]), signed(a[key] - b[key])]
-    rows = [row('신규 생성', 'created'), row('종결', 'closed'), row('CERT 이관', 'escalated'),
+    rows = [row('신규 생성', 'created'), row('관제 종결', 'soc_closed'), row('└ CERT 이관', 'cert_escalated'), row('└ 자체 종결', 'self_closed'),
             [end_label, open_text(b), open_text(a), signed(a['open_total'] - b['open_total'])],
             [f'이관 회신 대기 / 기준({wait_minutes}분) 초과', f'{b["waiting"]} / {b["overdue"]}', f'{a["waiting"]} / {a["overdue"]}',
              f'{signed(a["waiting"] - b["waiting"])} / {signed(a["overdue"] - b["overdue"])}'],
-            ['평균 처리 시간(그날 종결 건)', duration(b['avg_close_seconds']), duration(a['avg_close_seconds']), duration_delta(a['avg_close_seconds'], b['avg_close_seconds'])]]
+            ['평균 처리 시간(그날 관제 종결 건)', duration(b['avg_close_seconds']), duration(a['avg_close_seconds']), duration_delta(a['avg_close_seconds'], b['avg_close_seconds'])]]
     listed = []
     for ticket, state in a['listed']:
         duplicate = state['status'] == 'closed' and DUPLICATE_WORD in (state['close_reason'] or '')
@@ -543,7 +552,7 @@ def ticket_section(records, period, wait_minutes, store_error=None):
     moment = '작성 기준 시각' if period.today else '하루 종료 시점(23:59:59)'
     notes = [f'상태와 목록의 값은 {moment} 기준이며 처리 이력에서 재구성했다. 목록은 대상일에 생성되거나 변경된 티켓(보고서 내보내기만 있는 날은 제외)']
     tables = [table(TICKET_HEADERS, rows), table(TICKET_LIST_HEADERS, listed, caption=f'대상일 티켓 목록 ({len(listed)}건)')]
-    values = {k: dict(value=a[k], previous=b[k]) for k in ('created', 'closed', 'escalated', 'open_total', 'waiting', 'overdue', 'avg_close_seconds')}
+    values = {k: dict(value=a[k], previous=b[k]) for k in ('created', 'soc_closed', 'cert_escalated', 'self_closed', 'open_total', 'waiting', 'overdue', 'avg_close_seconds')}
     values.update(open_by=a['open_by'], open_by_previous=b['open_by'], listed=[t['id'] for t, _ in a['listed']])
     return section('tickets', chapter, title, tables, notes, values=values)
 
@@ -683,8 +692,9 @@ def definitions(wait_minutes, period):
                       '첫 수신 전·마지막 수신 후는 미가동(정보). IDS만 없으면 "경보 없음", 웹은 "요청 없음"(경고 아님). 하루 내내 둘 다 없으면 "종일 수신 없음"'],
         ['알려진 데이터 품질 기간', f'{periods}. 숫자는 고치지 않고 해당 표 아래에 경고만 적는다'],
         ['웹 오류 로그', '웹 오류 로그(apache_error)는 시각이 9시간 이르게 저장되므로, 지난 날짜의 제외 건수가 나중에 늘 수 있다. 웹 요청 수에는 영향 없음'],
-        ['티켓', f'상태·미종결·이관 회신 대기는 처리 이력으로 재구성한 하루 종료 시점(오늘은 작성 기준 시각) 값. 이관 회신 기준은 {wait_minutes}분. '
-                f'평균 처리 시간은 그날 종결한 티켓의 (그날 마지막 종결 − 생성) 평균. 종결 사유에 "{DUPLICATE_WORD}"이 들어간 티켓은 목록에 표시만 하고 통계에는 포함'],
+        ['티켓', f'상태·관제 미종결·이관 회신 대기는 처리 이력으로 재구성한 하루 종료 시점(오늘은 작성 기준 시각) 값. 이관 회신 기준은 {wait_minutes}분. '
+                f'평균 처리 시간은 그날 관제 종결한 티켓의 (관제 종결 시각 − 생성) 평균. 종결 사유에 "{DUPLICATE_WORD}"이 들어간 티켓은 목록에 표시만 하고 통계에는 포함.'
+                + (' 2026-11-13부터 관제 종결 = CERT 이관 시각(이관 건) 또는 종결 시각(이관 없이 종결).' if period.day >= SOC_CLOSE_FROM else '')],
     ]
 
 
