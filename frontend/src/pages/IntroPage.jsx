@@ -186,10 +186,11 @@ function TargetTile({ip, label, value}) {
 }
 
 // No Snort series on the intro (Snort stopped 11-12, Suricata only); the console's detection trend keeps it.
-const DETECTION_SERIES = [['suricata', 'Suricata', CHART.suricata], ['apache', 'Apache', CHART.apache]];
+// Apache is a web server under attack, not a detection sensor (Snort removed 11-12, Suricata only). Legend carries the role.
+const DETECTION_SERIES = [['suricata', 'Suricata (IPS)', CHART.suricata], ['apache', 'Apache (웹 서버)', CHART.apache]];
 const FIREWALL_SERIES = [['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]];
 const TRENDS = [
-  {id: 'detection', title: '탐지 장비별 이벤트 추이', tab: '탐지 장비별', pick: d => d.detection, series: DETECTION_SERIES},
+  {id: 'detection', title: '출처별 이벤트 추이', tab: '출처별', pick: d => d.detection, series: DETECTION_SERIES},
   {id: 'firewall', title: '방화벽 세션 추이', tab: '방화벽 세션', pick: d => d.firewall, series: FIREWALL_SERIES},
 ];
 
