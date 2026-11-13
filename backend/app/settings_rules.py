@@ -80,6 +80,17 @@ class QualityPeriod:
 
 
 @dataclass(frozen=True)
+class AnomalyPeriod:
+    """A known stretch when the logs held traffic that is not an attack (rules.yaml anomaly_periods). The dashboard shades it on
+    its time charts and names it on the data quality line; no count changes."""
+    id: str
+    label: str
+    start: int  # epoch seconds
+    end: int
+    text: str
+
+
+@dataclass(frozen=True)
 class ReplyBlock:
     interface: str
     direction: str
@@ -126,6 +137,8 @@ class Rules:
     web_sourcetypes: tuple = ()
     daily_report: DailyReport = None
     reply_block: ReplyBlock = None
+    anomaly_periods: tuple = ()
+    snort_stopped: int = None  # epoch seconds; the dashboard leaves Snort alerts out (Suricata only from then on)
 
     @property
     def attacker_ids(self):
@@ -234,6 +247,23 @@ def _daily_report(raw):
     return DailyReport(bucket, run, minimum, tuple(periods))
 
 
+def _instant(value):
+    """An ISO time from the config (a YAML timestamp or a string); one without an offset is read as KST. Epoch seconds."""
+    parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    return int((parsed if parsed.tzinfo else parsed.replace(tzinfo=KST)).timestamp())
+
+
+def _anomaly_periods(raw):
+    periods = []
+    for item in raw or ():
+        start, end = _instant(item['start']), _instant(item['end'])
+        label, text = str(item['label']).strip(), str(item['text']).strip()
+        if not ID_RE.match(str(item['id'])) or start >= end or not label or not text:
+            raise ConfigError(f'invalid anomaly period: {item.get("id")}')
+        periods.append(AnomalyPeriod(str(item['id']), label, start, end, text))
+    return tuple(periods)
+
+
 def _reply_block(raw, interfaces, actions, attackers):
     sources = tuple(_ip(x) for x in raw['sources'])
     ports = tuple(int(p) for p in raw['source_ports'])
@@ -292,7 +322,9 @@ def load_rules(directory=CONFIG_DIR):
             response_signatures=tuple(re.compile(str(x)) for x in rules['response_direction']['signatures']),
             web_sourcetypes=_web_sourcetypes(rules['web_sourcetypes']),
             daily_report=_daily_report(rules['daily_report']),
-            reply_block=_reply_block(rules['reply_block'], rules['interfaces'], rules['actions'], attackers))
+            reply_block=_reply_block(rules['reply_block'], rules['interfaces'], rules['actions'], attackers),
+            anomaly_periods=_anomaly_periods(rules.get('anomaly_periods')),
+            snort_stopped=_instant(rules['snort_stopped']) if rules.get('snort_stopped') else None)
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]

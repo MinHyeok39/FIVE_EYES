@@ -288,7 +288,7 @@ def make_window(range, earliest, latest):
         return Window(start, end, bucket_for(end - start), f'{start}-{end}')
     return Window(now - SECONDS[range], now, BUCKETS[range], range)
 
-def make_filters(attacker='', iface='', engine='', action='', type='', src='', dport=0, exclude_system=False):
+def make_filters(attacker='', iface='', engine='', action='', type='', src='', dport=0, exclude_system=False, exclude_snort=False):
     if attacker and attacker not in (*RULES.attacker_ids, OTHER):
         raise HTTPException(422, '허용되지 않은 공격자 값입니다')
     if iface and iface not in RULES.interfaces:
@@ -304,7 +304,8 @@ def make_filters(attacker='', iface='', engine='', action='', type='', src='', d
             src = str(ipaddress.ip_address(src))
         except ValueError:
             raise HTTPException(422, '출발지는 IP 주소여야 합니다')
-    return Filters(attacker=attacker, iface=iface, engine=engine, action=action, type=type, src=src, dport=dport, exclude_system=exclude_system)
+    return Filters(attacker=attacker, iface=iface, engine=engine, action=action, type=type, src=src, dport=dport, exclude_system=exclude_system,
+                   exclude_snort=exclude_snort)
 
 @dataclass(frozen=True)
 class View:
@@ -315,7 +316,8 @@ def view_params(range: Range = '24h', earliest: str | None = Query(None, max_len
                 exclude_system: bool = True, attacker: str = Query('', max_length=40), iface: str = Query('', max_length=8),
                 engine: str = Query('', max_length=16), action: str = Query('', max_length=16), type: str = Query('', max_length=60),
                 src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535)):
-    return View(make_window(range, earliest, latest), make_filters(attacker, iface, engine, action, type, src, dport, exclude_system))
+    # Snort is left out of every dashboard answer (Suricata only since rules.yaml snort_stopped). The daily report does not come through here.
+    return View(make_window(range, earliest, latest), make_filters(attacker, iface, engine, action, type, src, dport, exclude_system, exclude_snort=True))
 
 async def cached(key, load):
     """One search per key across concurrent requests. Results stay in memory only; failures are never cached."""
@@ -429,7 +431,8 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
                  type: str = Query('', max_length=60), src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535)):
     now = int(time.time())
     window = make_window(range, earliest, latest)
-    filters = make_filters(attacker, iface, engine, action, type, src, dport, exclude_system)
+    # The event list leaves Snort out by default like every dashboard count; the lines stay in Splunk as they are.
+    filters = make_filters(attacker, iface, engine, action, type, src, dport, exclude_system, exclude_snort=True)
     attack_only = focus == 'attack'
     parsed = view == 'parsed' or attack_only or filters.active()
     if settings.demo_mode:
@@ -438,7 +441,7 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
             rows = [r for r in demo_parsed_events(window) if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower() and analytics.matches(r, filters) and (not attack_only or analytics.is_attack_related(r))]
         else:
             rows = demo_events(now, SECONDS[range])
-            rows = [r for r in rows if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower()]
+            rows = [r for r in rows if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower() and not analytics.is_left_out_engine(r, filters)]
         selected = rows[offset:offset+limit+1]
     else:
         selected = await search(event_query(source, q, limit, offset, filters, parsed, attack_only), window.earliest, window.latest)
@@ -477,9 +480,13 @@ async def threat_types(view: View = Depends(view_params)):
 @app.get('/api/detections', dependencies=[Depends(analyst)])
 async def detections(view: View = Depends(view_params)):
     queries = overview_queries(SPANS['24h'])
+    async def none():
+        return []
+    # Snort ↔ Suricata cross detection needs Snort: with Snort left out, its two searches are not run at all.
+    cross_jobs = ((none(), none()) if view.filters.exclude_snort else
+                  (dataset('ids_cross', view.window, queries['ids_cross']), dataset('ids_cross_summary', view.window, queries['ids_cross_summary'])))
     table, ids_ts, cross, summary = await asyncio.gather(
-        cube_data('sid_table', view.window, view.filters.dport), cube_data('ids_ts', view.window, view.filters.dport),
-        dataset('ids_cross', view.window, queries['ids_cross']), dataset('ids_cross_summary', view.window, queries['ids_cross_summary']))
+        cube_data('sid_table', view.window, view.filters.dport), cube_data('ids_ts', view.window, view.filters.dport), *cross_jobs)
     return envelope(view, **analytics.detections(table, ids_ts, cross, summary, view.filters, view.window))
 
 @app.get('/api/timeseries', dependencies=[Depends(analyst)])
@@ -502,13 +509,13 @@ async def attackers(view: View = Depends(view_params)):
     profile, minutes, cube, estimates = await asyncio.gather(
         cube_data('attacker_profile', view.window), cube_data('attacker_minutes', view.window),
         cube_data('cube', view.window), estimates_for(view.window))
-    return envelope(view, **analytics.attackers_view(profile, minutes, cube, estimates, int(time.time())))
+    return envelope(view, **analytics.attackers_view(profile, minutes, cube, estimates, int(time.time()), exclude_snort=view.filters.exclude_snort))
 
 @app.get('/api/attackers/{attacker_id}/timeline', dependencies=[Depends(analyst)])
 async def attacker_timeline(attacker_id: str, view: View = Depends(view_params)):
     if attacker_id not in (*RULES.attacker_ids, OTHER):
         raise HTTPException(404, '알 수 없는 공격자')
-    rows = await cube_data('attacker_minutes', view.window)
+    rows = analytics.select(await cube_data('attacker_minutes', view.window), Filters(exclude_snort=view.filters.exclude_snort))
     allowed = (OTHER, analytics.UNVERIFIED) if attacker_id == OTHER else (attacker_id,)
     points = sorted((dict(t=int(float(r['bucket'])), type=analytics.real(r['threat_type']), index=r['index'], count=analytics.count(r))
                      for r in rows if r['attacker_id'] in allowed), key=lambda p: p['t'])
@@ -542,10 +549,13 @@ async def world(view: View = Depends(view_params)):
 async def filters():
     """Allowed filter values for the filter bar, from the same rules make_filters validates against. No Splunk search."""
     return dict(attackers=[dict(id=a.id, name=a.name, label=a.label) for a in RULES.attackers], other_attacker=OTHER,
-                interfaces=[dict(id=k, label=analytics.iface_label(k)) for k in RULES.interfaces], engines=list(RULES.engine_interfaces),
+                interfaces=[dict(id=k, label=analytics.iface_label(k)) for k in RULES.interfaces],
+                engines=[e for e in RULES.engine_interfaces if e != analytics.LEFT_OUT_ENGINE],
                 actions=[dict(id=k, label=v.get('label') or k, hint=v.get('hint')) for k, v in RULES.actions.items()],
                 types=list(RULES.threat_names),
-                threat_groups=[dict(id=g.id, label=g.label, color=g.color, types=list(g.types)) for g in RULES.threat_groups])
+                threat_groups=[dict(id=g.id, label=g.label, color=g.color, types=list(g.types)) for g in RULES.threat_groups],
+                # Known anomaly periods (rules.yaml): the time charts shade the part of them they show. No search.
+                anomaly_periods=[dict(id=p.id, label=p.label, start=p.start, end=p.end, text=p.text) for p in RULES.anomaly_periods])
 
 async def excluded_web(window):
     """(rows, error) for the web lines the dashboard leaves out. A failure here costs this one line, not the panel."""
@@ -569,7 +579,9 @@ async def ids_notices(window):
 async def data_quality(view: View = Depends(view_params)):
     rows, (excluded, excluded_error), (notices, notices_error) = await asyncio.gather(
         cube_data('cube', view.window), excluded_web(view.window), ids_notices(view.window))
-    return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error, notices, notices_error))
+    return envelope(view, **analytics.data_quality(rows, missing_from(rows), excluded, excluded_error, notices, notices_error,
+                                                   leave_out_snort=view.filters.exclude_snort,
+                                                   anomalies=analytics.anomalies_in(view.window.earliest, view.window.latest)))
 
 ALERT_ID = re.compile(r'[0-9a-f]{16}')
 

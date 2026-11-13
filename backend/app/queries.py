@@ -224,7 +224,8 @@ CUBES = {
     'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type'),
     'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',
                              where='src_class="attacker"', python=lambda r: r.get('src_class') == 'attacker'),
-    'attacker_minutes': dict(base=PARSED_FULL, by='bucket attacker_id threat_type index', bucketed=True,
+    # engine is in the key so the dashboard can leave Snort out in Python (P7-2, Snort stopped: rules.yaml snort_stopped).
+    'attacker_minutes': dict(base=PARSED_FULL, by='bucket attacker_id threat_type index engine', bucketed=True,
                              where=f'src_class="attacker" OR src_class={_q(UNVERIFIED)} OR (index="fiveeyes_ids" AND attacker_id!={_q(NAT_UNKNOWN)})',
                              python=lambda r: r.get('src_class') in ('attacker', UNVERIFIED) or (r.get('index') == 'fiveeyes_ids' and r.get('attacker_id') != NAT_UNKNOWN)),
 }
@@ -241,6 +242,10 @@ class Filters:
     src: str = ''
     dport: int = 0
     exclude_system: bool = False
+    # Snort stopped (rules.yaml snort_stopped; Suricata only). The dashboard API leaves Snort alerts out of every count by default
+    # (main.view_params); the daily report builds its own Filters without it, so its numbers keep them. Not a user filter:
+    # active() ignores it, so the plain event list stays the raw view.
+    exclude_snort: bool = False
 
     def active(self):
         return any((self.attacker, self.iface, self.engine, self.action, self.type, self.src, self.dport, self.exclude_system))
@@ -295,6 +300,11 @@ def filter_where(filters):
         tests.append('isnull(system_rule)')
     return ' | where ' + ' AND '.join(tests) if tests else ''
 
+# The event list and the attack feed are dashboard searches only (the daily report never runs them), so they leave Snort
+# out in SPL (Suricata only since rules.yaml snort_stopped); the lines stay in Splunk. engine is null outside the IDS index, so a plain
+# engine!="snort" would drop every firewall and web line.
+SNORT_OUT = ' | where coalesce(engine,"-")!="snort"'
+
 EVENT_TABLE = 'epoch index host sourcetype _raw interface fw_action fw_direction engine ids_action gid sid rev signature classification priority proto src_ip src_port dest_ip dest_port http_method http_path http_status'
 PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_id src_class threat_type severity system_rule candidate fp fw_tracker fw_ipver target fw_scope fw_peer_id'
 
@@ -302,7 +312,7 @@ PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_i
 ATTACK_RELATED = (' | where index="fiveeyes_ids" OR ((src_class="attacker" OR src_class="external") AND candidate=0 AND isnotnull(n_src)'
                   ' AND (index="fiveeyes_web" OR (index="fiveeyes_fw" AND to_victim=1 AND fw_direction="in")))')
 
-def event_query(source, term, limit, offset, filters=None, parsed=False, attack_only=False):
+def event_query(source, term, limit, offset, filters=None, parsed=False, attack_only=False, keep_snort=False):
     base = BASE if source == 'all' else 'search ' + INDEX_TERMS[source]
     # Literal match: split() takes a plain delimiter, so a JSON-quoted term cannot add SPL commands, wildcards or regex.
     # Splunk has no strpos(); it evaluates to null and silently matches nothing.
@@ -311,14 +321,14 @@ def event_query(source, term, limit, offset, filters=None, parsed=False, attack_
     extra = table = ''
     if parsed or attack_only or (filters and filters.active()):
         extra, table = FW_FIELDS + NORMALIZE + (filter_where(filters) if filters else '') + (ATTACK_RELATED if attack_only else ''), PARSED_TABLE
-    return (base + SNORT_DEDUP + EXTRACT + extra + f' | sort 0 -_time | head {offset + limit + 1}'
+    return (base + SNORT_DEDUP + EXTRACT + extra + ('' if keep_snort else SNORT_OUT) + f' | sort 0 -_time | head {offset + limit + 1}'
             + f' | streamstats count as row | where row>{offset}'
             + ' | eval epoch=_time | table ' + EVENT_TABLE + table)
 
 FEED_LIMIT = 20
 
-def feed_query(filters):
-    return (PARSED_IDS + filter_where(filters) + f' | sort 0 -_time | head {FEED_LIMIT}'
+def feed_query(filters, keep_snort=False):
+    return (PARSED_IDS + filter_where(filters) + ('' if keep_snort else SNORT_OUT) + f' | sort 0 -_time | head {FEED_LIMIT}'
             + ' | eval epoch=_time | table ' + EVENT_TABLE + PARSED_TABLE)
 
 NAT_ROW_LIMIT = 5000

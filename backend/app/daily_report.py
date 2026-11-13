@@ -656,10 +656,14 @@ def reply_block_definition():
             '차단 출발지 표에는 "응답 패킷 차단 · 상대 …"로 표시')
 
 
-def definitions(wait_minutes):
+def definitions(wait_minutes, period):
     minimum = RULES.daily_report.compare_min_count
     rules = RULES.daily_report
-    periods = '; '.join(f'{p.id}({", ".join(p.dates)}): {p.text}' for p in rules.quality_periods) or '없음'
+    # Only the data quality periods this report's day or its comparison day falls in — the same scope as the per-section
+    # note (quality_notes), so a report clear of every period (e.g. 11/07) does not list one (P7-2 5th round).
+    days = {period.day.isoformat(), period.compare_day.isoformat()}
+    shown = [p for p in rules.quality_periods if days & set(p.dates)]
+    periods = '; '.join(f'{p.id}({", ".join(p.dates)}): {p.text}' for p in shown) or '없음'
     basis = {s[0]: s[2] for s in analytics.FUNNEL_STEPS}
     return [
         ['하루', f'KST {DAY_START_HOUR:02d}:00:00 ~ 23:59:59. 오늘을 고르면 00:00 ~ 작성 기준 시각이고, 전일도 같은 시각까지 자른다(동시간대 비교)'],
@@ -711,7 +715,7 @@ def assemble(period, data, records, wait_minutes, generated_at, account, app_ver
                 ['작성 시각', f'{stamp(generated_at)} (KST)'], ['작성 계정', f'{account} ({ACCOUNT_NOTE})'],
                 ['데이터 출처', SOURCES], ['적용 필터', FILTER_TEXT]],
         collection=status, sections=sections, failed=failed, compare_failed=compare_failed,
-        appendix=dict(definitions=definitions(wait_minutes),
+        appendix=dict(definitions=definitions(wait_minutes, period),
                       generation=[['보고서 ID', report_id], ['생성 시각', f'{stamp(generated_at)} (KST)'],
                                   ['앱 버전', f'{app_version} (서비스 시작 시점 커밋, 작업 트리 변경 여부는 알 수 없음)' if app_version else '확인 불가']]),
     )

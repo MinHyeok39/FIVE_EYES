@@ -1,8 +1,9 @@
 """Turns search result rows into API payloads. No I/O: live and demo rows go through the same functions."""
 from collections import Counter, defaultdict
+from datetime import datetime
 
 from .queries import CROSS_WINDOW_SECONDS, Filters
-from .settings_rules import (FW_REPLY_BLOCK, IDS_OUTSIDE, IDS_SERVER_RESPONSE, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source,
+from .settings_rules import (FW_REPLY_BLOCK, IDS_OUTSIDE, IDS_SERVER_RESPONSE, KST, NAT_UNKNOWN, OTHER, RULES, UNVERIFIED, classify_source,
                              is_response_direction, service_name)
 
 ATTACK_CLASSES = ('attacker', 'external')
@@ -19,8 +20,21 @@ def real(value):
     return None if value in (None, '', NONE) else value
 
 
+# Snort stopped (rules.yaml snort_stopped) and the lab runs Suricata only. The dashboard leaves Snort's alerts out of its counts
+# (Filters.exclude_snort, set by main.view_params) and says how many on the data quality line. The daily report keeps them.
+LEFT_OUT_ENGINE = 'snort'
+SNORT_STOPPED = datetime.fromtimestamp(RULES.snort_stopped, KST).strftime('%m/%d %H:%M') if RULES.snort_stopped else None
+SNORT_LEFT_OUT = f'Snort 경보 제외({SNORT_STOPPED} 중지)' if SNORT_STOPPED else 'Snort 경보 제외'
+
+
+def is_left_out_engine(row, f):
+    return bool(getattr(f, 'exclude_snort', False)) and row.get('engine') == LEFT_OUT_ENGINE
+
+
 def matches(row, f, ignore_attacker=False):
     """Cube rows are filtered in Python, so changing a filter needs no new search. A row without the value is dropped."""
+    if is_left_out_engine(row, f):
+        return False
     for key, field in (('iface', 'n_iface'), ('engine', 'engine'), ('action', 'n_action'), ('type', 'threat_type'), ('src', 'n_src')):
         wanted = getattr(f, key)
         if wanted and field in row and row[field] != wanted:
@@ -77,6 +91,7 @@ def _counts(rows):
     )
 
 
+SURICATA_ONLY_IDS_BASIS = f'Suricata 경보 기준 건수, 패킷 수 아님. {SNORT_LEFT_OUT}'
 ATTACK_BASIS = '공격자·외부 출발지의 Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청. 공격자 패널과 같은 기준. 출발지 불명(NAT)은 공격자를 구분할 수 없어 제외'
 KPI_BASIS = dict(
     attack_attempts=ATTACK_BASIS,
@@ -101,8 +116,9 @@ def kpi(current, previous, f, estimates):
     now_counts = _counts(now_rows)
     old_counts = None if old_rows is None else _counts(old_rows)
     cards = {}
+    basis = dict(KPI_BASIS, ids_detections=SURICATA_ONLY_IDS_BASIS) if f.exclude_snort else KPI_BASIS
     for key, value in now_counts.items():
-        cards[key] = dict(_change(value, None if old_counts is None else old_counts[key]), basis=KPI_BASIS[key])
+        cards[key] = dict(_change(value, None if old_counts is None else old_counts[key]), basis=basis[key])
     cards['attack_attempts']['by_layer'] = attack_breakdown([r for r in now_rows if is_attacker_source(r)])
     cards['fw_block']['victim_targeted'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and str(r.get('to_victim')) == '1')
     events_now, events_before = total(now_rows), None if old_rows is None else total(old_rows)
@@ -110,9 +126,11 @@ def kpi(current, previous, f, estimates):
     for row in now_rows:
         if row.get('engine') == 'suricata':
             suricata[row.get('n_action')] += count(row)
-    excluded = sum(count(r) for r in select(current, Filters(attacker=f.attacker, iface=f.iface, action=f.action, src=f.src)) if real(r.get('system_rule')))
+    excluded = sum(count(r) for r in select(current, Filters(attacker=f.attacker, iface=f.iface, action=f.action, src=f.src, exclude_snort=f.exclude_snort))
+                   if real(r.get('system_rule')))
+    total_basis = f'세 인덱스 이벤트 합계. {SNORT_LEFT_OUT}' if f.exclude_snort else '세 인덱스 이벤트 합계. Snort 전송 중복 제거'
     return dict(cards=cards, excluded_system_events=excluded, estimated=estimate_summary(estimates),
-                total_events=dict(_change(events_now, events_before), basis='세 인덱스 이벤트 합계. Snort 전송 중복 제거'),
+                total_events=dict(_change(events_now, events_before), basis=total_basis),
                 suricata_actions=[dict(action=a, label=action_label(a), hint=RULES.actions[a].get('hint'), count=suricata[a]) for a in ('Drop', 'wDrop', 'alert')],
                 nat_unknown_events=total(r for r in current if r.get('index') == 'fiveeyes_ids' and r.get('src_class') == NAT_UNKNOWN))
 
@@ -138,6 +156,8 @@ def funnel(rows, f):
                  web=lambda r: r.get('index') == 'fiveeyes_web')
     steps = []
     for key, label, basis in FUNNEL_STEPS:
+        if f.exclude_snort and key == 'snort':
+            continue
         step = [r for r in base if tests[key](r)]
         scoped = step if wanted is None else [r for r in step if r.get('attacker_id') in wanted]
         item = dict(id=key, label=label, basis=basis, count=total(scoped))
@@ -158,6 +178,8 @@ def funnel(rows, f):
         ('l4_web_error', 'L4', '웹 4xx·5xx (전체 출발지)', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그의 전체 출발지 기준. 공격 요청도 NAT 변환되면 공격자로 구분되지 않아 전체를 세고 출발지별로 나눠 표시'),
     )
     for key, layer, label, test, basis in layer_tests:
+        if f.exclude_snort and key == 'l2_snort':
+            continue
         step = [r for r in base if test(r)]
         item = dict(id=key, layer=layer, label=label, basis=basis, count=total(step if wanted is None else [r for r in step if r.get('attacker_id') in wanted]))
         if wanted is not None:
@@ -219,9 +241,11 @@ def timeseries(rows, f, win):
             firewall_rows.append(dict(row, series=row.get('n_action')))
         else:
             detection.append(dict(row, series='apache' if row.get('index') == 'fiveeyes_web' else row.get('engine')))
-    return dict(detection=fill_buckets(detection, win.earliest, win.latest, win.span, 'series', ('snort', 'suricata', 'apache')),
+    sensors = ('suricata', 'apache') if f.exclude_snort else ('snort', 'suricata', 'apache')
+    snort_note = SNORT_LEFT_OUT if f.exclude_snort else 'Snort 전송 중복 제거'
+    return dict(detection=fill_buckets(detection, win.earliest, win.latest, win.span, 'series', sensors),
                 firewall=fill_buckets(firewall_rows, win.earliest, win.latest, win.span, 'series', ('pass', 'block')),
-                basis='고정 버킷, 빈 구간 0. Snort 전송 중복 제거. 방화벽은 로깅된 이벤트 기준')
+                basis=f'고정 버킷, 빈 구간 0. {snort_note}. 방화벽은 로깅된 이벤트 기준')
 
 
 def fill_buckets(rows, earliest, latest, span, series_key, names=()):
@@ -447,7 +471,11 @@ def attacker_ip_top(cube):
                 basis='Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청')
 
 
-def attackers_view(profile, minutes, cube, estimates, now):
+def attackers_view(profile, minutes, cube, estimates, now, exclude_snort=False):
+    """exclude_snort: the dashboard's view, Snort alerts left out of every row (attacker_minutes carries engine for it)."""
+    if exclude_snort:
+        keep = Filters(exclude_snort=True)
+        profile, minutes, cube = select(profile, keep), select(minutes, keep), select(cube, keep)
     cards = []
     for attacker in RULES.attackers:
         own = [r for r in profile if r['attacker_id'] == attacker.id]
@@ -471,7 +499,7 @@ def attackers_view(profile, minutes, cube, estimates, now):
             per_minute=dict(max=max(rate.values(), default=0), avg=round(sum(rate.values()) / len(rate), 2) if rate else 0, basis='이벤트가 있는 분 기준'),
             top_types=[dict(type=k, count=v) for k, v in types.most_common(3)],
             top_sids=[dict(sid=k[0], message=k[1], count=v) for k, v in sids.most_common(3)],
-            layers=funnel(cube, Filters(attacker=attacker.id))['steps']))
+            layers=funnel(cube, Filters(attacker=attacker.id, exclude_snort=exclude_snort))['steps']))
     # IDS alerts on traffic outside the lab, alerts on the Victim's or the WAN address's own replies, and blocked reply packets
     # have no attacker among these sources: they are counted here instead of being listed.
     others, left_out = {}, Counter()
@@ -603,7 +631,28 @@ def excluded_ids_notices(rows, error=None):
     return dict(total=total, sourcetypes=items, last_seen=last, text=f'{total:,}건 제외' if total else None, error=None)
 
 
-def data_quality(cube, missing, web_left_out=(), web_left_out_error=None, ids_notices=(), ids_notices_error=None):
+def excluded_snort(cube):
+    """Snort alerts the dashboard leaves out (Suricata only since rules.yaml snort_stopped), counted from the same cube rows, so the gap is
+    visible. No line once the period holds no Snort alert."""
+    rows = [r for r in cube if r.get('engine') == LEFT_OUT_ENGINE]
+    n = total(rows)
+    last = max((float(r['last_seen']) for r in rows if r.get('last_seen') not in (None, '', NONE)), default=None)
+    stopped = f'({SNORT_STOPPED} 중지)' if SNORT_STOPPED else ''
+    return dict(total=n, last_seen=last, stopped=SNORT_STOPPED, text=f'{n:,}건 제외{stopped}' if n else None)
+
+
+def anomalies_in(earliest, latest):
+    """Known anomaly periods (rules.yaml anomaly_periods) that overlap the window. Shown only: no count changes."""
+    return [dict(id=p.id, label=p.label, start=p.start, end=p.end, text=p.text) for p in RULES.anomaly_periods if p.start < latest and p.end > earliest]
+
+
+def data_quality(cube, missing, web_left_out=(), web_left_out_error=None, ids_notices=(), ids_notices_error=None, leave_out_snort=False,
+                 anomalies=None):
+    """leave_out_snort: the dashboard's view (Snort left out, counted on its own line). anomalies: the known anomaly periods in
+    the window (anomalies_in), each named on its own line. The daily report keeps both defaults."""
+    snort_rows = excluded_snort(cube) if leave_out_snort else None
+    if leave_out_snort:
+        cube = [r for r in cube if r.get('engine') != LEFT_OUT_ENGINE]
     def source(key, label, rows, last_label):
         n = total(rows)
         ok = total(r for r in rows if str(r.get('parsed')) == '1')
@@ -612,7 +661,7 @@ def data_quality(cube, missing, web_left_out=(), web_left_out_error=None, ids_no
                     last_seen=last, last_seen_label=last_label, status='ok' if n else 'no_data')
     sources = [
         source('fw', '방화벽(pfSense)', [r for r in cube if r.get('index') == 'fiveeyes_fw'], '마지막 수신'),
-        source('snort', 'Snort', [r for r in cube if r.get('engine') == 'snort'], '마지막 경보'),
+        *([] if leave_out_snort else [source('snort', 'Snort', [r for r in cube if r.get('engine') == 'snort'], '마지막 경보')]),
         source('suricata', 'Suricata', [r for r in cube if r.get('engine') == 'suricata'], '마지막 경보'),
         source('web', '웹(Apache)', [r for r in cube if r.get('index') == 'fiveeyes_web'], '마지막 수신'),
     ]
@@ -635,4 +684,6 @@ def data_quality(cube, missing, web_left_out=(), web_left_out_error=None, ids_no
                                system_candidate=total(r for r in ids_rows if str(r.get('candidate')) == '1')),
                 excluded_web=excluded_web(web_left_out, web_left_out_error),
                 excluded_ids=excluded_ids_notices(ids_notices, ids_notices_error),
+                **({'excluded_snort': snort_rows} if leave_out_snort else {}),
+                **({'anomalies': anomalies} if anomalies is not None else {}),
                 note='세 인덱스의 데이터만으로 계산. IDS는 경보가 있을 때만 기록되므로 경보가 없다고 수신이 끊긴 것은 아님')

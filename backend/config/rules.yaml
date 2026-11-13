@@ -86,6 +86,24 @@ daily_report:
   # Known data quality periods: a warning under the named section only, the numbers stay as the dashboard shows them.
   quality_periods:
     - { id: fw_duplicate, section: fw, dates: ["2026-11-03", "2026-11-04"], text: "이 날 방화벽 건수에는 중복 수신분이 포함돼 있음(원인 미확인)" }
+    # The anomaly period below, one line under the firewall section of those days (P7-2 4th round, plan A).
+    - { id: fw1_promiscuous, section: fw, dates: ["2026-11-11", "2026-11-12"], text: "11/11 16시~11/12 16:16 FW1 무차별 모드로 DMZ 내부 트래픽이 섞임(STREAM 경보·FW1 차단 증가)" }
+
+# Snort stopped here (P7-2, Suricata only from then on). The dashboard leaves Snort alerts out of its counts and says since
+# when on the data quality line; the daily report keeps them.
+snort_stopped: "2026-11-12T12:39:13+09:00"
+
+# Known stretches when the logs held traffic that is not an attack (P7-2 4th round, plan A). The dashboard shades them on its
+# time charts and names them on the data quality line; no number changes and nothing is deleted. start and end are KST.
+anomaly_periods:
+  # FW1's OPT1 Suricata ran in promiscuous mode and took in traffic between DMZ hosts (Victim, FW2, fe-db, admin PC):
+  # STREAM alerts 2210044·2210023·2210054·2210027 and FW1 blocks from 192.168.20.10·192.168.30.130·192.168.40.10·192.168.20.2.
+  # From the hour they rose (search 11-12 16:55) to the end of promiscuous mode on em1.
+  - id: fw1_promiscuous
+    label: FW1 무차별 모드
+    start: "2026-11-11T16:00:00+09:00"
+    end: "2026-11-12T16:16:00+09:00"
+    text: "11/11 16시~11/12 16:16 FW1 무차별 모드로 DMZ 내부 트래픽이 섞임(STREAM 경보·FW1 차단 증가)"
 
 # Firewall events hidden by default. Keys in one rule are ANDed. Attacker addresses are always exempt.
 system_traffic:
