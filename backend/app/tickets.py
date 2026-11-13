@@ -224,6 +224,17 @@ def _history_for(conn, ids):
     return out
 
 
+def _open_requests_for(conn, ids):
+    """{ticket_id: open(status='requested') block-request count} for the given ids, one query. Empty dict for no ids.
+    The id list is parameter-bound, never interpolated."""
+    ids = list(ids)
+    if not ids:
+        return {}
+    marks = ','.join('?' * len(ids))
+    return {r['ticket_id']: r['n'] for r in conn.execute(
+        f"SELECT ticket_id, COUNT(*) AS n FROM response_requests WHERE status='requested' AND ticket_id IN ({marks}) GROUP BY ticket_id", ids)}
+
+
 def escalation_state(ticket, now, wait_minutes):
     """None unless the ticket is escalated, or was closed after escalating. Times are from the server, so a wrong PC clock cannot change them."""
     escalated_at = ticket.get('escalated_at')
@@ -466,9 +477,12 @@ class TicketStore:
             values.append(until)
         where = ' WHERE ' + ' AND '.join(tests) if tests else ''
         def add_soc(conn, rows):
-            hist = _history_for(conn, [r['id'] for r in rows])
+            ids = [r['id'] for r in rows]
+            hist = _history_for(conn, ids)
+            open_reqs = _open_requests_for(conn, ids)  # P6-8 T-9: 대응 요청 대기 보조 표시용
             for r in rows:
                 r.update(soc_close(r, hist.get(r['id'], [])))
+                r['open_response_requests'] = open_reqs.get(r['id'], 0)
         with self._read() as conn:
             if soc_kind:
                 # soc_close_kind depends on reopen-aware history, so it cannot be a SQL filter: classify the whole match

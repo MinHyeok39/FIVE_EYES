@@ -1300,6 +1300,27 @@ def test_detail_carries_soc_fields(api):
     assert t['soc_close_kind'] == 'escalated' and t['soc_open'] is False and t['soc_duration_sec'] >= 0
 
 
+def test_list_counts_open_block_requests(api):
+    # 이관하면서 처리 대기(requested) 차단 요청이 남은 티켓 (T-9). 이관은 열린 요청이 있어도 막지 않는다.
+    waiting_req = create(api)
+    post(api, waiting_req, 'status', status='investigating')
+    patch(api, waiting_req, verdict='true_positive')
+    post(api, waiting_req, 'response-requests', target=KALI, reason='출발지 차단')
+    assert post(api, waiting_req, 'escalate', reason='이관').status_code == 200
+    no_req = at_status(api, 'escalated')  # escalated, 요청 없음
+    rows = lambda: {r['id']: r for r in api.get('/api/tickets', headers=AUTH).json()['rows']}
+    r = rows()
+    assert r[waiting_req]['open_response_requests'] == 1 and r[waiting_req]['soc_close_kind'] == 'escalated'
+    assert r[no_req]['open_response_requests'] == 0
+    # 처리하면 0이 된다.
+    rid = detail(api, waiting_req)['response_requests'][0]['id']
+    assert api.patch(f'/api/response-requests/{rid}', headers=WRITE, json=dict(status='done')).status_code == 200
+    assert rows()[waiting_req]['open_response_requests'] == 0
+    # 기존 status·soc_kind 필터 결과는 그대로.
+    get = lambda **p: {x['id'] for x in api.get('/api/tickets', params=p, headers=AUTH).json()['rows']}
+    assert get(status='escalated') == {waiting_req, no_req} and get(soc_kind='escalated') == {waiting_req, no_req}
+
+
 # ---- storage
 
 def test_id_format_and_daily_numbers(api):
