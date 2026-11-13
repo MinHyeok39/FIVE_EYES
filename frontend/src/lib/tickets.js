@@ -219,12 +219,14 @@ export function ticketRules(ticket, requests) {
   const open = requests.filter(r => r.status === 'requested').length;
   const notStarted = status === 'new' ? '먼저 분석을 시작하세요' : '';
   const closed = status === 'closed';
+  // A ticket closed after escalation reads as CERT 완료 (P6-8 T-3), not 종결; one closed without escalation stays 종결.
+  const closedNote = ticket.soc_close_kind === 'escalated' ? 'CERT 완료된 티켓입니다' : '종결된 티켓입니다';
   return {
     canStart: status === 'new',
     editable: !closed,
     verdictLocked: status === 'escalated',
-    requestBlock: notStarted || (closed ? '종결된 티켓입니다' : ''),
-    escalateBlock: notStarted || (closed ? '종결된 티켓입니다' : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다' : ''),
+    requestBlock: notStarted || (closed ? closedNote : ''),
+    escalateBlock: notStarted || (closed ? closedNote : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다' : ''),
     closeBlock: notStarted || (closed ? '이미 종결되었습니다' : verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다` : ''),
     canReopen: closed,
   };

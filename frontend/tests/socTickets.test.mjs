@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {escalationsHref, listStatus, socCloseStageText, socDuration} from '../src/lib/tickets.js';
+import {escalationsHref, listStatus, socCloseStageText, socDuration, ticketRules} from '../src/lib/tickets.js';
 
 test('socDuration: 분·초 under an hour, no seconds at or above an hour, 일·시간 at or above a day', () => {
   assert.equal(socDuration(5 * 60 + 19), '5분 19초');       // 문서 예시
@@ -62,7 +62,33 @@ test('CERT 이관 현황 can complete CERT (escalated→close)', () => {
 });
 
 test('no P6-8 ticket screen text says "LAB"', () => {
-  for (const f of ['../src/pages/TicketsPage.jsx', '../src/pages/TicketDetailPage.jsx', '../src/pages/EscalationsPage.jsx', '../src/components/CertCard.jsx']) {
+  for (const f of ['../src/pages/TicketsPage.jsx', '../src/pages/TicketDetailPage.jsx', '../src/pages/EscalationsPage.jsx', '../src/components/CertCard.jsx', '../src/pages/OverviewPage.jsx']) {
     assert.ok(!/\bLAB\b/.test(read(f)), f);
   }
+});
+
+// Screen-check follow-ups (P6-8): CERT 완료 wording and shared soc numbers.
+test('ticketRules: a ticket closed after escalation reads "CERT 완료된 티켓"; closed without escalation stays "종결된 티켓"', () => {
+  const certDone = ticketRules({status: 'closed', verdict: 'true_positive', soc_close_kind: 'escalated'}, []);
+  assert.ok(certDone.requestBlock.includes('CERT 완료된 티켓') && certDone.escalateBlock.includes('CERT 완료된 티켓'));
+  const plain = ticketRules({status: 'closed', verdict: 'benign', soc_close_kind: 'closed'}, []);
+  assert.ok(plain.requestBlock.includes('종결된 티켓') && !plain.requestBlock.includes('CERT 완료'));
+});
+
+test('Dashboard CERT 이관·종결 use soc_by_kind, and the average uses socDuration', () => {
+  const s = read('../src/pages/OverviewPage.jsx');
+  assert.ok(s.includes('soc_by_kind.escalated') && s.includes('soc_by_kind.closed'));  // same numbers as the list tabs
+  assert.ok(s.includes('socDuration(s.avg_close_seconds)') && s.includes("'기록 없음'"));
+});
+
+test('detail: header badge follows soc kind, and the close card titles read CERT 완료', () => {
+  const s = read('../src/pages/TicketDetailPage.jsx');
+  assert.ok(s.includes('listStatus(ticket)'));                 // header badge: CERT 이관 for escalated-then-closed
+  assert.ok(s.includes("'CERT 완료' : '종결됨'"));              // reopen card title
+  assert.ok(s.includes('title="CERT 완료"'));                  // escalated ticket's close card
+});
+
+test('escalations: the last group reads CERT 완료 (최근 N일 kept)', () => {
+  const s = read('../src/pages/EscalationsPage.jsx');
+  assert.ok(s.includes("stage === 'closed' ? 'CERT 완료'") && s.includes('최근 {d.recent_closed_days}일'));
 });

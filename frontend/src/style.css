@@ -680,7 +680,8 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .text-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 12px; }
 .text-button:hover { text-decoration: underline; }
 .cert-link { margin: 10px 0 0; }
-.esc-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+/* P6-8: the 작업 column gained a CERT 완료 button; let the buttons wrap to two rows so the table fits 1280 without inner scroll. */
+.esc-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 .esc-table .esc-actions button, .esc-actions .tab-link { width: auto; min-height: 26px; margin: 0; padding: 0 8px; font-size: 11px; white-space: nowrap; }
 .esc-table .report-menu-list button { width: 100%; min-height: 34px; padding: 0 10px; font-size: 13px; }
 /* The title takes what the other columns leave, so a long title cannot push the table past the page. */

@@ -7,7 +7,7 @@ import Panel, {Load} from '../components/Panel';
 import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
 import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
-import {SEVERITIES, STAGES, STATUSES, durationText} from '../lib/tickets';
+import {SEVERITIES, STAGES, STATUSES, socDuration} from '../lib/tickets';
 import {ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
 const short = (type) => type.split(' / ')[0];
@@ -194,12 +194,14 @@ function TicketSummary() {
     <Panel title="티켓 처리 현황" subtitle="티켓 저장소 기준 · 기간 필터 무관" action={<Link className="panel-link" to={'/console/tickets' + search}>티켓 보기 →</Link>}>
       <Load state={ticketStats}>{s => (
         <div className="ticket-summary">
-          {STAGES.map(key => (
-            <div key={key}><small>{STATUSES[key].label}</small><b className="mono" style={{color: s.by_status[key] ? STATUSES[key].color : undefined}}>{num(s.by_status[key])}</b></div>
-          ))}
+          {STAGES.map(key => {
+            // CERT 이관·종결은 관제 종결 구분(soc_by_kind)으로 — 목록 탭과 같은 값. 접수·분석 중·대응 요청은 by_status.
+            const n = key === 'escalated' ? s.soc_by_kind.escalated : key === 'closed' ? s.soc_by_kind.closed : s.by_status[key];
+            return <div key={key}><small>{STATUSES[key].label}</small><b className="mono" style={{color: n ? STATUSES[key].color : undefined}}>{num(n)}</b></div>;
+          })}
           <div><small>이관 회신 대기</small><b className="mono" style={{color: s.escalations_waiting ? STATUSES.escalated.color : undefined}}>{num(s.escalations_waiting)}</b></div>
           <div><small>Critical·High 관제 미종결</small><b className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}}>{num(s.open_critical_high)}</b></div>
-          <div><small>평균 처리 시간(접수 → 관제 종결)</small><b className="mono">{durationText(s.avg_close_seconds)}</b></div>
+          <div><small>평균 처리 시간(접수 → 관제 종결)</small><b className="mono">{s.avg_close_seconds == null ? '기록 없음' : socDuration(s.avg_close_seconds)}</b></div>
         </div>
       )}</Load>
     </Panel>

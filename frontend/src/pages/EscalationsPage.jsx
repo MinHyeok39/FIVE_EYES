@@ -176,7 +176,7 @@ export default function EscalationsPage() {
               const stageRows = d.rows.filter(r => r.stage === stage);
               return (
                 <section key={stage} className="esc-group">
-                  <h3><span className="badge" style={{borderColor: ESCALATION_STAGES[stage].color, color: ESCALATION_STAGES[stage].color}}>{ESCALATION_STAGES[stage].label}</span><span className="mono muted">{num(stageRows.length)}</span>{stage === 'closed' && <small className="muted">최근 {d.recent_closed_days}일</small>}</h3>
+                  <h3><span className="badge" style={{borderColor: ESCALATION_STAGES[stage].color, color: ESCALATION_STAGES[stage].color}}>{stage === 'closed' ? 'CERT 완료' : ESCALATION_STAGES[stage].label}</span><span className="mono muted">{num(stageRows.length)}</span>{stage === 'closed' && <small className="muted">최근 {d.recent_closed_days}일</small>}</h3>
                   {stageRows.length ? (
                     <div className="table-wrap">
                       <table className="event-table ticket-table esc-table">

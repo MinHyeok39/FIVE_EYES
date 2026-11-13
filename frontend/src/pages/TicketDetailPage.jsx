@@ -10,7 +10,7 @@ import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
-import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, reachedStages, socCloseStageText, ticketRules} from '../lib/tickets';
+import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, socCloseStageText, ticketRules} from '../lib/tickets';
 import {evidenceEmptyNotice} from '../lib/mdr';
 import {useApi} from '../lib/useApi';
 
@@ -103,7 +103,7 @@ function ClosePanel({ticket, rules, run, search}) {
   const send = path => e => { e.preventDefault(); run(call => call('POST', path, {reason})).then(ok => { if (ok) setReason(''); }); };
   if (rules.canReopen) {
     return (
-      <Panel title="종결됨">
+      <Panel title={ticket.soc_close_kind === 'escalated' ? 'CERT 완료' : '종결됨'}>
         <p className="ticket-text">{ticket.close_reason}</p>
         <p className="form-note">{kstText(ticket.closed_at)}</p>
         <form className="ticket-form" onSubmit={send('/reopen')}>
@@ -115,7 +115,7 @@ function ClosePanel({ticket, rules, run, search}) {
   }
   if (ticket.status === 'escalated') {
     // 이관 건의 마무리(CERT 완료)는 CERT 이관 현황에서만 한다 (P6-8 T-3). 상세에는 종결 버튼을 두지 않는다.
-    return <Panel title="종결"><p className="form-note">CERT 이관 건의 마무리는 <Link to={escalationsHref(ticket.id, search)}>CERT 이관 현황</Link>에서 처리합니다.</p></Panel>;
+    return <Panel title="CERT 완료"><p className="form-note">CERT 이관 건의 마무리는 <Link to={escalationsHref(ticket.id, search)}>CERT 이관 현황</Link>에서 처리합니다.</p></Panel>;
   }
   return (
     <Panel title="종결">
@@ -162,7 +162,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
   }
   return (
     <>
-      <Panel title={ticket.id} subtitle={ticket.title} action={<span className="badge-group"><SeverityBadge value={ticket.severity} /><StatusBadge value={ticket.status} /></span>}>
+      <Panel title={ticket.id} subtitle={ticket.title} action={<span className="badge-group"><SeverityBadge value={ticket.severity} /><StatusBadge value={listStatus(ticket)} /></span>}>
         <Stages ticket={ticket} history={history} />
         {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}
       </Panel>
