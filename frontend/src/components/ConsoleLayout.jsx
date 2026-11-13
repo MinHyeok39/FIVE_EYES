@@ -106,7 +106,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const escalationRoute = pathname === ESCALATIONS_PATH;
   const storeRoute = Boolean(ticketRoute) || escalationRoute;
   const status = storeRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
-  const title = escalationRoute ? '이관 현황' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
+  const title = escalationRoute ? 'CERT 이관 현황' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   const linkQuery = withQuery('', filterParams(filters));
   const Page = escalationRoute ? EscalationsPage : ticketRoute ? (ticketRoute[1] ? TicketDetailPage : TicketsPage) : PAGES[pathname];
 
@@ -115,7 +115,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   return (
     <ConsoleContext.Provider value={context}>
       <div className="console">
-        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} />
+        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} />
         <main>
           <div className="console-head">
             <div className="title-row">

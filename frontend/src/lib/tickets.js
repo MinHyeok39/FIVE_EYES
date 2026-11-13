@@ -119,6 +119,21 @@ export function recordHref(id, search = '') {
   return `/console/escalations?${params}`;
 }
 
+/** The CERT 이관 현황 screen with one ticket's row highlighted (no response-record panel opened). */
+export function escalationsHref(id, search = '') {
+  const params = new URLSearchParams(search);
+  params.set('ticket', id);
+  return `/console/escalations?${params}`;
+}
+
+/** The final 이관·종결 stage text in the ticket detail: result · time · 소요. Empty while still SOC-open. */
+export function socCloseStageText(ticket) {
+  if (!ticket.soc_close_kind) return '';
+  const label = ticket.soc_close_kind === 'escalated' ? 'CERT 이관' : '종결';
+  const at = ticket.soc_closed_at ? ticket.soc_closed_at.slice(5, 19).replace('T', ' ') : '';
+  return `${label} · ${at} · 소요 ${socDuration(ticket.soc_duration_sec)}`;
+}
+
 /** What datetime-local shows, in KST whatever the browser's zone. */
 export const kstInputValue = (now = new Date()) => new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 16);
 
@@ -150,6 +165,25 @@ export function requestSummary(request) {
   const {target, status, handled_at: handled, note} = request;
   const start = note && note.length > SUMMARY_NOTE_LENGTH ? `${note.slice(0, SUMMARY_NOTE_LENGTH)}…` : note;
   return [target, REQUEST_STATUSES[status].label, handled ? handled.slice(11, 16) : '', start].filter(Boolean).join(' · ');
+}
+
+/**
+ * 소요 시간(접수 → 관제 종결) for the ticket list (P6-8). The two most significant units only:
+ * under 1 hour "5분 19초", 1 hour or more "1시간 58분"(초 생략), 1 day or more "2일 3시간". A zero sub-unit is dropped.
+ * Differs from the backend ticket_labels.duration_text only above 1 hour, where that one keeps lower nonzero units
+ * (e.g. "1시간 2분 30초"); the three example forms match. soc_duration_sec comes from the backend (soc_close).
+ */
+export function socDuration(seconds) {
+  if (seconds == null) return '—';
+  const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  const units = d ? [[d, '일'], [h, '시간']] : h ? [[h, '시간'], [m, '분']] : [[m, '분'], [s, '초']];
+  return units.filter(([n]) => n).map(([n, u]) => `${n}${u}`).join(' ') || '0초';
+}
+
+/** The status a list row shows: an escalated ticket (even after CERT completion) reads "CERT 이관"; a ticket closed
+ * without escalation reads "종결"; otherwise its own status. Driven by the backend's soc_close_kind. */
+export function listStatus(row) {
+  return row.soc_close_kind === 'escalated' ? 'escalated' : row.soc_close_kind === 'closed' ? 'closed' : row.status;
 }
 
 /** Null means nothing has been closed yet: that is "no record", never zero. */

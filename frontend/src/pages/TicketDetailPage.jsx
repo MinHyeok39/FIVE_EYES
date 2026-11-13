@@ -10,19 +10,24 @@ import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
-import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, reachedStages, stageNote, ticketRules} from '../lib/tickets';
+import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, reachedStages, socCloseStageText, ticketRules} from '../lib/tickets';
 import {evidenceEmptyNotice} from '../lib/mdr';
 import {useApi} from '../lib/useApi';
 
-function Stages({ticket, history, escalation}) {
+// 접수 → 분석 → 대응 요청 → 이관·종결 (P6-8). A skipped 대응 요청 stays visibly skipped; the last step carries the
+// 관제 종결 result·time·소요. The CERT 기준 초과 note is no longer here — it lives on the CERT 이관 현황 screen.
+const FLOW = ['new', 'investigating', 'response_requested'];
+function Stages({ticket, history}) {
   const reached = reachedStages(ticket, history);
-  const note = stageNote(escalation);
+  const socClosed = Boolean(ticket.soc_close_kind);
+  const finalText = socCloseStageText(ticket);
   return (
     <ol className="ticket-stages" aria-label="처리 단계">
-      {STAGES.map(stage => {
-        const state = stage === ticket.status ? 'current' : reached.has(stage) ? 'done' : 'waiting';
-        return <li key={stage} className={state} aria-current={state === 'current' ? 'step' : undefined}>{STATUSES[stage].label}{stage === 'escalated' && note && <small className="stage-note">{note}</small>}</li>;
+      {FLOW.map(stage => {
+        const state = !socClosed && stage === ticket.status ? 'current' : reached.has(stage) ? 'done' : 'waiting';
+        return <li key={stage} className={state} aria-current={state === 'current' ? 'step' : undefined}>{STATUSES[stage].label}</li>;
       })}
+      <li className={socClosed ? 'done' : 'waiting'}>이관·종결{finalText && <small className="stage-note">{finalText}</small>}</li>
     </ol>
   );
 }
@@ -93,7 +98,7 @@ function VerdictPanel({ticket, rules, run}) {
   );
 }
 
-function ClosePanel({ticket, rules, run}) {
+function ClosePanel({ticket, rules, run, search}) {
   const [reason, setReason] = useState('');
   const send = path => e => { e.preventDefault(); run(call => call('POST', path, {reason})).then(ok => { if (ok) setReason(''); }); };
   if (rules.canReopen) {
@@ -107,6 +112,10 @@ function ClosePanel({ticket, rules, run}) {
         </form>
       </Panel>
     );
+  }
+  if (ticket.status === 'escalated') {
+    // 이관 건의 마무리(CERT 완료)는 CERT 이관 현황에서만 한다 (P6-8 T-3). 상세에는 종결 버튼을 두지 않는다.
+    return <Panel title="종결"><p className="form-note">CERT 이관 건의 마무리는 <Link to={escalationsHref(ticket.id, search)}>CERT 이관 현황</Link>에서 처리합니다.</p></Panel>;
   }
   return (
     <Panel title="종결">
@@ -134,7 +143,7 @@ function Timeline({history}) {
 }
 
 function TicketBody({data, ticketId, onDetail, reload, setError}) {
-  const {auth} = useConsole();
+  const {auth, search} = useConsole();
   const {ticket, events, mdr_alerts: mdrAlerts = [], history, response_requests: requests, escalation} = data;
   const rules = ticketRules(ticket, requests);
   const base = `/api/tickets/${ticketId}`;
@@ -154,7 +163,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
   return (
     <>
       <Panel title={ticket.id} subtitle={ticket.title} action={<span className="badge-group"><SeverityBadge value={ticket.severity} /><StatusBadge value={ticket.status} /></span>}>
-        <Stages ticket={ticket} history={history} escalation={escalation} />
+        <Stages ticket={ticket} history={history} />
         {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}
       </Panel>
       <Panel title="근거 이벤트" subtitle={`${num(events.length)}건 · 티켓에 저장된 스냅샷`}>
@@ -167,8 +176,8 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
         <BasicPanel ticket={ticket} rules={rules} run={run} />
         <VerdictPanel ticket={ticket} rules={rules} run={run} />
         <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} />
-        <CertCard ticket={ticket} escalation={escalation} rules={rules} reload={reload} />
-        <ClosePanel ticket={ticket} rules={rules} run={run} />
+        <CertCard ticket={ticket} escalation={escalation} rules={rules} reload={reload} search={search} />
+        <ClosePanel ticket={ticket} rules={rules} run={run} search={search} />
       </div>
       <Panel title="타임라인" subtitle={`${num(history.length)}건 · 처리 계정 공용`}><Timeline history={history} /></Panel>
     </>

@@ -24,31 +24,23 @@ function html(ticket, escalation, escalateBlock = '') {
   return renderToStaticMarkup(createElement(ConsoleContext.Provider, {value: {auth: 'x', search: ''}}, card));
 }
 
-test('after escalating there is nothing to type on the ticket', () => {
+test('P6-8: after escalating the SOC card is minimal — handover facts and a link into CERT 이관 현황', () => {
   const page = html(base, state('ack_wait'));
   assert.doesNotMatch(page, /<(input|textarea|select)\b/);
   assert.doesNotMatch(page, /<form\b/);
-  for (const gone of ['접수자', 'CERT 접수 확인', '회신 기록']) assert.ok(!page.includes(gone), gone);
-  assert.ok(page.includes('접수 대기 · 12분'));
+  // The CERT-progress UI is gone from the ticket detail: no badge, no progress line, no record=1 link.
+  for (const gone of ['접수자', 'CERT 접수 확인', '회신 기록', '접수 대기', '접수 확인됨', 'record=1']) assert.ok(!page.includes(gone), gone);
+  assert.ok(page.includes('이관 2026-11-06 14:43:50'));  // 이관 시각만 남는다
   assert.ok(page.includes('이관 사유') && page.includes('판단 요청'));
   assert.ok(page.includes('이관 보고서'));
-  assert.ok(page.includes('href="/console/escalations?ticket=FE-1&amp;record=1"'));
+  assert.ok(page.includes('CERT 이관 현황에서 보기'));
+  assert.ok(page.includes('href="/console/escalations?ticket=FE-1"') && !page.includes('record=1'));
 });
 
-test('the badge turns to the warning color past the limit', () => {
-  assert.ok(html(base, state('ack_wait', true)).includes('color:var(--danger)'));
-  assert.ok(!html(base, state('ack_wait')).includes('color:var(--danger)'));
-});
-
-test('the progress line shows the recorded time under its own name', () => {
-  const page = html({...base, cert_ack_at: '2026-11-06T14:50:00+09:00', cert_ack_by: '홍길동', cert_reply_at: '2026-11-06T15:10:00+09:00'}, state('replied'));
-  assert.ok(page.includes('14:43') && page.includes('14:50') && page.includes('홍길동') && page.includes('회신 기록 시각') && page.includes('15:10'));
-});
-
-test('a closed escalation has no link to record a response', () => {
+test('P6-8: a ticket closed after escalation still shows the CERT 이관 card with the 현황 link', () => {
   const page = html({...base, status: 'closed'}, state('closed'));
-  assert.ok(page.includes('종결'));
-  assert.ok(!page.includes('응답 기록'));
+  assert.ok(page.includes('이관 사유') && page.includes('CERT 이관 현황에서 보기'));
+  assert.ok(!page.includes('응답 기록') && !page.includes('이관 없이 종결'));  // not the no-escalation card
 });
 
 test('before escalating the card is one line with the button, off until the verdict', () => {

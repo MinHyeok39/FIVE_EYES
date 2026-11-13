@@ -577,6 +577,9 @@ textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--sep); border-r
 .ticket-id { color: var(--accent); white-space: nowrap; }
 .ticket-id:hover { text-decoration: underline; }
 .ticket-table td.mono { white-space: nowrap; }
+.ticket-table .sub-tag { font-size: 11px; margin-left: 5px; }
+/* P6-8: at narrow widths (≤1439px, e.g. 1280) hide 공격 결과 only; no column is removed. 1440·1920 show every column. */
+@media (max-width: 1439px) { .ticket-table .col-attack { display: none; } }
 .ticket-stages { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none; counter-reset: stage; }
 .ticket-stages li { flex: 1; min-width: 96px; padding: 7px 10px; border: 1px solid var(--sep); border-radius: var(--radius); color: var(--text-3); font-size: 12px; text-align: center; counter-increment: stage; }
 .ticket-stages li::before { content: counter(stage) '. '; }

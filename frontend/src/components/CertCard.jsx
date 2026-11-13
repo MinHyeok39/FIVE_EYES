@@ -2,7 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {apiDownload, apiSend} from '../api';
 import {useConsole} from '../lib/console';
 import {navigate} from '../lib/router';
-import {certBadge, certCardMode, certGuide, certProgress, recordHref, reportName, reportUrl} from '../lib/tickets';
+import {certCardMode, certGuide, escalationsHref, kstText, reportName, reportUrl} from '../lib/tickets';
 import Link from './Link';
 import Panel from './Panel';
 import ReportMenu from './ReportMenu';
@@ -101,31 +101,22 @@ function ClampedText({text}) {
   );
 }
 
-function AfterCard({ticket, escalation, reload}) {
-  const {search} = useConsole();
-  const badge = escalation && certBadge(escalation);
-  const title = <>CERT 이관{badge && <span className="badge cert-badge" style={{borderColor: badge.color, color: badge.color}}>{badge.text}</span>}</>;
+// After escalation the SOC view is minimal (P6-8): what was handed over, and a link into CERT 이관 현황 where the
+// CERT-side progress (접수 확인·회신·CERT 완료) is tracked. No progress line or 접수 대기 badge here anymore.
+function AfterCard({ticket, reload, search}) {
   return (
-    <Panel title={title} action={<ReportMenu ticketId={ticket.id} onDownloaded={reload} />} className="cert-card">
-      <ol className="cert-progress" aria-label="이관 진행">
-        {certProgress(ticket).map(step => (
-          <li key={step.key} className={step.done ? 'done' : ''}>
-            <span aria-hidden="true">{step.done ? '●' : '○'}</span> {step.label}
-            {step.time && <> <span className="mono" title={step.title}>{step.time}</span></>}
-            {step.by && ` · ${step.by}`}
-          </li>
-        ))}
-      </ol>
+    <Panel title="CERT 이관" action={<ReportMenu ticketId={ticket.id} onDownloaded={reload} />} className="cert-card">
+      <p className="form-note">이관 {kstText(ticket.escalated_at)}</p>
       <h3 className="ticket-sub">이관 사유</h3>
       <ClampedText text={ticket.escalation_reason || '—'} />
-      {ticket.status === 'escalated' && <p className="cert-link"><Link className="panel-link" to={recordHref(ticket.id, search)}>이관 현황에서 응답 기록 →</Link></p>}
+      <p className="cert-link"><Link className="panel-link" to={escalationsHref(ticket.id, search)}>CERT 이관 현황에서 보기 →</Link></p>
     </Panel>
   );
 }
 
-export default function CertCard({ticket, escalation, rules, reload}) {
+export default function CertCard({ticket, rules, reload, search}) {
   const mode = certCardMode(ticket);
-  if (mode === 'after') return <AfterCard ticket={ticket} escalation={escalation} reload={reload} />;
+  if (mode === 'after') return <AfterCard ticket={ticket} reload={reload} search={search} />;
   if (mode === 'before') return <BeforeCard ticket={ticket} rules={rules} reload={reload} />;
   return <Panel title="CERT 이관" action={<ReportMenu ticketId={ticket.id} onDownloaded={reload} />} className="cert-card"><p className="form-note">이관 없이 종결</p></Panel>;
 }

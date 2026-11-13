@@ -7,17 +7,25 @@ import {AttackBadge, SeverityBadge, SourceBadge, StatusBadge, VerdictBadge} from
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
 import {navigate} from '../lib/router';
-import {SEVERITIES, STAGES, STATUSES, VERDICTS, kstText, ticketHref} from '../lib/tickets';
+import {SEVERITIES, STATUSES, VERDICTS, kstText, listStatus, socDuration, ticketHref} from '../lib/tickets';
 import {SOURCES, sourceOrigin} from '../lib/mdr';
 import {useApi} from '../lib/useApi';
 
 const PAGE = 50;
 const ALL = 'all';
+// P6-8 tabs. Status tabs filter by status; the 이관·종결 tabs filter by 관제 종결 구분(soc_kind): CERT 이관 holds every
+// escalated ticket (CERT 완료 포함), 종결 holds tickets closed without escalation.
+const STATUS_TABS = ['new', 'investigating', 'response_requested'];
+const TABS = [...STATUS_TABS.map(s => [s, STATUSES[s].label, {status: s}]),
+  ['cert', STATUSES.escalated.label, {soc_kind: 'escalated'}], ['soc_closed', STATUSES.closed.label, {soc_kind: 'closed'}],
+  [ALL, '전체', {}]];
 
 export default function TicketsPage() {
   const {auth, tick, ticketTick, rawSearch, search, ticketStats} = useConsole();
   const params = new URLSearchParams(rawSearch);
-  const tab = STATUSES[params.get('status')] ? params.get('status') : ALL;
+  const statusParam = STATUS_TABS.includes(params.get('status')) ? params.get('status') : '';
+  const socKind = params.get('soc_kind') === 'escalated' || params.get('soc_kind') === 'closed' ? params.get('soc_kind') : '';
+  const tab = statusParam || (socKind === 'escalated' ? 'cert' : socKind === 'closed' ? 'soc_closed' : ALL);
   const severity = SEVERITIES[params.get('severity')] ? params.get('severity') : '';
   const verdict = VERDICTS[params.get('verdict')] ? params.get('verdict') : '';
   const source = SOURCES[params.get('source')] ? params.get('source') : '';
@@ -27,7 +35,8 @@ export default function TicketsPage() {
   useEffect(() => setTerm(q), [q]);
 
   const query = new URLSearchParams({limit: PAGE, offset});
-  if (tab !== ALL) query.set('status', tab);
+  if (statusParam) query.set('status', statusParam);
+  if (socKind) query.set('soc_kind', socKind);
   if (severity) query.set('severity', severity);
   if (verdict) query.set('verdict', verdict);
   if (source) query.set('source', source);
@@ -41,17 +50,21 @@ export default function TicketsPage() {
     const text = next.toString();
     navigate('/console/tickets' + (text ? '?' + text : ''));
   };
+  // A tab sets its own filter key and clears the other, so status and soc_kind never stack.
+  const pickTab = sel => change({status: '', soc_kind: '', ...sel});
   const counts = ticketStats.data?.by_status;
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
+  // Status-tab counts come from by_status; the soc_kind tabs are not split there, so they show no count.
+  const tabCount = id => (STATUS_TABS.includes(id) ? counts?.[id] : id === ALL ? total : null);
 
   return (
     <Panel title="관제 티켓" subtitle="최근 갱신순 · 시각은 KST"
            action={<button className="primary" onClick={() => setRegister(true)}>+ MDR 탐지 등록</button>}>
       <div className="ticket-tabs" role="tablist" aria-label="티켓 상태">
-        {[...STAGES.map(s => [s, STATUSES[s].label, counts?.[s]]), [ALL, '전체', total]].map(([id, label, count]) => (
-          <button key={id} role="tab" aria-selected={tab === id} onClick={() => change({status: id})}>{label}{count != null && <span className="mono">{num(count)}</span>}</button>
-        ))}
-        <Link className="tab-link" to={'/console/escalations' + search}>이관 현황{ticketStats.data?.escalations_waiting > 0 && <span className="mono">회신 대기 {num(ticketStats.data.escalations_waiting)}</span>}</Link>
+        {TABS.map(([id, label, sel]) => {
+          const count = tabCount(id);
+          return <button key={id} role="tab" aria-selected={tab === id} onClick={() => pickTab(sel)}>{label}{count != null && <span className="mono">{num(count)}</span>}</button>;
+        })}
       </div>
       <form className="searchbar" onSubmit={e => { e.preventDefault(); change({q: term}); }}>
         <Search size={16} strokeWidth={1.5} />
@@ -70,7 +83,7 @@ export default function TicketsPage() {
       <Load state={list}>{d => (d.rows.length ? (
         <div className="table-wrap">
           <table className="event-table ticket-table">
-            <thead><tr><th>ID</th><th>제목</th><th>심각도</th><th>판정</th><th>공격 결과</th><th>상태</th><th>담당</th><th>출발지</th><th>생성</th><th>갱신</th></tr></thead>
+            <thead><tr><th>ID</th><th>제목</th><th>심각도</th><th>판정</th><th className="col-attack">공격 결과</th><th>상태</th><th>담당</th><th>출발지</th><th>접수</th><th>종결</th><th>소요 시간</th></tr></thead>
             <tbody>{d.rows.map(t => {
               const origin = sourceOrigin(t);
               return (
@@ -79,12 +92,13 @@ export default function TicketsPage() {
                 <td className="ticket-title" title={t.title}>{t.source === 'mdr' && <SourceBadge value="mdr" />}{t.title}</td>
                 <td><SeverityBadge value={t.severity} /></td>
                 <td><VerdictBadge value={t.verdict} /></td>
-                <td><AttackBadge value={t.attack_success} /></td>
-                <td><StatusBadge value={t.status} /></td>
+                <td className="col-attack"><AttackBadge value={t.attack_success} /></td>
+                <td><StatusBadge value={listStatus(t)} />{t.soc_close_kind === 'escalated' && t.open_response_requests > 0 && <span className="muted sub-tag"> 대응 요청 대기</span>}</td>
                 <td>{t.assignee || <span className="muted">—</span>}</td>
                 <td className={origin.mono ? 'mono' : undefined}>{origin.text}</td>
                 <td className="mono">{kstText(t.created_at)}</td>
-                <td className="mono">{kstText(t.updated_at)}</td>
+                <td className="mono">{t.soc_closed_at ? kstText(t.soc_closed_at) : <span className="muted">—</span>}</td>
+                <td className="mono">{t.soc_duration_sec != null ? socDuration(t.soc_duration_sec) : <span className="muted">—</span>}{t.soc_reopened && <span className="muted sub-tag">재개</span>}</td>
               </tr>
             );})}</tbody>
           </table>

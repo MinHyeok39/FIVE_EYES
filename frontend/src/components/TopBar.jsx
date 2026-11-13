@@ -5,6 +5,7 @@ import {num} from '../lib/format';
 import {CONSOLE_STATUS} from '../lib/status';
 
 const TICKETS_PATH = '/console/tickets';
+const ESCALATIONS_PATH = '/console/escalations';
 
 export const MENU = [
   ['/console', 'Dashboard', '위협 관제 대시보드'],
@@ -14,21 +15,28 @@ export const MENU = [
   ['/console/web', '웹', '웹'],
   ['/console/events', '이벤트', '이벤트 탐색'],
   [TICKETS_PATH, '티켓', '관제 티켓'],
+  [ESCALATIONS_PATH, 'CERT 이관', 'CERT 이관 현황'],  // P6-8: 티켓 화면에서 분리한 별도 메뉴
 ];
 
-export default function TopBar({pathname, query, status, username, onLogout, openTickets}) {
+export default function TopBar({pathname, query, status, username, onLogout, openTickets, escalationsWaiting}) {
   const [label, tone] = CONSOLE_STATUS[status];
   const initials = username.slice(0, 2).toUpperCase();
+  const badgeOf = path => {
+    if (path === TICKETS_PATH && openTickets > 0) return {n: openTickets, title: `열린 티켓 ${num(openTickets)}건`};
+    if (path === ESCALATIONS_PATH && escalationsWaiting > 0) return {n: escalationsWaiting, title: `회신 대기 ${num(escalationsWaiting)}건`};
+    return null;
+  };
   return (
     <header className="topbar">
       <div className="brand"><span className="brand-mark"><Shield size={18} strokeWidth={1.5} /></span><b>FIVE_EYES</b></div>
       <nav aria-label="관제 메뉴">
         {MENU.map(([path, label]) => {
-          const current = pathname === path || (path === TICKETS_PATH && (pathname.startsWith(path + '/') || pathname === '/console/escalations'));
+          const current = pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
+          const badge = badgeOf(path);
           return (
             <Link key={path} to={path + query} aria-current={current ? 'page' : undefined}>
               {label}
-              {path === TICKETS_PATH && openTickets > 0 && <span className="menu-count mono" title={`열린 티켓 ${num(openTickets)}건`}>{num(openTickets)}</span>}
+              {badge && <span className="menu-count mono" title={badge.title}>{num(badge.n)}</span>}
             </Link>
           );
         })}

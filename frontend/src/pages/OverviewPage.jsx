@@ -198,8 +198,8 @@ function TicketSummary() {
             <div key={key}><small>{STATUSES[key].label}</small><b className="mono" style={{color: s.by_status[key] ? STATUSES[key].color : undefined}}>{num(s.by_status[key])}</b></div>
           ))}
           <div><small>이관 회신 대기</small><b className="mono" style={{color: s.escalations_waiting ? STATUSES.escalated.color : undefined}}>{num(s.escalations_waiting)}</b></div>
-          <div><small>Critical·High 미종결</small><b className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}}>{num(s.open_critical_high)}</b></div>
-          <div><small>평균 처리 시간(종결 {num(s.closed_total)}건)</small><b className="mono">{durationText(s.avg_close_seconds)}</b></div>
+          <div><small>Critical·High 관제 미종결</small><b className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}}>{num(s.open_critical_high)}</b></div>
+          <div><small>평균 처리 시간(접수 → 관제 종결)</small><b className="mono">{durationText(s.avg_close_seconds)}</b></div>
         </div>
       )}</Load>
     </Panel>
