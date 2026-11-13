@@ -31,7 +31,10 @@ test('the seam runs down the Atlantic at 53W, and the whole map keeps the old ma
   assert.equal(wrapLon(-53 - 127), -180, 'the seam is centre - 180');
 });
 
-const pairs = sim.sources.flatMap(s => sim.destinations.map(d => [s, d]));
+// P6-8 B: the only simulated destination is now FIVE_EYES (127E), the map centre, so no attack line crosses the seam.
+// The seam-wrapping geometry still needs exercising, so pair the source cities with one another (distinct), which
+// includes trans-Pacific lines that do cross. These endpoints test map math only; they are not attack targets.
+const pairs = sim.sources.flatMap((s, i) => sim.sources.slice(i + 1).map(d => [s, d]));
 const longest = route => Math.max(...route.points.slice(1).map((q, k) => (k + 1 === route.gap ? 0 : Math.abs(q[0] - route.points[k][0]))));
 
 test('a line that stays on the map is the same raised Bezier as before', () => {

@@ -42,7 +42,8 @@ test('the rate is about 15% under the first draft (10-4: [2, 6] and 0.03 before)
   assert.equal(config.burst.probability_per_second, 0.025);
 });
 
-test('types follow the configured ratio within 3 points, and about 80% go to the LAB', () => {
+test('types follow the configured ratio within 3 points, and every attack goes to FIVE_EYES', () => {
+  // P6-8 B: the only destination is FIVE_EYES, so the share to the lab is 100% (was ~80% with the other city targets).
   const feed = new SimulatedFeed(config, createRng(11)), n = 20000;
   const types = Object.fromEntries(TYPE_KEYS.map(k => [k, 0]));
   let lab = 0;
@@ -52,8 +53,16 @@ test('types follow the configured ratio within 3 points, and about 80% go to the
     if (a.to.lab) lab++;
   }
   for (const k of TYPE_KEYS) assert.ok(Math.abs(types[k] / n - config.type_ratio[k]) < 0.03, k);
-  const labWeight = config.destinations.find(d => d.lab).weight / config.destinations.reduce((s, d) => s + d.weight, 0);
-  assert.ok(Math.abs(lab / n - labWeight) < 0.03, String(lab / n));
+  assert.equal(lab, n);  // every attack ends at the lab destination
+});
+
+test('P6-8 B: a fixed-seed run of 1,000 attacks all arrive at FIVE_EYES, from varied sources', () => {
+  const feed = new SimulatedFeed(config, createRng(42)), attacks = [];
+  while (attacks.length < 1000) attacks.push(...feed.pull(0.25));
+  assert.ok(attacks.length >= 1000);
+  assert.ok(attacks.every(a => a.to.name === 'FIVE_EYES'));
+  assert.ok(new Set(attacks.map(a => a.from.name)).size > 1);  // 출발 도시는 그대로 여러 곳
+  assert.ok(attacks.every(a => a.from.lon !== a.to.lon || a.from.lat !== a.to.lat));  // no zero-length line
 });
 
 test('bursts send a run of attacks from one city', () => {
