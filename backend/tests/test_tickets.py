@@ -1300,6 +1300,20 @@ def test_detail_carries_soc_fields(api):
     assert t['soc_close_kind'] == 'escalated' and t['soc_open'] is False and t['soc_duration_sec'] >= 0
 
 
+def test_stats_counts_by_soc_close_kind(api):
+    # 목록 탭 숫자용: 이관 뒤 CERT 완료된 건은 CERT 이관 쪽, 이관 없이 종결한 건은 종결 쪽으로 센다.
+    done = at_status(api, 'escalated')
+    post(api, done, 'close', reason='처리')  # escalated → closed, 여전히 CERT 이관 구분
+    at_status(api, 'escalated')               # escalated, CERT 이관 구분
+    at_status(api, 'closed')                  # 이관 없이 종결 → 종결 구분
+    at_status(api, 'new')
+    s = api.get('/api/tickets/stats', headers=AUTH).json()
+    assert s['soc_by_kind'] == {'escalated': 2, 'closed': 1}
+    assert s['closed_total'] == 3 and s['open_total'] == 1
+    # by_status(원시 상태)는 그대로.
+    assert s['by_status']['closed'] == 2 and s['by_status']['escalated'] == 1 and s['by_status']['new'] == 1
+
+
 def test_list_counts_open_block_requests(api):
     # 이관하면서 처리 대기(requested) 차단 요청이 남은 티켓 (T-9). 이관은 열린 요청이 있어도 막지 않는다.
     waiting_req = create(api)

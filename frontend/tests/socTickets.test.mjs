@@ -47,6 +47,7 @@ test('tickets list: 접수/종결/소요 columns, no 갱신 column, soc_kind tab
   assert.ok(!s.includes('<th>갱신</th>'));
   assert.ok(s.includes('listStatus(t)') && s.includes('대응 요청 대기'));
   assert.ok(s.includes("soc_kind: 'escalated'") && s.includes("soc_kind: 'closed'"));
+  assert.ok(s.includes('socKindCounts'));  // CERT 이관·종결 탭 숫자는 stats.soc_by_kind에서
   assert.ok(!s.includes("to={'/console/escalations' + search}"));  // moved to the menu
 });
 

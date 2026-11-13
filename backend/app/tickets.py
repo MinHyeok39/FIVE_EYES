@@ -506,6 +506,7 @@ class TicketStore:
             waiting = conn.execute("SELECT COUNT(*) FROM tickets WHERE status='escalated' AND cert_reply IS NULL").fetchone()[0]
         by_status = {status: 0 for status in STATUSES}
         open_severity = {severity: 0 for severity in SEVERITIES}
+        soc_by_kind = {'escalated': 0, 'closed': 0}  # 관제 종결 구분별 건수 (CERT 이관 / 이관 없이 종결) — 목록 탭 숫자용
         durations, open_total, closed_total = [], 0, 0
         for t in tickets:
             by_status[t['status']] = by_status.get(t['status'], 0) + 1
@@ -515,9 +516,10 @@ class TicketStore:
                 open_severity[t['severity']] = open_severity.get(t['severity'], 0) + 1
             else:
                 closed_total += 1
+                soc_by_kind[soc['soc_close_kind']] += 1
                 durations.append(soc['soc_duration_sec'])
         return dict(by_status=by_status, open_total=open_total, open_by_severity=open_severity,
-                    open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=closed_total,
+                    open_critical_high=open_severity['critical'] + open_severity['high'], closed_total=closed_total, soc_by_kind=soc_by_kind,
                     avg_close_seconds=round(sum(durations) / len(durations)) if durations else None, escalations_waiting=waiting)
 
     def day_records(self, until):

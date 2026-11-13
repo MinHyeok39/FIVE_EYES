@@ -53,9 +53,10 @@ export default function TicketsPage() {
   // A tab sets its own filter key and clears the other, so status and soc_kind never stack.
   const pickTab = sel => change({status: '', soc_kind: '', ...sel});
   const counts = ticketStats.data?.by_status;
+  const socKindCounts = ticketStats.data?.soc_by_kind;
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
-  // Status-tab counts come from by_status; the soc_kind tabs are not split there, so they show no count.
-  const tabCount = id => (STATUS_TABS.includes(id) ? counts?.[id] : id === ALL ? total : null);
+  // Status tabs count by status; the 이관·종결 tabs count by 관제 종결 구분(soc_by_kind), the same number as their filter.
+  const tabCount = id => (STATUS_TABS.includes(id) ? counts?.[id] : id === 'cert' ? socKindCounts?.escalated : id === 'soc_closed' ? socKindCounts?.closed : id === ALL ? total : null);
 
   return (
     <Panel title="관제 티켓" subtitle="최근 갱신순 · 시각은 KST"
