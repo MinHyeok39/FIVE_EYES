@@ -144,11 +144,11 @@ threat_types:
 # Four colours shared by the path map and the World arcs. Every threat type belongs to exactly one group.
 threat_groups:
   - { id: recon, label: 정찰·스캔, color: "#F8FAFC", types: [Scan / Recon, Protocol Anomaly] }
-  - { id: web, label: 웹 공격, color: "#FACC15", types: [SQL Injection, XSS, Path Traversal / 민감 파일, 기타] }
+  - { id: web, label: 웹 공격, color: "#FACC15", types: [SQL Injection, XSS, Path Traversal / 민감 파일, 미분류] }
   - { id: auth, label: 로그인·무차별 대입, color: "#4ADE80", types: [Brute Force] }
   - { id: exploit, label: 익스플로잇·명령 실행, color: "#F43F5E", types: [Exploit (CVE), RFI / Command Injection] }
 
-other_threat_type: 기타
+other_threat_type: 미분류
 other_default_severity: Low
 
 priority_severity:

@@ -163,7 +163,7 @@ def test_http_inspect_candidate_is_classified_but_never_excluded():
     ('RFI / Command Injection', 'CUSTOM WEB Command Injection'), ('RFI / Command Injection', 'CUSTOM WEB Webshell Execution - cmd param to uploaded script'),
     ('Exploit (CVE)', 'ET EXPLOIT Apache log4j RCE Attempt (http ldap) (CVE-2021-44228)'), ('Exploit (CVE)', 'CUSTOM WEB Log4Shell - jndi lookup'),
     ('Protocol Anomaly', '(http_inspect) NO CONTENT-LENGTH OR TRANSFER-ENCODING IN HTTP RESPONSE'),
-    ('기타', 'CUSTOM WEB SSRF - cloud metadata address'), ('기타', None),
+    ('미분류', 'CUSTOM WEB SSRF - cloud metadata address'), ('미분류', None),
 ])
 def test_threat_classification(name, signature):
     assert classify_threat(signature) == name
@@ -171,7 +171,7 @@ def test_threat_classification(name, signature):
 
 def test_severity_priority_first_then_type_default():
     assert [severity_of(p, 'XSS') for p in ('1', '2', '3', '4')] == ['Critical', 'High', 'Medium', 'Low']
-    assert severity_of(None, 'Exploit (CVE)') == 'Critical' and severity_of(None, '기타') == 'Low'
+    assert severity_of(None, 'Exploit (CVE)') == 'Critical' and severity_of(None, '미분류') == 'Low'
 
 
 def test_log4j_on_uf_path_is_flagged_as_suspected_false_positive():
@@ -663,7 +663,7 @@ def test_targets_split_victim_and_wan_address():
 
 @pytest.mark.parametrize('name,group,color', [
     ('Scan / Recon', 'recon', '#F8FAFC'), ('Protocol Anomaly', 'recon', '#F8FAFC'),
-    ('SQL Injection', 'web', '#FACC15'), ('XSS', 'web', '#FACC15'), ('Path Traversal / 민감 파일', 'web', '#FACC15'), ('기타', 'web', '#FACC15'),
+    ('SQL Injection', 'web', '#FACC15'), ('XSS', 'web', '#FACC15'), ('Path Traversal / 민감 파일', 'web', '#FACC15'), ('미분류', 'web', '#FACC15'),
     ('Brute Force', 'auth', '#4ADE80'), ('Exploit (CVE)', 'exploit', '#F43F5E'), ('RFI / Command Injection', 'exploit', '#F43F5E'),
 ])
 def test_threat_type_group_mapping(name, group, color):
@@ -973,7 +973,7 @@ def test_action_condition_reaches_the_spl_rule():
 
 
 def _ids_event(src, dst, sport, dport, signature, attacker='other', epoch='1793757000', **extra):
-    return dict(dict(index='fiveeyes_ids', engine='snort', _time=epoch, n_src=src, n_dst=dst, n_sport=sport, n_dport=dport, signature=signature, attacker_id=attacker, n_action='alert', sid='3', threat_type='기타'), **extra)
+    return dict(dict(index='fiveeyes_ids', engine='snort', _time=epoch, n_src=src, n_dst=dst, n_sport=sport, n_dport=dport, signature=signature, attacker_id=attacker, n_action='alert', sid='3', threat_type='미분류'), **extra)
 
 
 def test_reply_alert_shows_the_other_side_as_actor():

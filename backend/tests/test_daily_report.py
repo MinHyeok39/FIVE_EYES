@@ -322,7 +322,7 @@ def test_signature_top5_leaves_out_outside_traffic_and_marks_replies():
     assert section['notes'][0].startswith('실습망 밖 HTTP 통신 경보 9건 제외(120:3 9건)')
     assert section['values']['outside'] == {'120:3': 9}
     # The Victim is the recorded source of a reply, never named as who raised it.
-    assert section['text'][1] == ('신규 시그니처 3개: 1000602(Scan / Recon, 응답 기반), 1201(기타, Artex, 응답 기반 2건), '
+    assert section['text'][1] == ('신규 시그니처 3개: 1000602(Scan / Recon, 응답 기반), 1201(미분류, Artex, 응답 기반 2건), '
                                   '2010(Exploit (CVE), Victim).')
     assert by_id(build(day, []), 'detect')['values']['outside'] == 9
 

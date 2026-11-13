@@ -36,12 +36,12 @@ export function anomalySpans(times, periods) {
   });
 }
 
-/** Colour of the grouped slice: apart from every type colour, including the existing "기타" type. */
+/** Colour of the grouped slice: apart from every type colour, including the existing "미분류" type. */
 export const REST_COLOR = '#475569';
 
 /**
  * Donut slices of the threat types, most first. Up to six types are drawn one by one; above six, the first five stay
- * and the others become one "나머지 N개" slice (N types, the existing "기타" type among them if it falls there).
+ * and the others become one "나머지 N개" slice (N types, the existing "미분류" type among them if it falls there).
  */
 export function typeSlices(distribution, maxSlices = 6) {
   const sorted = distribution.filter(x => x.count > 0).sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
