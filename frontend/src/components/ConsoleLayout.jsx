@@ -142,7 +142,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
               {Page ? <Page onDetail={openDetail} ticketId={ticketRoute?.[1]} /> : <p className="empty">없는 화면입니다.</p>}
             </Suspense>
           </ErrorBoundary>
-          <footer>FIVE_EYES / SECURITY OPERATIONS <span>pfSense · Suricata · Apache</span></footer>
+          <footer>FIVE_EYES / SECURITY OPERATIONS <span>pfSense · Suricata · Apache · CrowdStrike Falcon</span></footer>
         </main>
         {toast && <div className={'toast ' + toast.tone} role="status">{toast.text}</div>}
         {dailyOpen && (

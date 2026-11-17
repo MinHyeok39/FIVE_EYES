@@ -28,11 +28,24 @@ export const blockedLabel = v => (isBlocked(v) ? '차단' : '탐지만');
 
 export const shortKey = k => (k ? String(k).slice(0, 12) : '');
 
-/** 근거 재확인 한 줄 표시. 시각 차이는 초 단위. */
+/** 근거 재확인 한 줄 표시. 0초면 '일치', 그 외 일치는 '일치 · N초 차이', 범위 밖은 '시각 차이 N초'·'없음'. */
 export function reconcileText(r) {
   if (!r) return '';
-  if (r.verdict === 'match') return '일치';
+  if (r.verdict === 'match') return r.diff_seconds ? `일치 · ${Math.abs(r.diff_seconds)}초 차이` : '일치';
   if (r.verdict === 'time_diff') return `시각 차이 ${Math.abs(r.diff_seconds)}초`;
   return r.reason === 'no_sha' ? '없음 (SHA256 미입력)' : '없음';
 }
 export const reconcileTone = v => (v === 'match' ? 'ok' : v === 'time_diff' ? 'warn' : 'muted');
+
+/** 티켓 화면과 같은 '2026-11-12 15:52:28'(KST). epoch(초)를 받는다. date()의 '2026. 11. 12. …'와 통일하려 교체. */
+export function kstStamp(epoch) {
+  if (epoch == null || epoch === '') return '—';
+  const d = new Date((Number(epoch) + 9 * 3600) * 1000);
+  return Number.isNaN(d.getTime()) ? '—' : d.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** 콘솔식 기본 탐지명 '<tactic> via <technique>'(예: Malware via Malicious File). 없으면 API name. */
+export function detectionLabel(row) {
+  const t = (row.tactic || '').trim(), k = (row.technique || '').trim();
+  return t && k ? `${t} via ${k}` : (row.detection_name || '').trim() || '—';
+}

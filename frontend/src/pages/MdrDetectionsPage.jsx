@@ -3,15 +3,16 @@ import {X} from 'lucide-react';
 import {apiSend} from '../api';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
-import {useConsole} from '../lib/console';
-import {date, num} from '../lib/format';
+import {useConsole, useData} from '../lib/console';
+import {num} from '../lib/format';
 import {navigate} from '../lib/router';
-import {ticketHref} from '../lib/tickets';
+import {STATUSES, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
 import {BLOCKED_FILTER, HOST, PAGE, RANGES, RANGE_KEYS, SEVERITY_FILTER, TACTIC_MAX,
-        blockedLabel, isBlocked, sevColor, sevLabel} from '../lib/mdrDetections';
+        blockedLabel, detectionLabel, isBlocked, kstStamp, sevColor, sevLabel} from '../lib/mdrDetections';
 
 const MDR_PATH = '/console/mdr';
+const RANGE_LABEL = Object.fromEntries(RANGES);
 
 /** 교차 중복·종결 등 첨부 오류를 토스트로. 다른 티켓이면 링크용 ticketId를 돌려준다. */
 function toastAttachError(err, showToast) {
@@ -47,9 +48,11 @@ function AttachExisting({detectionKey, auth, showToast, onDone}) {
       <label>기존 티켓에 추가
         <select aria-label="티켓 선택" value={pick} onChange={e => setPick(e.target.value)}>
           <option value="">티켓 선택…</option>
+          {/* 추가 거부 기준은 백엔드와 동일: 종결(status=closed)만 비활성. 그 외 상태(접수·분석·대응·CERT 이관)는 선택 가능.
+              실제 상태 라벨을 함께 보여 종결과 'CERT 이관'이 헷갈리지 않게 한다. */}
           {(tickets.data?.rows || []).map(t => (
             <option key={t.id} value={t.id} disabled={t.status === 'closed'}>
-              {t.id} · {t.title?.slice(0, 40)}{t.status === 'closed' ? ' (종결 — 재개 후 추가)' : ''}
+              {t.id} · {STATUSES[t.status]?.label || t.status}{t.status === 'closed' ? ' (종결 — 재개 후 추가)' : ''} · {t.title?.slice(0, 36)}
             </option>
           ))}
         </select>
@@ -86,13 +89,14 @@ function DetailPanel({row, auth, showToast, search, onClose}) {
     <Panel title="탐지 상세" subtitle="CrowdStrike Falcon · fiveeyes_mdr"
            action={<button aria-label="닫기" className="icon-btn" onClick={onClose}><X size={16} /></button>}>
       <dl className="mdr-detail">
-        <DetailField label="탐지명" value={row.detection_name} />
+        <DetailField label="탐지명" value={detectionLabel(row)} />
+        <DetailField label="원본 탐지명(API)" value={row.detection_name} />
         <DetailField label="단말" value={row.hostname} />
         <DetailField label="심각도" value={sevLabel(row.severity_name)} />
         <DetailField label="차단" value={blockedLabel(row.blocked)} />
         <DetailField label="전술" value={row.tactic} />
         <DetailField label="기법" value={[row.technique_id, row.technique].filter(Boolean).join(' · ')} />
-        <DetailField label="탐지 시각" value={date(row._time)} mono />
+        <DetailField label="탐지 시각" value={kstStamp(row._time)} mono />
         <DetailField label="상태" value={row.status} />
         <DetailField label="제품·플랫폼" value={[row.product, row.platform].filter(Boolean).join(' · ')} />
         <DetailField label="파일" value={row.filename} mono />
@@ -116,7 +120,7 @@ function DetailPanel({row, auth, showToast, search, onClose}) {
 }
 
 export default function MdrDetectionsPage() {
-  const {auth, tick, rawSearch, showToast, search} = useConsole();
+  const {auth, rawSearch, showToast, search} = useConsole();
   const params = new URLSearchParams(rawSearch);
   const range = RANGE_KEYS.includes(params.get('range')) ? params.get('range') : '24h';
   const host = (params.get('host') || '').slice(0, 63);
@@ -124,6 +128,7 @@ export default function MdrDetectionsPage() {
   const blocked = ['true', 'false'].includes(params.get('blocked')) ? params.get('blocked') : 'all';
   const tactic = (params.get('tactic') || '').slice(0, TACTIC_MAX);
   const offset = Math.max(0, Number(params.get('offset')) || 0);
+  const anyFilter = Boolean(host || severity || blocked !== 'all' || tactic);
   const [hostInput, setHostInput] = useState(host);
   const [tacticInput, setTacticInput] = useState(tactic);
   const [selected, setSelected] = useState(null);
@@ -135,7 +140,8 @@ export default function MdrDetectionsPage() {
   if (severity) query.set('severity', severity);
   if (blocked !== 'all') query.set('blocked', blocked);
   if (tactic) query.set('tactic', tactic);
-  const list = useApi(`/api/mdr/detections?${query}`, auth, tick);
+  // useData(ownQuery=자체 질의): 네트워크 필터를 붙이지 않으면서 상단 상태·마지막 갱신에 반영된다.
+  const list = useData('/api/mdr/detections', null, query.toString());
 
   const change = patch => {
     const next = new URLSearchParams(rawSearch);
@@ -179,19 +185,21 @@ export default function MdrDetectionsPage() {
               <thead><tr><th>탐지 시각</th><th>단말</th><th>심각도</th><th>전술</th><th>기법</th><th>탐지명</th><th>차단</th><th></th></tr></thead>
               <tbody>{d.rows.map(r => (
                 <tr key={r.detection_key} className={r.detection_key === selected ? 'selected' : undefined}>
-                  <td className="mono">{date(r._time)}</td>
+                  <td className="mono">{kstStamp(r._time)}</td>
                   <td>{r.hostname || <span className="muted">—</span>}</td>
                   <td><span className="badge" style={{borderColor: sevColor(r.severity_name), color: sevColor(r.severity_name)}}>{sevLabel(r.severity_name)}</span></td>
                   <td>{r.tactic || <span className="muted">—</span>}</td>
                   <td className="mono">{r.technique_id || <span className="muted">—</span>}</td>
-                  <td className="mdr-detection" title={r.detection_name}>{r.detection_name}</td>
+                  <td className="mdr-detection" title={`${detectionLabel(r)} (${r.detection_name || ''})`}>
+                    {detectionLabel(r)}{r.detection_name && <small className="mdr-detection-sub">{r.detection_name}</small>}
+                  </td>
                   <td>{isBlocked(r.blocked) ? '차단' : <span className="muted">탐지만</span>}</td>
                   <td><button className="link-btn" onClick={() => setSelected(r.detection_key)}>상세</button></td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
-        ) : <p className="empty">선택 기간(최근 {range})에 단말 탐지가 없습니다.</p>)}</Load>
+        ) : <p className="empty">{anyFilter ? '조건에 맞는 탐지가 없습니다.' : `선택 기간(최근 ${RANGE_LABEL[range]})에 단말 탐지가 없습니다.`}</p>)}</Load>
         <div className="pagination">
           <small>{list.data ? `${num(rows.length ? offset + 1 : 0)}–${num(offset + rows.length)}` : ''}</small>
           <button disabled={!offset} onClick={() => change({offset: String(Math.max(0, offset - PAGE))})}>이전</button>

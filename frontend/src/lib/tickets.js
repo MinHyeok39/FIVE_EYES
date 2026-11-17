@@ -31,7 +31,7 @@ export const REQUEST_STATUSES = {
   rejected: {label: '거절', color: '#94A3B8'},
 };
 export const HISTORY_ACTIONS = {
-  create: '생성', status: '상태 변경', field: '항목 변경', comment: '메모', attach_event: '근거 추가', attach_mdr: '단말 탐지 추가', response_request: '차단 요청',
+  create: '생성', status: '상태 변경', field: '항목 변경', comment: '메모', attach_event: '근거 추가', attach_mdr: '단말 탐지 추가', attach_mdr_detection: '단말 탐지 추가(시스템 확인)', response_request: '차단 요청',
   response_update: '차단 요청 처리', escalate: 'CERT 이관', cert_ack: 'CERT 접수 확인', cert_reply: 'CERT 회신', close: '종결', reopen: '재개', report_export: '보고서 내보내기',
 };
 export const MAX_EVENTS = 50;

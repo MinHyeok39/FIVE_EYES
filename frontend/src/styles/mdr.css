@@ -103,3 +103,8 @@
 .mdr-recon.ok { color: #22c55e; }
 .mdr-recon.warn { color: #e2a23b; }
 .mdr-recon.muted { color: var(--text-3); }
+
+/* N3-3: 콘솔식 탐지명 아래 API 원본명을 작게. 보조명은 줄바꿈 허용 */
+.mdr-detection-sub { display: block; white-space: normal; color: var(--text-3); font-size: 11px; margin-top: 1px; }
+.mdr-detections-table .mdr-detection, .mdr-table .mdr-detection { max-width: 34ch; white-space: normal; }
+.mdr-recon-note { margin: 0 0 6px; }

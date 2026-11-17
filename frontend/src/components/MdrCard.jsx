@@ -5,7 +5,7 @@ import {MdrAlertAddForm} from './MdrForm';
 import {useConsole} from '../lib/console';
 import {kstText} from '../lib/tickets';
 import {MDR_SEVERITIES, shortSha} from '../lib/mdr';
-import {blockedLabel, isBlocked, reconcileText, reconcileTone, sevLabel} from '../lib/mdrDetections';
+import {blockedLabel, detectionLabel, isBlocked, reconcileText, reconcileTone, sevLabel} from '../lib/mdrDetections';
 
 function copySha(sha, showToast) {
   const done = () => showToast('SHA256 복사됨');
@@ -17,12 +17,17 @@ function copySha(sha, showToast) {
   }
 }
 
+function ShaCell({sha, showToast}) {
+  if (!sha) return <span className="muted">—</span>;
+  return <button type="button" className="mono sha-copy" title="누르면 전체 복사" onClick={() => copySha(sha, showToast)}>{shortSha(sha)}…</button>;
+}
+
 /** 시스템 확인(Splunk) 단말 탐지: 수집기가 적재한 fiveeyes_mdr에서 서버가 재조회해 저장한 행. */
-function VerifiedTable({rows}) {
+function VerifiedTable({rows, showToast}) {
   return (
     <div className="table-wrap">
       <table className="event-table mdr-table">
-        <thead><tr><th>탐지 시각</th><th>단말</th><th>심각도</th><th>전술</th><th>기법</th><th>탐지명</th><th>차단</th></tr></thead>
+        <thead><tr><th>탐지 시각</th><th>단말</th><th>심각도</th><th>전술</th><th>기법</th><th>탐지명</th><th>차단</th><th>SHA256</th></tr></thead>
         <tbody>
           {rows.map(e => {
             const d = e.detail || {};
@@ -33,8 +38,11 @@ function VerifiedTable({rows}) {
                 <td>{sevLabel(d.severity_name)}</td>
                 <td>{d.tactic || <span className="muted">—</span>}</td>
                 <td className="mono">{d.technique_id || <span className="muted">—</span>}</td>
-                <td className="mdr-detection" title={d.detection_name}>{d.detection_name}</td>
+                <td className="mdr-detection" title={`${detectionLabel(d)} (${d.detection_name || ''})`}>
+                  {detectionLabel(d)}{d.detection_name && <small className="mdr-detection-sub">{d.detection_name}</small>}
+                </td>
                 <td>{isBlocked(d.blocked) ? '차단' : <span className="muted">탐지만</span>}</td>
+                <td><ShaCell sha={d.file_sha256} showToast={showToast} /></td>
               </tr>
             );
           })}
@@ -59,9 +67,7 @@ function ManualTable({alerts, recon, showToast}) {
                 <td>{a.host_name}</td>
                 <td>{MDR_SEVERITIES[a.vendor_severity]?.label || a.vendor_severity}</td>
                 <td className="mdr-detection" title={a.detection_name}>{a.detection_name}</td>
-                <td>{a.file_sha256
-                  ? <button type="button" className="mono sha-copy" title="누르면 전체 복사" onClick={() => copySha(a.file_sha256, showToast)}>{shortSha(a.file_sha256)}…</button>
-                  : <span className="muted">—</span>}</td>
+                <td><ShaCell sha={a.file_sha256} showToast={showToast} /></td>
                 <td>{a.console_url
                   ? <a href={a.console_url} target="_blank" rel="noopener noreferrer">콘솔</a>
                   : <span className="muted">—</span>}</td>
@@ -87,7 +93,7 @@ export default function MdrCard({ticketId, detections = [], alerts, editable, re
     setRecon({loading: true});
     try {
       const res = await api(`/api/tickets/${ticketId}/mdr-reconcile`, auth);
-      setRecon({byId: Object.fromEntries(res.results.map(r => [r.id, r]))});
+      setRecon({byId: Object.fromEntries(res.results.map(r => [r.id, r])), note: res.window_note});
     } catch (err) {
       setRecon(null);
       showToast('근거 재확인 실패: ' + err.message, 'warn');
@@ -101,7 +107,7 @@ export default function MdrCard({ticketId, detections = [], alerts, editable, re
           <span className="mdr-origin-badge verified">시스템 확인(Splunk)</span>
           <small className="muted">수집기가 적재한 fiveeyes_mdr에서 서버가 재조회</small>
         </div>
-        {detections.length ? <VerifiedTable rows={detections} />
+        {detections.length ? <VerifiedTable rows={detections} showToast={showToast} />
           : <p className="empty small">시스템 확인 단말 탐지가 없습니다. 탐색 화면에서 추가하세요.</p>}
       </div>
 
@@ -111,6 +117,7 @@ export default function MdrCard({ticketId, detections = [], alerts, editable, re
           <small className="muted">Falcon 콘솔 기준</small>
           {alerts.length > 0 && <button type="button" className="mdr-recon-btn" disabled={recon?.loading} onClick={reconcile}>근거 재확인</button>}
         </div>
+        {recon?.note && <p className="form-hint mdr-recon-note">{recon.note} (범위를 지나면 "없음"이 될 수 있습니다)</p>}
         {alerts.length ? <ManualTable alerts={alerts} recon={recon} showToast={showToast} />
           : <p className="empty small">등록된 단말 탐지가 없습니다.</p>}
       </div>
