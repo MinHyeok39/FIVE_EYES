@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from collectors.falcon_alerts.config import Config
-from collectors.falcon_alerts.transform import (FORBIDDEN_SOURCE_FIELDS, detection_key,
+from collectors.falcon_alerts.transform import (FORBIDDEN_SOURCE_FIELDS, _normalize_ts, detection_key,
                                                 field_paths, record_leaks, to_record)
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "basic"
@@ -151,6 +151,30 @@ def test_cmdline_truncated():
     cfg = Config(client_id=None, client_secret=None, cmdline_max=10)
     rec = to_record(_alerts()[0], cfg)
     assert rec["cmdline"].endswith("[truncated]")
+
+
+def test_normalize_ts_trims_subseconds_to_z():
+    assert _normalize_ts("2026-11-13T07:12:00.123Z") == "2026-11-13T07:12:00Z"
+    assert _normalize_ts("2026-11-13T07:12:00.123456789Z") == "2026-11-13T07:12:00Z"
+    assert _normalize_ts("2026-11-13T07:12:00Z") == "2026-11-13T07:12:00Z"
+
+
+def test_normalize_ts_converts_offset_to_utc():
+    assert _normalize_ts("2026-11-13T16:12:00+09:00") == "2026-11-13T07:12:00Z"
+
+
+def test_normalize_ts_passthrough_on_unparseable():
+    assert _normalize_ts("not-a-time") == "not-a-time"
+    assert _normalize_ts(None) is None
+
+
+def test_to_record_normalizes_timestamps():
+    alert = {"composite_id": "ldt:x:1", "created_timestamp": "2026-11-13T07:12:00.987Z",
+             "updated_timestamp": "2026-11-13T16:12:30+09:00", "timestamp": "2026-11-13T07:11:58.5Z"}
+    rec = to_record(alert, _cfg())
+    assert rec["created_timestamp"] == "2026-11-13T07:12:00Z"
+    assert rec["updated_timestamp"] == "2026-11-13T07:12:30Z"
+    assert rec["timestamp"] == "2026-11-13T07:11:58Z"
 
 
 def test_field_paths_has_no_values():

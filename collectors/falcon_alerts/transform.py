@@ -7,6 +7,8 @@ ID·사용자 정보는 전부 버린다. 명령줄·경로의 사용자 폴더�
 from __future__ import annotations
 
 import hashlib
+import re
+from datetime import datetime, timezone
 from typing import Any
 
 from .masking import mask_user_paths, truncate
@@ -40,6 +42,25 @@ BLOCK_FLAGS = (
 
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _normalize_ts(value: Any) -> Any:
+    """ISO8601 시각을 초단위 UTC 'Z'로 통일한다(밀리초·나노초 소수부 제거, 오프셋→UTC).
+
+    수집기 출력(_raw)을 결정적으로 만들어 Splunk props(_time)·N3 event_key 되읽기를 단순화한다.
+    파싱 못 하는 값은 원문 그대로 둔다.
+    """
+    if not isinstance(value, str) or not value:
+        return value
+    text = re.sub(r"\.\d+", "", value.strip(), count=1)  # 소수부 제거
+    iso = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        return value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _first(alert: dict, *names: str) -> Any:
@@ -120,9 +141,9 @@ def to_record(alert: dict, cfg) -> dict:
     record = {
         "schema": SCHEMA,
         "detection_key": detection_key(alert),
-        "created_timestamp": _first(alert, "created_timestamp"),
-        "updated_timestamp": _first(alert, "updated_timestamp"),
-        "timestamp": _first(alert, "timestamp"),
+        "created_timestamp": _normalize_ts(_first(alert, "created_timestamp")),
+        "updated_timestamp": _normalize_ts(_first(alert, "updated_timestamp")),
+        "timestamp": _normalize_ts(_first(alert, "timestamp")),
         "severity": _as_int(_first(alert, "severity")),
         "severity_name": _first(alert, "severity_name"),
         "confidence": _first(alert, "confidence"),
