@@ -22,7 +22,9 @@ const PAGES = {
   '/console/firewall': lazy(() => import('../pages/FirewallPage')),
   '/console/web': lazy(() => import('../pages/WebPage')),
   '/console/events': lazy(() => import('../pages/EventsPage')),
+  '/console/mdr': lazy(() => import('../pages/MdrDetectionsPage')),
 };
+const MDR_PATH = '/console/mdr';
 const TicketsPage = lazy(() => import('../pages/TicketsPage'));
 const TicketDetailPage = lazy(() => import('../pages/TicketDetailPage'));
 const EVENTS_PATH = '/console/events';
@@ -105,6 +107,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const ticketRoute = TICKET_PATH.exec(pathname);
   const escalationRoute = pathname === ESCALATIONS_PATH;
   const storeRoute = Boolean(ticketRoute) || escalationRoute;
+  const mdrRoute = pathname === MDR_PATH;
   const status = storeRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
   const title = escalationRoute ? 'CERT 이관 현황' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   const linkQuery = withQuery('', filterParams(filters));
@@ -126,7 +129,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>
                 </span>
               </div>
-              {!storeRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)}
+              {!storeRoute && !mdrRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)}
                                          extra={pathname === DASHBOARD_PATH && <button ref={dailyButton} type="button" aria-haspopup="dialog" onClick={() => setDailyOpen(true)}><FileText size={14} strokeWidth={1.5} />일일 보고서</button>} />}
             </div>
           </div>

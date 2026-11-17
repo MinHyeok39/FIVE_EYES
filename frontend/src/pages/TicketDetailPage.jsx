@@ -144,7 +144,7 @@ function Timeline({history}) {
 
 function TicketBody({data, ticketId, onDetail, reload, setError}) {
   const {auth, search} = useConsole();
-  const {ticket, events, mdr_alerts: mdrAlerts = [], history, response_requests: requests, escalation} = data;
+  const {ticket, events, mdr_alerts: mdrAlerts = [], mdr_detections: mdrDetections = [], history, response_requests: requests, escalation} = data;
   const rules = ticketRules(ticket, requests);
   const base = `/api/tickets/${ticketId}`;
   /** Runs a change, then shows the record as stored. Returns whether it worked. */
@@ -171,7 +171,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
           ? <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
           : <p className="empty small">{evidenceEmptyNotice(ticket)}</p>}
       </Panel>
-      <MdrCard ticketId={ticketId} alerts={mdrAlerts} editable={rules.editable} reload={reload} />
+      <MdrCard ticketId={ticketId} detections={mdrDetections} alerts={mdrAlerts} editable={rules.editable} reload={reload} />
       <div className="ticket-grid">
         <BasicPanel ticket={ticket} rules={rules} run={run} />
         <VerdictPanel ticket={ticket} rules={rules} run={run} />

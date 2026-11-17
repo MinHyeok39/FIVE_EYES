@@ -14,6 +14,7 @@ export const MENU = [
   ['/console/firewall', '방화벽', '방화벽'],
   ['/console/web', '웹', '웹'],
   ['/console/events', '이벤트', '이벤트 탐색'],
+  ['/console/mdr', '단말 탐지(MDR)', '단말 탐지(MDR)'],
   [TICKETS_PATH, '티켓', '관제 티켓'],
   [ESCALATIONS_PATH, 'CERT 이관', 'CERT 이관 현황'],  // P6-8: 티켓 화면에서 분리한 별도 메뉴
 ];

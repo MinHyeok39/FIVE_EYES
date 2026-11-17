@@ -1,7 +1,8 @@
 async function failure(r) {
   const b = await r.json().catch(() => ({}));
   const message = typeof b.detail === 'string' ? b.detail : `입력값 또는 요청 오류 (HTTP ${r.status})`;
-  return Object.assign(Error(message), {status: r.status, code: b.code});
+  // ticketId: 교차 중복(on_other_ticket) 경고에서 그 티켓으로 링크하려고 함께 싣는다.
+  return Object.assign(Error(message), {status: r.status, code: b.code, ticketId: b.ticket_id});
 }
 
 export async function api(path, credential, signal) {

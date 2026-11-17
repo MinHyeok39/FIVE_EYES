@@ -53,3 +53,53 @@
 }
 .mdr-form h4 { margin: 0 0 4px; }
 .mdr-form .mdr-origin { margin: 0 0 8px; }
+
+/* ---- N3: 단말 탐지(MDR) 탐색 화면·검증 구분 ---- */
+
+/* 기간 탭 */
+.mdr-filter-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.mdr-filter-tabs button {
+  padding: 4px 12px; border: 1px solid var(--sep); border-radius: var(--radius);
+  background: none; color: var(--text-2); cursor: pointer; font-size: 13px;
+}
+.mdr-filter-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+.mdr-searchbar { flex-wrap: wrap; }
+
+/* 목록·검증 표: 탐지명은 말줄임, 나머지는 table-wrap이 가로 스크롤 처리 */
+.mdr-detections-table tr.selected { outline: 1px solid var(--accent); outline-offset: -1px; }
+.link-btn, .icon-btn {
+  background: none; border: 1px solid var(--sep); border-radius: var(--radius);
+  color: var(--text-1); cursor: pointer; padding: 2px 8px; font-size: 12px;
+}
+.link-btn:hover, .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+.icon-btn { padding: 4px; }
+
+/* 상세 패널: 레이블·값 목록. 명령줄·경로는 텍스트로만, 줄바꿈해 넘치지 않게 */
+.mdr-detail { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.mdr-detail-field { display: contents; }
+.mdr-detail dt { color: var(--text-2); font-size: 13px; }
+.mdr-detail dd { margin: 0; color: var(--text-1); font-size: 13px; min-width: 0; }
+.mdr-wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.mdr-detail-actions { margin-top: 12px; gap: 8px; align-items: center; }
+.mdr-attach-form { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.mdr-attach-form label { display: flex; gap: 6px; align-items: center; color: var(--text-2); font-size: 13px; }
+
+/* 검증/비검증 구분 배지 */
+.mdr-section { margin-bottom: 14px; }
+.mdr-section-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.mdr-origin-badge {
+  display: inline-block; padding: 2px 8px; border-radius: var(--radius);
+  border: 1px solid var(--sep); font-size: 12px;
+}
+.mdr-origin-badge.verified { border-color: var(--accent); color: var(--accent); }
+.mdr-origin-badge.manual { border-color: #e2a23b; color: #e2a23b; }
+.mdr-recon-btn {
+  margin-left: auto; padding: 3px 10px; border: 1px solid var(--sep);
+  border-radius: var(--radius); background: none; color: var(--text-1); cursor: pointer; font-size: 12px;
+}
+.mdr-recon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+
+/* 근거 재확인 결과 */
+.mdr-recon.ok { color: #22c55e; }
+.mdr-recon.warn { color: #e2a23b; }
+.mdr-recon.muted { color: var(--text-3); }
