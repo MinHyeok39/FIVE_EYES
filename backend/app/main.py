@@ -30,7 +30,8 @@ from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_q
                       nat_rows_query, overview_queries, web_excluded_query, world_query)
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
-from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, parse_event_key
+from . import queries_mdr
+from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, mdr_reconcile, parse_event_key
 
 log = logging.getLogger('five_eyes')
 
@@ -146,7 +147,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 @app.exception_handler(TicketError)
 async def ticket_error(request, error):
-    return JSONResponse(dict(detail=error.detail, code=error.code), status_code=error.status)
+    body = dict(detail=error.detail, code=error.code)
+    if getattr(error, 'extra', None):
+        body.update(error.extra)
+    return JSONResponse(body, status_code=error.status)
 
 @app.exception_handler(sqlite3.Error)
 async def ticket_db_error(request, error):
@@ -398,6 +402,90 @@ async def verified_events(keys):
         raise TicketError(409, f'근거 이벤트 {len(missing)}건을 Splunk에서 확인하지 못해 저장하지 않았습니다', 'evidence_not_found')
     return [(key, analytics.decorate(found[key])) for key in keys]
 
+# ---- MDR(fiveeyes_mdr) 전용 경로. 네트워크 집계와 분리. 공용 search()/cached()만 재사용.
+MDR_RANGE_SECONDS = queries_mdr.RANGE_SECONDS  # 24h/7d/14d (한 번에 ≤14일, 최근 30일 안)
+MDR_KEY_RE = re.compile(r'^[0-9a-fA-F]{64}$')
+TICKET_ID_RE = re.compile(r'^FE-\d{8}-\d{3,6}$')
+
+async def verify_mdr(detection_keys):
+    """detection_key(64-hex)들을 Splunk fiveeyes_mdr에서 재조회. (key, row) 목록, 또는 전체 거부(저장 안 함).
+    창은 최대 14일(최근). 한 건이라도 못 찾으면 아무것도 저장하지 않게 409로 막는다."""
+    keys = list(dict.fromkeys(detection_keys))
+    now = int(time.time())
+    earliest, latest = now - SPLUNK_MAX_WINDOW_SECONDS, now
+    rows = await cached(('mdr-verify', tuple(sorted(keys))), lambda: search(queries_mdr.detections_by_keys_query(keys), earliest, latest))
+    found = {r['detection_key']: r for r in rows if r.get('detection_key') and r.get('_time') is not None}
+    missing = [k for k in keys if k not in found]
+    if missing:
+        raise TicketError(409, f'단말 탐지 {len(missing)}건을 Splunk(fiveeyes_mdr)에서 확인하지 못해 저장하지 않았습니다', 'mdr_not_found')
+    return [(k, found[k]) for k in keys]
+
+def _mdr_window(range):
+    if range not in queries_mdr.RANGES:
+        raise HTTPException(422, '허용되지 않은 기간입니다 (24h·7d·14d)')
+    now = int(time.time())
+    earliest, latest = now - MDR_RANGE_SECONDS[range], now
+    check_search_range(earliest, latest, now)
+    return earliest, latest, now
+
+def _tickets_or_503():
+    tickets = app.state.tickets
+    if tickets is None:
+        raise TicketError(503, '티켓 저장소를 사용할 수 없습니다. 서비스 로그와 SOC_DATA_DIR을 확인하세요', 'store_unavailable')
+    return tickets
+
+@app.get('/api/mdr/detections', dependencies=[Depends(analyst)])
+async def mdr_detections(range: str = Query('24h', max_length=8), host: str = Query('', max_length=63),
+                         severity: str = Query('', max_length=16), blocked: str = Query('all', max_length=8),
+                         tactic: str = Query('', max_length=queries_mdr.TACTIC_MAX),
+                         limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=4900)):
+    """MDR 단말 탐지 목록. 고정 SPL + 검증된 값만 _q() 리터럴. 응답은 허용 필드만."""
+    earliest, latest, now = _mdr_window(range)
+    if host and not queries_mdr.HOST.fullmatch(host):
+        raise HTTPException(422, '단말 이름은 영문·숫자·하이픈 1~63자여야 합니다')
+    if severity and severity not in queries_mdr.SEVERITY_NAMES:
+        raise HTTPException(422, '허용되지 않은 심각도입니다')
+    if blocked not in queries_mdr.BLOCKED_VALUES:
+        raise HTTPException(422, '허용되지 않은 차단 값입니다 (true·false·all)')
+    if settings.demo_mode:
+        return {'mode': 'demo', 'rows': [], 'has_more': False, 'offset': offset, 'generated_at': now}
+    spl = queries_mdr.detections_query(host or None, severity or None, blocked, tactic or None, limit, offset)
+    rows = await search(spl, earliest, latest)
+    page = [queries_mdr.decorate_mdr(r) for r in rows[offset:offset + limit]]
+    return {'mode': 'live', 'rows': page, 'has_more': len(rows) > offset + limit, 'offset': offset, 'generated_at': now,
+            'window_note': '최근 ' + range + ' · 집계는 선택 기간 기준'}
+
+@app.get('/api/mdr/detections/{detection_key}', dependencies=[Depends(analyst)])
+async def mdr_detection_detail(detection_key: str, range: str = Query('14d', max_length=8)):
+    """단건 상세. detection_key 64-hex. 응답은 허용 필드만."""
+    if not MDR_KEY_RE.fullmatch(detection_key):
+        raise HTTPException(422, 'detection_key는 64자리 16진수여야 합니다')
+    earliest, latest, now = _mdr_window(range)
+    if settings.demo_mode:
+        raise HTTPException(404, '데모 모드에서는 MDR 탐지를 조회하지 않습니다')
+    rows = await search(queries_mdr.detection_detail_query(detection_key), earliest, latest)
+    if not rows:
+        raise HTTPException(404, '해당 탐지를 Splunk(fiveeyes_mdr)에서 찾지 못했습니다')
+    return {'mode': 'live', 'detection': queries_mdr.decorate_mdr(rows[0]), 'generated_at': now}
+
+@app.get('/api/tickets/{ticket_id}/mdr-reconcile', dependencies=[Depends(analyst)])
+async def mdr_reconcile_endpoint(ticket_id: str):
+    """근거 재확인(읽기 전용). 버튼 클릭 시에만. 티켓의 수동 MDR 기록 전체를 SPL 1회로 조회. DB 미기록.
+    판정: 단말+SHA256 일치 여부, 시각 차이는 초 단위."""
+    if not TICKET_ID_RE.fullmatch(ticket_id):
+        raise HTTPException(422, '티켓 번호 형식이 올바르지 않습니다')
+    tickets = _tickets_or_503()
+    record = await asyncio.to_thread(tickets.get, ticket_id)  # 없는 티켓이면 404
+    alerts = record['mdr_alerts']
+    pairs = [(a['host_name'], a['file_sha256']) for a in alerts if a.get('file_sha256')]
+    now = int(time.time())
+    if settings.demo_mode or not pairs:
+        return {'mode': 'demo' if settings.demo_mode else 'live', 'results': mdr_reconcile(alerts, []), 'generated_at': now}
+    earliest, latest = now - SPLUNK_MAX_WINDOW_SECONDS, now
+    rows = await search(queries_mdr.reconcile_query(pairs), earliest, latest)
+    return {'mode': 'live', 'results': mdr_reconcile(alerts, rows), 'generated_at': now,
+            'window_note': '최근 14일 fiveeyes_mdr에서 단말+SHA256 대조'}
+
 @app.get('/api/health', dependencies=[Depends(analyst)])
 async def health():
     if settings.demo_mode:
@@ -610,7 +698,7 @@ async def alert_event(alert_id: str):
         raise HTTPException(404, '경보의 대표 이벤트를 Splunk에서 다시 찾지 못했습니다')
     return dict(row=dict(row, event_key=key))
 
-app.include_router(create_router(analyst, verified_events, parse_time, lambda: settings.demo_mode))
+app.include_router(create_router(analyst, verified_events, verify_mdr, parse_time, lambda: settings.demo_mode))
 app.include_router(daily_routes.create_router(analyst, report_rows, lambda: settings.demo_mode, lambda: settings.escalation_wait_minutes,
                                               APP_VERSION, SPLUNK_MAX_LOOKBACK_SECONDS - COMPARE_MARGIN_SECONDS))
 

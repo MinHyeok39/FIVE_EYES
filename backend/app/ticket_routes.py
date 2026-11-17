@@ -9,7 +9,8 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from . import ticket_pdf, ticket_report
-from .tickets import MAX_EVENTS_PER_REQUEST, MAX_MDR_ALERTS_PER_REQUEST, KEY_PATTERN, TicketError, epoch_to_kst, event_defaults, now_kst, snapshot_event
+from .tickets import (MAX_EVENTS_PER_REQUEST, MAX_MDR_ALERTS_PER_REQUEST, MAX_MDR_DETECTIONS_PER_REQUEST, KEY_PATTERN, TicketError,
+                      epoch_to_kst, event_defaults, now_kst, snapshot_event, snapshot_mdr_detection)
 
 log = logging.getLogger('five_eyes')
 REPORT_TYPES = dict(md='text/markdown; charset=utf-8', pdf='application/pdf')
@@ -119,6 +120,24 @@ class MdrAlertAdd(Body):
     mdr_alerts: MdrAlerts
 
 
+# N3: Splunk 검증 MDR 탐지(detection_key만 받고 서버가 재조회). 네트워크 event_key와 별개.
+DetectionKey = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r'^[0-9a-fA-F]{64}$')]
+DetectionKeys = Annotated[list[DetectionKey], Field(min_length=1, max_length=MAX_MDR_DETECTIONS_PER_REQUEST)]
+
+
+class MdrDetectionTicketCreate(Body):
+    detection_keys: DetectionKeys
+    title: Title | None = None          # 기본값 '<단말> · <탐지명>'(서버). 분석가가 덮어쓸 수 있음
+    severity: Severity | None = None    # 기본값 vendor 심각도(informational→low)
+    summary: Summary = ''
+    assignee: Assignee = ''
+    recommendation: Long | None = None
+
+
+class MdrDetectionAdd(Body):
+    detection_keys: DetectionKeys
+
+
 class ResponseRequestCreate(Body):
     type: Literal['ip_block'] = 'ip_block'
     target: str = Field(max_length=45)
@@ -158,7 +177,7 @@ def require_same_origin(request: Request):
         raise TicketError(403, '허용되지 않은 출처의 요청입니다', 'csrf')
 
 
-def create_router(analyst, verify_events, parse_time, is_demo):
+def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
     router = APIRouter(prefix='/api')
 
     def store(request: Request):
@@ -180,6 +199,11 @@ def create_router(analyst, verify_events, parse_time, is_demo):
         """Backend-verified rows only: nothing the client sent except the keys reaches the table."""
         rows = await verify_events(list(dict.fromkeys(keys)))
         return [(snapshot_event(key, row), row) for key, row in rows]
+
+    async def mdr_snapshots(detection_keys):
+        """MDR 검증 탐지: 클라이언트가 보낸 건 detection_key뿐. 서버가 Splunk에서 재조회한 값만 표에 들어간다."""
+        rows = await verify_mdr(list(dict.fromkeys(detection_keys)))
+        return [snapshot_mdr_detection(key, row) for key, row in rows]
 
     @router.get('/tickets')
     def list_tickets(status: Status | None = None, severity: Severity | None = None, verdict: Verdict | None = None,
@@ -207,6 +231,20 @@ def create_router(analyst, verify_events, parse_time, is_demo):
     @router.post('/tickets/{ticket_id}/mdr-alerts')
     async def add_mdr_alerts(ticket_id: TicketId, body: MdrAlertAdd, actor: str = Depends(writer), tickets=Depends(store)):
         return await run_in_threadpool(tickets.add_mdr_alerts, ticket_id, [a.model_dump() for a in body.mdr_alerts], actor)
+
+    @router.post('/tickets/mdr-detections', status_code=201)
+    async def create_mdr_detection_ticket(body: MdrDetectionTicketCreate, actor: str = Depends(writer), tickets=Depends(store)):
+        """Splunk 검증 MDR 탐지로 새 티켓(source=mdr). 클라이언트는 detection_key만 보낸다 → 서버가 재조회·확인한 값만 저장."""
+        detections = await mdr_snapshots(body.detection_keys)
+        fields = body.model_dump(exclude={'detection_keys'}, exclude_none=True)
+        return await run_in_threadpool(tickets.create_mdr_from_detections, fields, detections, actor)
+
+    @router.post('/tickets/{ticket_id}/mdr-detections')
+    async def add_mdr_detections(ticket_id: TicketId, body: MdrDetectionAdd, actor: str = Depends(writer), tickets=Depends(store)):
+        """기존 티켓에 Splunk 검증 MDR 탐지 추가. 없는 티켓은 Splunk 재조회 전에 404."""
+        await run_in_threadpool(tickets.get, ticket_id)  # an unknown ticket needs no Splunk search
+        detections = await mdr_snapshots(body.detection_keys)
+        return await run_in_threadpool(tickets.attach_mdr_detections, ticket_id, detections, actor)
 
     @router.get('/escalations')
     def escalations(_: str = Depends(analyst), tickets=Depends(store)):
