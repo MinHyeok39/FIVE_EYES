@@ -39,7 +39,7 @@ python -m collectors.falcon_alerts --field-paths   # 점검: 응답의 필드 '�
 | `MDR_CHECKPOINT_PATH` | 체크포인트 | `/var/lib/fiveeyes-mdr/checkpoint.json` |
 | `MDR_POLL_INTERVAL` | 주기(초, ≥10) | 60 |
 | `MDR_PAGE_LIMIT` | 조회 페이지 크기 | 100 |
-| `MDR_INITIAL_LOOKBACK_DAYS` | 체크포인트 없을 때 첫 백필 범위 | 7 |
+| `MDR_INITIAL_LOOKBACK_DAYS` | 체크포인트 없을 때 첫 백필 범위 | 30 |
 
 ## 동작
 1. 토큰 발급(만료 `token_skew` 초 전 갱신) — `POST /oauth2/token` (client_credentials)
