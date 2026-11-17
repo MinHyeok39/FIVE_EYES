@@ -6,6 +6,8 @@
   python -m collectors.falcon_alerts                           # 상주 루프(키 필요)
 
 키가 없고 fixtures도 아니면 조용히 유휴 종료한다(서비스 비활성과 동일).
+단 --field-paths 점검 모드는 예외: 키가 없거나 조회에 실패하면 유휴 종료가 아니라
+오류 메시지와 rc≠0으로 끝낸다(점검의 목적이 키 유효성·응답 구조 확인이므로).
 """
 from __future__ import annotations
 
@@ -57,6 +59,27 @@ def main(argv=None) -> int:
         log.error("설정 오류: %s", exc)
         return 2
 
+    # 점검 모드(--field-paths): 적재·체크포인트 없이 응답의 필드 경로만 출력.
+    # 키 없으면 '조용한 유휴 종료'가 아니라 오류+rc≠0 — 점검은 키 유효성 확인이 목적.
+    if args.field_paths:
+        if args.fixtures:
+            transport = FixtureTransport(args.fixtures)
+            log.info("fixtures 모드(field-paths): %s", args.fixtures)
+        elif not cfg.has_credentials():
+            log.error("--field-paths에는 Falcon 자격증명이 필요합니다(키 없음) — 점검 중단")
+            return 2
+        else:
+            transport = HttpTransport(cfg)
+        collector = Collector(cfg, transport, writer=None)  # writer 없이 → 적재·체크포인트 없음
+        try:
+            paths = collector.sample_field_paths()
+        except Exception as exc:  # 조회·인증·파싱 어떤 실패든 조용히 넘기지 않는다
+            log.error("--field-paths 점검 실패(%s): %s", type(exc).__name__, exc)
+            return 1
+        for path in paths:
+            print(path)
+        return 0
+
     if args.fixtures:
         transport = FixtureTransport(args.fixtures)
         log.info("fixtures 모드: %s", args.fixtures)
@@ -65,13 +88,6 @@ def main(argv=None) -> int:
             log.info("Falcon 자격증명이 없어 수집기를 유휴 종료합니다(키 수령 전 정상).")
             return 0
         transport = HttpTransport(cfg)
-
-    if args.field_paths:
-        # 점검 모드: 적재 파일·체크포인트를 만들지 않는다(writer 없이).
-        collector = Collector(cfg, transport, writer=None)
-        for path in collector.sample_field_paths():
-            print(path)
-        return 0
 
     writer = JsonLineWriter(cfg.output_path, fsync=not args.no_fsync)
     collector = Collector(cfg, transport, writer)
