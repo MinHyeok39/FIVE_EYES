@@ -131,6 +131,12 @@ def mdr_title_default(host, detection):
     return f'{h}{sep}{d}'.strip()[:200]
 
 
+def mdr_detection_label(tactic, technique, name):
+    """콘솔식 기본 표기 '<tactic> via <technique>'(예: Malware via Malicious File). 둘 중 하나라도 없으면 API name으로."""
+    t, k = (tactic or '').strip(), (technique or '').strip()
+    return f'{t} via {k}' if t and k else (name or '').strip()
+
+
 def _vendor_severity_of(detail):
     """재조회한 MDR 행의 severity_name을 티켓 vendor 심각도로. 모르는 값이면 medium."""
     sev = (detail.get('severity_name') or '').strip().lower()
@@ -169,13 +175,13 @@ def mdr_reconcile(alerts, rows, margin=MDR_RECONCILE_MARGIN_SECONDS):
     시각 차이는 초 단위(diff_seconds, 양수=Splunk가 더 나중)."""
     by_pair = {}
     for r in rows:
-        host = (r.get('hostname') or '').strip()
+        host = (r.get('hostname') or '').strip().lower()
         sha = (r.get('file_sha256') or '').strip().lower()
         if host and sha and r.get('_time') is not None:
             by_pair.setdefault((host, sha), []).append(r)
     out = []
     for a in alerts:
-        host = (a.get('host_name') or '').strip()
+        host = (a.get('host_name') or '').strip().lower()
         sha = (a.get('file_sha256') or '').strip().lower()
         if not sha:
             out.append(dict(id=a['id'], verdict='absent', reason='no_sha', diff_seconds=None, matched_time=None))
@@ -455,7 +461,8 @@ class TicketStore:
             if cursor.rowcount:
                 added += 1
                 detail = json.loads(det['detail_json'])
-                note = f"{detail.get('hostname') or ''} · {detail.get('detection_name') or ''}".strip(' ·')
+                parts = [ticket_labels.kst_text(det['event_time']), detail.get('hostname'), detail.get('detection_name')]
+                note = ' · '.join(p for p in parts if p)
                 self._log(conn, ticket_id, at, actor, 'attach_mdr_detection', to_value=det['event_key'], note=note)
         return added
 
@@ -511,7 +518,8 @@ class TicketStore:
         if not detections:
             raise TicketError(422, 'MDR 탐지를 1건 이상 넣으세요', 'no_mdr_detections')
         first = json.loads(detections[0]['detail_json'])
-        title = fields.get('title') or mdr_title_default(first.get('hostname'), first.get('detection_name'))
+        label = mdr_detection_label(first.get('tactic'), first.get('technique'), first.get('detection_name'))
+        title = fields.get('title') or mdr_title_default(first.get('hostname'), label)
         severity = fields.get('severity') or mdr_ticket_severity(_vendor_severity_of(first))
         with self._write() as conn:
             for det in detections:

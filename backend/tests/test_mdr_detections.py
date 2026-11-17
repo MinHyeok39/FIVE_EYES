@@ -87,8 +87,33 @@ def test_spl_is_fiveeyes_mdr_only_and_escapes_values():
     spl = queries_mdr.detections_query(host='TESTHOST1', severity_name='high', blocked='true', tactic='A"B')
     assert spl.startswith(f'search index={queries_mdr.MDR_INDEX} sourcetype={queries_mdr.MDR_SOURCETYPE}')
     assert 'fiveeyes_fw' not in spl and 'fiveeyes_ids' not in spl and 'fiveeyes_web' not in spl
-    assert 'tactic="A\\"B"' in spl           # _q(json.dumps) 이스케이프
+    assert 'lower(tactic)="a\\"b"' in spl     # 소문자 비교 + _q(json.dumps) 이스케이프 유지
     assert spl.rstrip().endswith('| eval epoch=_time')
+
+
+def test_filters_are_case_insensitive_but_escaped():
+    # 단말·전술·심각도·blocked 모두 소문자 비교로 생성(실데이터 'SSLC2'·'Malware' 대응). 값은 _q로 이스케이프.
+    spl = queries_mdr.detections_query(host='SSLC2', severity_name='Low', blocked='false', tactic='Malware')
+    assert 'lower(hostname)="sslc2"' in spl
+    assert 'lower(tactic)="malware"' in spl
+    assert 'lower(severity_name)="low"' in spl
+    assert 'lower(tostring(blocked))="false"' in spl
+    # 이스케이프 유지
+    assert 'lower(tactic)="a\\"b"' in queries_mdr.detections_query(tactic='A"B')
+
+
+def test_reconcile_matches_host_case_insensitively():
+    base = datetime(2026, 11, 12, 15, 40, 37, tzinfo=KST)
+    alerts = [dict(id=1, host_name='TESTHOST1', file_sha256=SHA_A, detected_at=base.isoformat())]
+    rows = [dict(hostname='testhost1', file_sha256=SHA_A.upper(), _time=base.timestamp() + 5)]  # 대소문자 뒤섞임
+    out = mdr_reconcile(alerts, rows)
+    assert out[0]['verdict'] == 'match'
+
+
+def test_detection_label_tactic_via_technique():
+    from app.tickets import mdr_detection_label
+    assert mdr_detection_label('Malware', 'Malicious File', 'SampleTemplateDetection') == 'Malware via Malicious File'
+    assert mdr_detection_label('', '', 'SampleTemplateDetection') == 'SampleTemplateDetection'
 
 
 def test_decorate_mdr_keeps_only_allow_list():
@@ -126,7 +151,8 @@ def test_create_mdr_detection_ticket(api):
     tid = r.json()['ticket']['id']
     body = api.get(f'/api/tickets/{tid}', headers=AUTH).json()
     assert body['ticket']['source'] == 'mdr'
-    assert body['ticket']['title'] == 'TESTHOST1 · Falcon synthetic detection'
+    # 제목 기본값 = '<단말> · <tactic> via <technique>'
+    assert body['ticket']['title'] == 'TESTHOST1 · Defense Evasion via Falcon synthetic detection'
     assert body['ticket']['severity'] == 'high'
     assert len(body['mdr_detections']) == 1 and body['events'] == []  # MDR은 mdr_detections로만
 

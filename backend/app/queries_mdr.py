@@ -43,15 +43,15 @@ def _q(value):
 def _filter_clauses(host=None, severity_name=None, blocked=None, tactic=None):
     """검증이 끝난 값만 받는다(검증은 라우트에서). 전부 `_q()` 리터럴."""
     clauses = []
+    # 전부 소문자 비교로 고정(실데이터는 'SSLC2'·'Malware'처럼 대소문자가 섞임). 검증·_q 이스케이프는 유지.
     if host:
-        clauses.append(f'hostname={_q(host)}')
+        clauses.append(f'lower(hostname)={_q(host.lower())}')
     if severity_name:
-        # severity_name 대소문자가 환경마다 다를 수 있어 소문자 비교로 고정.
         clauses.append(f'lower(severity_name)={_q(severity_name.lower())}')
     if blocked in ('true', 'false'):
         clauses.append(f'lower(tostring(blocked))={_q(blocked)}')
     if tactic:
-        clauses.append(f'tactic={_q(tactic)}')
+        clauses.append(f'lower(tactic)={_q(tactic.lower())}')
     return clauses
 
 
@@ -78,7 +78,7 @@ def detections_by_keys_query(detection_keys):
 def reconcile_query(pairs):
     """근거 재확인(읽기 전용): (hostname, file_sha256) 쌍 전체를 SPL 1회로 조회.
     pairs는 검증 끝난 (host, sha256) 튜플 목록(sha 없는 기록은 호출부가 제외)."""
-    terms = ' OR '.join(f'(hostname={_q(h)} AND file_sha256={_q(s.lower())})' for h, s in pairs)
+    terms = ' OR '.join(f'(lower(hostname)={_q(h.lower())} AND file_sha256={_q(s.lower())})' for h, s in pairs)
     fields = 'hostname file_sha256 _time detection_key detection_name severity_name blocked'
     return f'{BASE} | where {terms} | fields {fields} | eval epoch=_time'
 
