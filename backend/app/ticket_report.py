@@ -25,6 +25,7 @@ def build_report(record, generated_at):
     """Plain values only. Escaping belongs to each renderer."""
     t, events, requests, history = record['ticket'], record['events'], record['response_requests'], record['history']
     mdr = record.get('mdr_alerts') or []
+    verified = record.get('mdr_detections') or []
     event_min = min((e['event_time'] for e in events), default=None)
     mdr_min = min((m['detected_at'] for m in mdr), default=None)
     first_seen = min([ts for ts in (event_min, mdr_min) if ts], default=None)
@@ -49,6 +50,13 @@ def build_report(record, generated_at):
         mdr_headers=('탐지 시각', '단말', '심각도', '탐지명', 'SHA256', '콘솔'),
         mdr_alerts=[(labels.kst_text(m['detected_at']), m['host_name'], labels.MDR_SEVERITY.get(m['vendor_severity'], m['vendor_severity']),
                      m['detection_name'], m['file_sha256'] or '—', m['console_url'] or '—') for m in mdr],
+        mdr_verified_note='시스템 확인(Splunk) · CrowdStrike Falcon · 수집기가 적재한 fiveeyes_mdr에서 서버가 재조회',
+        mdr_verified_headers=('탐지 시각', '단말', '심각도', '전술', '기법', '탐지명', '차단'),
+        mdr_verified=[(labels.kst_text(e['event_time']), e['detail'].get('hostname'),
+                       labels.MDR_SEVERITY.get((e['detail'].get('severity_name') or '').lower(), e['detail'].get('severity_name')),
+                       e['detail'].get('tactic'), e['detail'].get('technique_id') or e['detail'].get('technique'),
+                       e['detail'].get('detection_name') or e['signature'],
+                       '차단' if str(e['detail'].get('blocked')).lower() == 'true' else '탐지만') for e in verified],
         verdict=labels.VERDICT[t['verdict']], attack_result=labels.ATTACK[t['attack_success']],
         request_note=REQUEST_STATE_NOTE, request_headers=('대상', '요청 사유', '요청 시각', '처리 결과', '처리 시각', '처리 메모'),
         requests=[(r['target'], r['reason'], labels.kst_text(r['requested_at']), labels.REQUEST[r['status']], labels.kst_text(r['handled_at']), r['note']) for r in requests],
@@ -123,8 +131,11 @@ def render_markdown(report):
             parts.append(fenced(log['text']))
     else:
         parts.append('없음')
+    if report['mdr_verified']:
+        parts += [f"## 단말 탐지(MDR) · 시스템 확인(Splunk) ({len(report['mdr_verified'])}건)", report['mdr_verified_note'],
+                  table(report['mdr_verified_headers'], report['mdr_verified'])]
     if report['mdr_alerts']:
-        parts += [f"## 단말 탐지(MDR) ({len(report['mdr_alerts'])}건)", report['mdr_note'], table(report['mdr_headers'], report['mdr_alerts'])]
+        parts += [f"## 단말 탐지(MDR) · 담당자 입력 ({len(report['mdr_alerts'])}건)", report['mdr_note'], table(report['mdr_headers'], report['mdr_alerts'])]
     ack, reply = report['cert_ack'], report['cert_reply']
     parts += ['## 3. 판정·공격 결과', f"- 판정: {report['verdict']}\n- 공격 결과: {report['attack_result']}",
               '## 4. 1차 조치(차단 요청)', report['request_note'],

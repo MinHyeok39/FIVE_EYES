@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ticket_labels
+from . import queries_mdr, ticket_labels
 from .settings_rules import KST, RULES
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
@@ -32,6 +32,15 @@ MDR_DETECTION_MAX = 200
 MDR_NOTE_MAX = 1000
 MDR_FUTURE_MARGIN_SECONDS = 300
 MAX_MDR_ALERTS_PER_REQUEST = 50
+
+# N3: Splunk 검증 MDR 탐지는 ticket_events에 저장한다(마이그레이션 없음).
+# 판별 단일 기준 = event_index 하나. 저장 키는 'mdr:<detection_key>'(형식 자기식별, v1. 네트워크 키와 불일치).
+MDR_EVENT_INDEX = queries_mdr.MDR_INDEX                 # 'fiveeyes_mdr'
+MDR_EVENT_SOURCETYPE = queries_mdr.MDR_SOURCETYPE       # 'fiveeyes:mdr:alert'
+MDR_KEY_PREFIX = 'mdr:'
+MDR_DETECTION_KEY = re.compile(r'^[0-9a-fA-F]{64}$')
+MAX_MDR_DETECTIONS_PER_REQUEST = 50
+MDR_RECONCILE_MARGIN_SECONDS = 180  # 단말+SHA256 일치 시 이 이내면 '일치', 넘으면 '시각 차이'(초 단위 표시)
 STATUS_LABELS = ticket_labels.STATUS
 TRANSITIONS = {
     'new': {'investigating'},
@@ -50,12 +59,20 @@ MAX_EVENTS_PER_REQUEST = 50
 RAW_EXCERPT_MAX = 4096
 KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
 
+# 네트워크 근거와 MDR 검증 탐지가 같은 표(ticket_events)에 들어가므로 INSERT는 하나로 공유한다.
+_TICKET_EVENT_INSERT = (
+    'INSERT OR IGNORE INTO ticket_events (ticket_id, event_key, event_index, sourcetype, event_time, engine, action, src, dst, dport, proto,'
+    ' signature, sid, threat_type, raw_excerpt, occurrences, detail_json, attached_by, attached_at)'
+    ' VALUES (:ticket_id, :event_key, :event_index, :sourcetype, :event_time, :engine, :action, :src, :dst, :dport, :proto,'
+    ' :signature, :sid, :threat_type, :raw_excerpt, :occurrences, :detail_json, :actor, :at)')
+
 
 class TicketError(Exception):
-    """An expected refusal. code lets a client react without parsing the Korean message."""
-    def __init__(self, status, detail, code=None):
+    """An expected refusal. code lets a client react without parsing the Korean message.
+    extra carries structured data for the client (e.g. the other ticket id for an on_other_ticket warning)."""
+    def __init__(self, status, detail, code=None, extra=None):
         super().__init__(detail)
-        self.status, self.detail, self.code = status, detail, code
+        self.status, self.detail, self.code, self.extra = status, detail, code, extra
 
 
 class TicketDbError(Exception):
@@ -105,6 +122,74 @@ def event_defaults(row):
 def mdr_ticket_severity(vendor_severity):
     """The ticket's own severity defaults to the vendor's; CrowdStrike's 'informational' maps to our lowest tier."""
     return 'low' if vendor_severity == 'informational' else vendor_severity
+
+
+def mdr_title_default(host, detection):
+    """MDR 티켓 기본 제목 '<단말> · <탐지명>'(≤200). MDR-1 프런트 mdrTitleDefault와 같은 규칙."""
+    h, d = (host or '').strip(), (detection or '').strip()
+    sep = ' · ' if h and d else ''
+    return f'{h}{sep}{d}'.strip()[:200]
+
+
+def _vendor_severity_of(detail):
+    """재조회한 MDR 행의 severity_name을 티켓 vendor 심각도로. 모르는 값이면 medium."""
+    sev = (detail.get('severity_name') or '').strip().lower()
+    return sev if sev in MDR_SEVERITIES else 'medium'
+
+
+def is_mdr_event(row):
+    """이 ticket_events 행이 MDR 검증 탐지인지. 단일 기준은 event_index 하나뿐(접두어·엔진으로 판별하지 않는다)."""
+    return row.get('event_index') == MDR_EVENT_INDEX
+
+
+def snapshot_mdr_detection(detection_key, row):
+    """Splunk에서 재조회해 확인된 MDR 탐지 1건 → ticket_events 행(dict).
+    event_index=fiveeyes_mdr(판별 기준), event_key='mdr:<detection_key>', event_time은 _time 기준(기존 행과 같은 KST 형식).
+    네트워크 전용 열(src/dst/dport/proto/sid)은 비우고, MDR 값은 허용 목록만 detail_json에 둔다."""
+    detail = queries_mdr.decorate_mdr(row)
+    detail['detection_key'] = detection_key
+    blocked = str(row.get('blocked')).strip().lower() == 'true'
+    return dict(
+        event_key=MDR_KEY_PREFIX + detection_key,
+        event_index=MDR_EVENT_INDEX,
+        sourcetype=MDR_EVENT_SOURCETYPE,
+        event_time=epoch_to_kst(row['_time']),
+        engine='mdr',
+        action='blocked' if blocked else 'detect_only',
+        src=None, dst=None, dport=None, proto=None,
+        signature=row.get('detection_name'), sid=None, threat_type=row.get('tactic'),
+        raw_excerpt='', occurrences=1,
+        detail_json=json.dumps(detail, ensure_ascii=False),
+    )
+
+
+def mdr_reconcile(alerts, rows, margin=MDR_RECONCILE_MARGIN_SECONDS):
+    """근거 재확인(순수 함수, DB 미기록). 수동 기록(alerts)마다 Splunk 행(rows)에서 단말+SHA256 일치를 찾아 판정.
+    판정: 'match'(일치, |시각차|≤margin) / 'time_diff'(단말+SHA256 일치하나 시각 차이) / 'absent'(없음).
+    시각 차이는 초 단위(diff_seconds, 양수=Splunk가 더 나중)."""
+    by_pair = {}
+    for r in rows:
+        host = (r.get('hostname') or '').strip()
+        sha = (r.get('file_sha256') or '').strip().lower()
+        if host and sha and r.get('_time') is not None:
+            by_pair.setdefault((host, sha), []).append(r)
+    out = []
+    for a in alerts:
+        host = (a.get('host_name') or '').strip()
+        sha = (a.get('file_sha256') or '').strip().lower()
+        if not sha:
+            out.append(dict(id=a['id'], verdict='absent', reason='no_sha', diff_seconds=None, matched_time=None))
+            continue
+        candidates = by_pair.get((host, sha))
+        if not candidates:
+            out.append(dict(id=a['id'], verdict='absent', reason='not_found', diff_seconds=None, matched_time=None))
+            continue
+        detected = datetime.fromisoformat(a['detected_at']).timestamp()
+        best = min(candidates, key=lambda r: abs(float(r['_time']) - detected))
+        diff = int(round(float(best['_time']) - detected))
+        verdict = 'match' if abs(diff) <= margin else 'time_diff'
+        out.append(dict(id=a['id'], verdict=verdict, reason=None, diff_seconds=diff, matched_time=epoch_to_kst(best['_time'])))
+    return out
 
 
 def parse_mdr_time(value, now):
@@ -350,15 +435,28 @@ class TicketStore:
     def _attach(self, conn, ticket_id, at, actor, events):
         added = 0
         for event in events:
-            cursor = conn.execute(
-                'INSERT OR IGNORE INTO ticket_events (ticket_id, event_key, event_index, sourcetype, event_time, engine, action, src, dst, dport, proto,'
-                ' signature, sid, threat_type, raw_excerpt, occurrences, detail_json, attached_by, attached_at)'
-                ' VALUES (:ticket_id, :event_key, :event_index, :sourcetype, :event_time, :engine, :action, :src, :dst, :dport, :proto,'
-                ' :signature, :sid, :threat_type, :raw_excerpt, :occurrences, :detail_json, :actor, :at)',
-                dict(event, ticket_id=ticket_id, actor=actor, at=at))
+            cursor = conn.execute(_TICKET_EVENT_INSERT, dict(event, ticket_id=ticket_id, actor=actor, at=at))
             if cursor.rowcount:
                 added += 1
                 self._log(conn, ticket_id, at, actor, 'attach_event', to_value=event['event_key'], note=event['event_time'])
+        return added
+
+    def _mdr_other_ticket(self, conn, ticket_id, event_key):
+        """같은 탐지가 다른 티켓에 이미 붙었으면 그 티켓 id, 아니면 None(교차 중복 경고용)."""
+        row = conn.execute('SELECT ticket_id FROM ticket_events WHERE event_key=? AND ticket_id!=? LIMIT 1',
+                           (event_key, ticket_id)).fetchone()
+        return row['ticket_id'] if row else None
+
+    def _attach_mdr_events(self, conn, ticket_id, at, actor, detections):
+        """MDR 검증 탐지(snapshot_mdr_detection 결과)를 ticket_events에 저장. history는 네트워크와 구분된 action."""
+        added = 0
+        for det in detections:
+            cursor = conn.execute(_TICKET_EVENT_INSERT, dict(det, ticket_id=ticket_id, actor=actor, at=at))
+            if cursor.rowcount:
+                added += 1
+                detail = json.loads(det['detail_json'])
+                note = f"{detail.get('hostname') or ''} · {detail.get('detection_name') or ''}".strip(' ·')
+                self._log(conn, ticket_id, at, actor, 'attach_mdr_detection', to_value=det['event_key'], note=note)
         return added
 
     def _attach_mdr(self, conn, ticket_id, at, actor, alerts):
@@ -405,6 +503,52 @@ class TicketStore:
             self._update(conn, ticket_id, at)
         return self.get(ticket_id)
 
+    def create_mdr_from_detections(self, fields, detections, actor):
+        """Splunk에서 재조회·확인된 MDR 탐지(detections=snapshot dict 목록)로 새 MDR 티켓.
+        MDR-1 규칙과 동일: source='mdr', 제목 '<단말> · <탐지명>', 심각도 vendor(informational→low).
+        교차 중복(다른 티켓에 이미 있는 탐지)이면 저장하지 않고 경고."""
+        at = now_kst()
+        if not detections:
+            raise TicketError(422, 'MDR 탐지를 1건 이상 넣으세요', 'no_mdr_detections')
+        first = json.loads(detections[0]['detail_json'])
+        title = fields.get('title') or mdr_title_default(first.get('hostname'), first.get('detection_name'))
+        severity = fields.get('severity') or mdr_ticket_severity(_vendor_severity_of(first))
+        with self._write() as conn:
+            for det in detections:
+                other = self._mdr_other_ticket(conn, '', det['event_key'])
+                if other:
+                    raise TicketError(409, f'이 탐지는 이미 티켓 {other}에 있습니다', 'on_other_ticket', extra=dict(ticket_id=other))
+            day = at[:10].replace('-', '')
+            number = conn.execute('INSERT INTO ticket_sequence VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET last_no=last_no+1 RETURNING last_no', (day,)).fetchone()[0]
+            ticket_id = f'FE-{day}-{number:03d}'
+            conn.execute(
+                'INSERT INTO tickets (id, title, summary, severity, assignee, created_by, source, primary_src, primary_dst, recommendation, created_at, updated_at)'
+                ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                (ticket_id, title, fields.get('summary', ''), severity, fields.get('assignee', ''), actor,
+                 'mdr', None, first.get('hostname'), fields.get('recommendation'), at, at))
+            self._log(conn, ticket_id, at, actor, 'create', to_value='new', note=title)
+            self._attach_mdr_events(conn, ticket_id, at, actor, detections)
+        return self.get(ticket_id)
+
+    def attach_mdr_detections(self, ticket_id, detections, actor):
+        """재조회·확인된 MDR 탐지를 기존 티켓의 ticket_events에 추가. 근거 추가 규칙 동일:
+        종결 티켓 거부(먼저 재개), 다른 티켓에 이미 있으면 경고+링크, 같은 티켓 중복은 already_attached."""
+        at = now_kst()
+        if not detections:
+            raise TicketError(422, 'MDR 탐지를 1건 이상 넣으세요', 'no_mdr_detections')
+        with self._write() as conn:
+            ticket = self._ticket(conn, ticket_id)
+            if ticket['status'] == 'closed':
+                raise TicketError(409, '종결된 티켓은 메모만 추가할 수 있습니다. 먼저 재개하세요', 'closed')
+            for det in detections:
+                other = self._mdr_other_ticket(conn, ticket_id, det['event_key'])
+                if other:
+                    raise TicketError(409, f'이 탐지는 이미 티켓 {other}에 있습니다', 'on_other_ticket', extra=dict(ticket_id=other))
+            if not self._attach_mdr_events(conn, ticket_id, at, actor, detections):
+                raise TicketError(409, '이미 이 티켓에 있는 단말 탐지입니다', 'already_attached')
+            self._update(conn, ticket_id, at)
+        return self.get(ticket_id)
+
     def create(self, fields, events, actor):
         at = now_kst()
         with self._write() as conn:
@@ -423,18 +567,23 @@ class TicketStore:
     def get(self, ticket_id):
         with self._read() as conn:
             ticket = dict(self._ticket(conn, ticket_id))
-            events = [dict(r) for r in conn.execute('SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY event_time DESC, id', (ticket_id,))]
+            all_events = [dict(r) for r in conn.execute('SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY event_time DESC, id', (ticket_id,))]
             mdr_alerts = [dict(r) for r in conn.execute('SELECT * FROM ticket_mdr_alerts WHERE ticket_id=? ORDER BY detected_at, id', (ticket_id,))]
             history = [dict(r) for r in conn.execute('SELECT * FROM ticket_history WHERE ticket_id=? ORDER BY id', (ticket_id,))]
             requests = [dict(r) for r in conn.execute('SELECT * FROM response_requests WHERE ticket_id=? ORDER BY id', (ticket_id,))]
-        for event in events:
+        # ticket_events를 여기서 한 번만 가른다: 네트워크 근거(events)와 MDR 검증 탐지(mdr_detections).
+        # 판별은 is_mdr_event(event_index 단일 기준). 이후 어느 소비자도 다시 거르지 않는다.
+        events, mdr_detections = [], []
+        for event in all_events:
             event['detail'] = json.loads(event.pop('detail_json'))
+            mdr = is_mdr_event(event)
             event['index'] = event.pop('event_index')
+            (mdr_detections if mdr else events).append(event)
         by_key = {event['event_key']: event for event in events}
         ticket.update(soc_close(ticket, history))
         for entry in history:
             entry['text'] = ticket_labels.history_text(entry, by_key)
-        return dict(ticket=ticket, events=events, mdr_alerts=mdr_alerts, history=history, response_requests=requests,
+        return dict(ticket=ticket, events=events, mdr_detections=mdr_detections, mdr_alerts=mdr_alerts, history=history, response_requests=requests,
                     escalation=escalation_state(ticket, now_kst(), self.wait_minutes))
 
     def escalations(self):

@@ -6,7 +6,7 @@ ATTACK = dict(unknown='미확인', blocked='차단됨', attempted='시도만', s
 MDR_SEVERITY = dict(critical='Critical', high='High', medium='Medium', low='Low', informational='Informational')
 REQUEST = dict(requested='처리 대기', done='완료', rejected='거절')
 EXPORT_FORMAT = dict(md='Markdown', pdf='PDF')
-ACTION = dict(create='생성', status='상태 변경', field='항목 변경', comment='메모', attach_event='근거 추가', attach_mdr='단말 탐지 추가', response_request='차단 요청',
+ACTION = dict(create='생성', status='상태 변경', field='항목 변경', comment='메모', attach_event='근거 추가', attach_mdr='단말 탐지 추가', attach_mdr_detection='단말 탐지 추가(시스템 확인)', response_request='차단 요청',
               response_update='차단 요청 처리', escalate='CERT 이관', cert_ack='CERT 접수 확인', cert_reply='CERT 회신', close='종결', reopen='재개', report_export='보고서 내보내기')
 FIELD = dict(title='제목', summary='요약', severity='심각도', verdict='판정', assignee='담당', attack_success='공격 결과', recommendation='권고 조치')
 FIELD_VALUES = dict(severity=SEVERITY, verdict=VERDICT, attack_success=ATTACK)
@@ -45,6 +45,8 @@ def history_text(entry, events_by_key):
         return event_line(event) if event else f'이벤트 시각 {kst_text(note)}'
     if action == 'attach_mdr':
         return _with_note(f'단말 탐지 {kst_text(after)}', note)
+    if action == 'attach_mdr_detection':
+        return _with_note('단말 탐지(시스템 확인)', note)
     if action in ('status', 'escalate', 'close', 'reopen'):
         return _with_note(_change('상태', before, after, STATUS), note)
     if action == 'response_request':

@@ -65,11 +65,14 @@ def _render(report):
                      Spacer(1, 1.5 * mm)]
     else:
         flow.append(block(None, '없음'))
+    if report['mdr_verified']:
+        flow += [Paragraph(f"단말 탐지(MDR) · 시스템 확인(Splunk) ({len(report['mdr_verified'])}건)", h1), block(report['mdr_verified_note']),
+                 table(report['mdr_verified_headers'], report['mdr_verified'], (16, 14, 12, 18, 16, 30, 10), (event_cell, event_head))]
     if report['mdr_alerts']:
         # The console link is dropped from the PDF only (long URLs break the fixed width); the Markdown keeps the column.
         headers = report['mdr_headers'][:5]
         rows = [row[:5] for row in report['mdr_alerts']]
-        flow += [Paragraph(f"단말 탐지(MDR) ({len(rows)}건)", h1), block(report['mdr_note']),
+        flow += [Paragraph(f"단말 탐지(MDR) · 담당자 입력 ({len(rows)}건)", h1), block(report['mdr_note']),
                  table(headers, rows, (20, 16, 14, 34, 42), (event_cell, event_head))]
     flow += [Paragraph('3. 판정·공격 결과', h1), Paragraph(f"판정: {_text(report['verdict'])}", body), Paragraph(f"공격 결과: {_text(report['attack_result'])}", body),
              Paragraph('4. 1차 조치(차단 요청)', h1), block(report['request_note'])]
