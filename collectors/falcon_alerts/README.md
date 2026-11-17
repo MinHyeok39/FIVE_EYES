@@ -18,10 +18,15 @@ SOC 대시보드가 Splunk에서 검색·근거 재확인한다.
 ## 실행
 ```
 python -m collectors.falcon_alerts --fixtures collectors/falcon_alerts/fixtures/basic --once   # 키 없이 가짜로 끝까지
-python -m collectors.falcon_alerts --once      # 실제 API 1주기(키 필요)
-python -m collectors.falcon_alerts             # 상주 루프(기본 60초, 키 필요)
+python -m collectors.falcon_alerts --once          # 실제 API 1주기(키 필요)
+python -m collectors.falcon_alerts                 # 상주 루프(기본 60초, 키 필요)
+python -m collectors.falcon_alerts --field-paths   # 점검: 응답의 필드 '경로'만 값 없이 출력(N5 첫 실행용)
 ```
-주요 플래그: `--output` `--checkpoint` `--interval` `--no-fsync` `--verbose`.
+주요 플래그: `--output` `--checkpoint` `--interval` `--no-fsync` `--verbose` `--field-paths`.
+
+`--field-paths`는 한 페이지만 조회·상세해 응답의 **필드 경로만**(예: `device.hostname`,
+`mitre_attack[].technique_id`, `pattern_disposition_details.process_blocked`) 값 없이 찍는다.
+적재 파일·체크포인트를 만들지 않고 원문 값은 어디에도 남기지 않는다 — 실제 응답 구조를 값 없이 대조하는 용도.
 
 ## 설정(환경변수)
 | 변수 | 뜻 | 기본 |
@@ -38,18 +43,31 @@ python -m collectors.falcon_alerts             # 상주 루프(기본 60초, 키
 
 ## 동작
 1. 토큰 발급(만료 `token_skew` 초 전 갱신) — `POST /oauth2/token` (client_credentials)
-2. 체크포인트의 `updated_timestamp` 이후만 FQL로 조회 — `GET /alerts/queries/alerts/v2` (sort `updated_timestamp|asc`, offset 페이지)
+2. `product:'epp'` + 체크포인트의 `updated_timestamp` 이후만 FQL로 조회 — `GET /alerts/queries/alerts/v2` (sort `updated_timestamp|asc`, offset 페이지)
 3. 이미 기록한 탐지(같은 composite_id 해시)는 상세 조회 전에 거른다
 4. 상세 — `POST /alerts/entities/alerts/v2` (body `composite_ids`)
 5. 허용 필드만 추출 → JSON 한 줄 append → 체크포인트 저장
-- 견고성: 429/5xx 지수 백오프(`Retry-After`/`X-RateLimit-RetryAfter` 존중), 실패 주기는 다음에 이어서, 재시작도 체크포인트로 이어서, 같은 탐지 중복 기록 없음.
+- 견고성: 429/5xx 지수 백오프, 실패 주기는 다음에 이어서, 재시작도 체크포인트로 이어서, 같은 탐지 중복 기록 없음.
+  - **429 재시도 대기**: `X-RateLimit-RetryAfter`는 **밀리초 단위 epoch 시각**(실제 API 확인값) → `(값/1000 - 현재초)`로 환산. 없으면 표준 `Retry-After`(초), 그것도 없으면 기본 백오프 상한.
 
-## 남길 / 버릴 필드
-**남김**: detection_key(=sha256(composite_id)), created/updated_timestamp(UTC), severity(숫자)·severity_name,
-tactic·technique·technique_id, detection_name, description, hostname, filename, file_sha256,
-cmdline(사용자 폴더명 마스킹 후 길이 제한), status, disposition·blocked.
-**버림(절대 저장 안 함)**: CID, AID/device_id/sensor_id, local_ip, external_ip, 콘솔 링크,
-composite_id 원문, md5, filepath, **user_name·로컬 IP**. 명령줄·경로의 `C:\Users\<이름>\`·`/home/<이름>/` 등은 `***`로 마스킹.
+## 남길 / 버릴 필드 (실제 v2 응답 기준)
+실제 응답은 중첩이다(`device{}`, `mitre_attack[]`, `pattern_disposition_details{}`, `parent_details{}`, `grandparent_details{}`).
+**남김**: detection_key(=sha256(composite_id)), created/updated/timestamp(UTC), severity(숫자)·severity_name,
+confidence, priority_value, tactic·tactic_id·technique·technique_id(**최상위 우선, 없으면 `mitre_attack[0]`**),
+detection_name(display_name→name), objective, scenario, description, product, platform, pattern_id, status,
+단말 이름(`device.hostname`→없으면 `host_names[0]`), `device.platform_name`·`os_version`,
+filename, **마스킹한 filepath·cmdline**(길이 제한), file_sha256,
+prevention_policy_name, seconds_to_triaged·seconds_to_resolved,
+pattern_disposition(숫자)·blocked, 부모·조부모는 filename과 마스킹한 cmdline만.
+- **blocked 판정**: `pattern_disposition_details`의 차단 계열 플래그(process_blocked, kill_process, kill_parent,
+  kill_subprocess, quarantine_file, quarantine_machine, operation_blocked, registry_operation_blocked,
+  suspend_process, suspend_parent) 중 하나라도 true면 `blocked`, 아니면 detect_only(false).
+**버림(절대 저장 안 함)**: 식별자 전부(id·composite_id 원문, agent_id/aid, cid/origin_cid, aggregate_id,
+`*_graph_id`, event_correlation_id, indicator_id, poly_id, prevention_policy_id, falcon_host_link, logon_domain, user_id),
+`device`의 나머지 전부(device_id, cid, local/external_ip, mac_address, groups, hostinfo, ou, agent_version, config_id_*, bios_*, first/last_seen),
+sha1·md5, 부모·조부모의 ID·해시·user_name·user_id, show_in_ui, user_name 전부.
+명령줄·경로의 `C:\Users\<이름>\`·`/home/<이름>/`·`\Device\HarddiskVolume<숫자>\Users\<이름>\` 등 사용자 폴더명은 `***`로 마스킹.
+- 실제 응답 원문은 저장소·노트·로그에 저장하지 않는다. 구조 점검은 값 없는 `--field-paths`로만.
 
 ## Splunk 연계(N2에서 설정)
 - 인덱스 `fiveeyes_mdr`, sourcetype `fiveeyes:mdr:alert`, 입력 `monitor://<출력 파일>`, `_time = created_timestamp`.

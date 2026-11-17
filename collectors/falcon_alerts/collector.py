@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import checkpoint as checkpoint_mod
-from .transform import detection_key, to_record
+from .transform import detection_key, field_paths, to_record
 from .transport import AuthError, RateLimited, TransientError, TransportError
 
 log = logging.getLogger("fiveeyes.mdr.collector")
@@ -120,6 +120,24 @@ class Collector:
         checkpoint_mod.save(self.cfg.checkpoint_path, cp)
         log.info("주기 완료: 조회 %d건, 신규 적재 %d건", len(collected), written)
         return written
+
+    # ---- 점검: 값 없이 필드 '경로'만 ----
+    def sample_field_paths(self, max_alerts: int = 50) -> list[str]:
+        """한 페이지만 조회·상세해 응답의 필드 '경로'만 모아 돌려준다(값은 버린다).
+
+        N5 첫 실행에서 실제 응답 구조를 값 없이 점검하는 용도. 출력 파일·체크포인트를
+        만들지 않고, 원문 값은 어디에도 남기지 않는다.
+        """
+        cp = checkpoint_mod.Checkpoint()
+        fql = self.cfg.fql_template.format(since=self._since(cp))
+        limit = min(self.cfg.page_limit, max_alerts)
+        res = self._with_retry(self.transport.query_ids, fql, SORT, limit, 0)
+        ids = (res.get("ids") or [])[:max_alerts]
+        paths: set[str] = set()
+        for batch in _chunks(ids, self.cfg.entities_batch):
+            for alert in self._with_retry(self.transport.get_entities, batch):
+                paths |= field_paths(alert)
+        return sorted(paths)
 
     # ---- 상주 루프 ----
     def run_loop(self, stop=lambda: False) -> None:

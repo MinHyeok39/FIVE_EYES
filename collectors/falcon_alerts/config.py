@@ -61,8 +61,8 @@ class Config:
     backoff_base: float = 2.0
     backoff_cap: float = 60.0
     user_agent: str = "fiveeyes-mdr-collector/0.1 (+soc)"
-    # FQL: 마지막 체크포인트 이후 갱신된 알림만. {since}는 updated_timestamp(UTC ISO)로 채워진다.
-    fql_template: str = "updated_timestamp:>'{since}'"
+    # FQL: product 'epp'(Falcon EPP) + 마지막 체크포인트 이후 갱신분만. {since}는 updated_timestamp(UTC ISO).
+    fql_template: str = "product:'epp'+updated_timestamp:>'{since}'"
     # 체크포인트가 없을 때 처음 가져올 범위(일). 과도한 백필 방지.
     initial_lookback_days: int = 7
 

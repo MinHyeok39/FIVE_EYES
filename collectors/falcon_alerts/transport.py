@@ -129,20 +129,29 @@ class HttpTransport:
             raise TransientError(f"{context} 네트워크 오류: {exc.reason if hasattr(exc, 'reason') else exc}") from None
 
 
-def _retry_after(headers) -> float | None:
+def _retry_after(headers, now: float | None = None) -> float | None:
+    """429 응답에서 재시도까지 대기할 '초'를 돌려준다.
+
+    - X-RateLimit-RetryAfter: 밀리초 단위 epoch 시각(실제 API 확인값) → (값/1000 - 현재초)로 환산.
+    - Retry-After: 표준 HTTP. 초 단위 정수만 해석(HTTP-date 형식은 지원 안 함 → None).
+    둘 다 없거나 해석 불가면 None(호출부가 기본 백오프 상한을 쓴다).
+    """
     if headers is None:
         return None
-    for name in ("X-RateLimit-RetryAfter", "Retry-After"):
-        value = headers.get(name)
-        if not value:
-            continue
+    clock = time.time() if now is None else now
+
+    raw = headers.get("X-RateLimit-RetryAfter")
+    if raw:
         try:
-            # 초 단위 정수. (X-RateLimit-RetryAfter는 epoch일 수 있으나 보수적으로 초로 해석)
-            seconds = float(value)
-            now = time.time()
-            if seconds > now:  # epoch로 보이면 상대초로 환산
-                seconds = seconds - now
-            return max(0.0, seconds)
+            epoch_ms = float(raw)
+            return max(0.0, epoch_ms / 1000.0 - clock)
+        except ValueError:
+            pass
+
+    raw = headers.get("Retry-After")
+    if raw:
+        try:
+            return max(0.0, float(raw))
         except ValueError:
             return None
     return None

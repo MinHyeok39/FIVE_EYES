@@ -33,6 +33,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="collectors.falcon_alerts", description="FIVE_EYES MDR Falcon Alerts 수집기")
     parser.add_argument("--fixtures", metavar="DIR", help="가짜 응답 디렉터리로 끝까지 시험(키 불필요)")
     parser.add_argument("--once", action="store_true", help="한 주기만 실행하고 종료")
+    parser.add_argument("--field-paths", action="store_true",
+                        help="점검 모드: 응답의 필드 경로만 값 없이 출력(N5 첫 실행용). 적재·체크포인트 없음")
     parser.add_argument("--output", help="적재 파일 경로 재정의")
     parser.add_argument("--checkpoint", help="체크포인트 경로 재정의")
     parser.add_argument("--interval", type=int, help="주기(초) 재정의")
@@ -63,6 +65,13 @@ def main(argv=None) -> int:
             log.info("Falcon 자격증명이 없어 수집기를 유휴 종료합니다(키 수령 전 정상).")
             return 0
         transport = HttpTransport(cfg)
+
+    if args.field_paths:
+        # 점검 모드: 적재 파일·체크포인트를 만들지 않는다(writer 없이).
+        collector = Collector(cfg, transport, writer=None)
+        for path in collector.sample_field_paths():
+            print(path)
+        return 0
 
     writer = JsonLineWriter(cfg.output_path, fsync=not args.no_fsync)
     collector = Collector(cfg, transport, writer)
