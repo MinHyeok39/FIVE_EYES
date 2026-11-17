@@ -21,7 +21,8 @@ ALLOW = (
     'tactic', 'tactic_id', 'technique', 'technique_id',
     'detection_name', 'blocked', 'pattern_disposition', 'status',
     'objective', 'scenario', 'product', 'platform', 'file_sha256', 'filename',
-    'parent.filename', 'grandparent.filename',
+    # 경로·명령줄은 수집기가 사용자 폴더명을 ***로 마스킹한 값(비밀값 없음). 상세에서 텍스트로만 표시.
+    'filepath', 'cmdline', 'parent.filename', 'parent.cmdline', 'grandparent.filename', 'grandparent.cmdline',
 )
 # Splunk `fields` 절에 넣을 필드 목록(점 표기는 그대로 JSON 경로).
 _FIELDS = ' '.join(ALLOW)
