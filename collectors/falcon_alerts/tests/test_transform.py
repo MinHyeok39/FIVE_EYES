@@ -104,6 +104,13 @@ def test_device_harddisk_path_masked_in_parent_cmdline():
     assert r"\Device\HarddiskVolume1\Users\***" in rec["parent"]["cmdline"]
 
 
+def test_device_harddisk_path_masked_in_grandparent_cmdline():
+    # \Device\HarddiskVolume<n>\Users\<이름>\ 형식은 조부모 cmdline에서도 마스킹된다.
+    rec = to_record(_alerts()[0], _cfg())
+    assert "labuser" not in rec["grandparent"]["cmdline"]
+    assert r"\Device\HarddiskVolume2\Users\***" in rec["grandparent"]["cmdline"]
+
+
 def test_unix_home_masked_in_cmdline():
     # 세 번째 알림: /home/admin/tools/mimi.exe
     rec = to_record(_alerts()[2], _cfg())

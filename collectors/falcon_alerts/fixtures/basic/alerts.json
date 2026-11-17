@@ -96,7 +96,7 @@
     },
     "grandparent_details": {
       "filename": "userinit.exe",
-      "cmdline": "C:\\Windows\\System32\\userinit.exe",
+      "cmdline": "\\Device\\HarddiskVolume2\\Users\\labuser\\userinit.exe -stub",
       "md5": "gm66gm66gm66gm66gm66gm66gm66gm66",
       "sha256": "g222g222g222g222g222g222g222g222g222g222g222g222g222g222g222g222",
       "process_id": "77660001",
