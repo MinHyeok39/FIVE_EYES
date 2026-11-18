@@ -608,6 +608,9 @@ class TicketStore:
             (mdr_detections if mdr else events).append(event)
         by_key = {event['event_key']: event for event in events}
         ticket.update(soc_close(ticket, history))
+        # Same count as _memos_this_cycle, so the screen can say why 이관·종결 is off before the server refuses it.
+        last_reopen = max((h['id'] for h in history if h['action'] == 'reopen'), default=0)
+        ticket['memos_this_cycle'] = sum(1 for h in history if h['action'] == 'comment' and h['id'] > last_reopen)
         for entry in history:
             entry['text'] = ticket_labels.history_text(entry, by_key)
         return dict(ticket=ticket, events=events, mdr_detections=mdr_detections, mdr_alerts=mdr_alerts, history=history, response_requests=requests,

@@ -194,3 +194,20 @@ def test_block_request_rules_are_unchanged(store):
     tid = started(store)
     ticket = store.add_response_request(tid, 'ip_block', '10.10.10.100', '공격 출발지', False, ACTOR)['ticket']
     assert ticket['status'] == 'response_requested'
+
+
+# ---- 화면용: 상세에 이번 주기 메모 수(서버 검사와 같은 셈)
+
+def test_detail_carries_memos_this_cycle_like_the_server_check(store):
+    tid = started(store)
+    assert store.get(tid)['ticket']['memos_this_cycle'] == 0
+    store.comment(tid, '첫 메모', ACTOR)
+    store.comment(tid, '둘째 메모', ACTOR)
+    assert store.get(tid)['ticket']['memos_this_cycle'] == 2
+    store.patch(tid, dict(verdict='benign'), ACTOR)
+    store.close(tid, '오탐', ACTOR)
+    store.reopen(tid, '재검토', ACTOR)
+    assert store.get(tid)['ticket']['memos_this_cycle'] == 0
+    refused('memo_required', store.close, tid, '다시', ACTOR)
+    store.comment(tid, '재개 뒤 메모', ACTOR)
+    assert store.get(tid)['ticket']['memos_this_cycle'] == 1
