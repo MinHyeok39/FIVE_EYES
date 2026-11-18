@@ -65,3 +65,22 @@ test('필터 상수', () => {
   assert.ok(SEVERITY_FILTER.includes('informational'));
   assert.deepEqual(BLOCKED_FILTER.map(([k]) => k), ['all', 'true', 'false']);
 });
+
+// N3-5: MDR 표 글자 버튼 폭. 공용 규칙(이벤트 표 ↗ 아이콘 22px)은 그대로 두고 mdr.css에서만 푼다.
+test('MDR 글자 버튼은 mdr.css에서만 폭을 풀고 공용 style.css의 22px 규칙은 그대로', async () => {
+  const {readFileSync} = await import('node:fs');
+  const mdr = readFileSync(new URL('../src/styles/mdr.css', import.meta.url), 'utf8');
+  const common = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const rule = selector => {
+    const at = mdr.indexOf(selector + ' {');
+    assert.ok(at >= 0, `${selector} 규칙이 mdr.css에 있어야 함`);
+    return mdr.slice(at, mdr.indexOf('}', at));
+  };
+  const sha = rule('.event-table td button.sha-copy');
+  assert.match(sha, /width: auto/);
+  assert.match(sha, /white-space: nowrap/);
+  const detail = rule('.event-table td button.link-btn');
+  assert.match(detail, /width: auto/);
+  assert.match(detail, /min-height: 26px/);
+  assert.ok(common.includes('.event-table td button { width: 22px; min-height: 22px; }'), '공용 아이콘 버튼 규칙은 바꾸지 않음');
+});
