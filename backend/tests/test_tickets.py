@@ -110,6 +110,9 @@ def at_status(c, status, verdict='true_positive'):
         return tid
     assert post(c, tid, 'status', status='investigating').status_code == 200
     assert patch(c, tid, verdict=verdict).status_code == 200
+    # 단계 잠금(D3): 이관은 공격 결과·권고 조치·근거 메모, 종결은 근거 메모가 저장돼 있어야 한다.
+    assert patch(c, tid, attack_success='attempted', recommendation='출발지 차단 유지').status_code == 200
+    assert post(c, tid, 'comments', text='근거: 시험 준비 메모').status_code == 200
     if status == 'response_requested':
         assert post(c, tid, 'response-requests', target=KALI, reason='공격 출발지').status_code == 201
     if status == 'escalated':
@@ -554,7 +557,7 @@ def test_cross_origin_write_is_403(api, headers):
 
 
 def test_same_origin_write_is_accepted(api):
-    tid = create(api)
+    tid = at_status(api, 'investigating')  # 단계 잠금: 메모는 분석 시작 뒤
     r = api.post(f'/api/tickets/{tid}/comments', headers={**WRITE, 'Origin': 'http://testserver', 'Sec-Fetch-Site': 'same-origin'}, json=dict(text='x'))
     assert r.status_code == 200
 
@@ -577,7 +580,7 @@ def test_demo_mode_records_nothing(api, monkeypatch):
 # ---- history
 
 def test_full_walk_is_all_in_history_with_actor_and_time(api):
-    tid = create(api)
+    tid = create(api, recommendation='출발지 차단 유지')  # 단계 잠금: 이관에 권고 조치 필요(생성 때 넣어 이력 불변)
     post(api, tid, 'status', status='investigating', note='확인 시작')
     patch(api, tid, verdict='true_positive', attack_success='blocked', title='SQLi 차단')
     post(api, tid, 'comments', text='메모')
@@ -706,8 +709,12 @@ def test_report_overview_has_first_detection_and_time_to_ticket(api):
 
 
 def test_report_history_reads_as_korean_like_the_timeline(api):
-    tid = at_status(api, 'investigating')
+    # 단계 잠금: at_status가 공격 결과를 미리 채우므로 같은 순서를 직접 밟는다(권고 조치는 생성 때, 근거 메모 1건 추가).
+    tid = create(api, recommendation='출발지 차단 유지')
+    post(api, tid, 'status', status='investigating')
+    patch(api, tid, verdict='true_positive')
     patch(api, tid, attack_success='blocked', severity='low')
+    post(api, tid, 'comments', text='근거 메모')
     post(api, tid, 'response-requests', target=KALI, reason='공격 출발지')
     post(api, tid, 'escalate', reason='판단 요청')
     text = report(api, tid).text
@@ -869,6 +876,7 @@ def test_a_reply_cannot_add_a_section_to_the_report(api):
 def test_pdf_shows_markup_in_values_as_text_and_every_page_has_header_and_number(api):
     api.splunk.rows[0] = row(0, raw='<para>&amp;<script>alert(1)</script> ' + 'x' * 3000)
     tid = create(api, summary='<font color="red">빨강</font> <br/> &')
+    post(api, tid, 'status', status='investigating')  # 단계 잠금: 메모는 분석 시작 뒤
     for n in range(1, 40):
         post(api, tid, 'comments', text=f'메모 {n} ' * 30)
     content = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content
@@ -882,6 +890,7 @@ def test_pdf_shows_markup_in_values_as_text_and_every_page_has_header_and_number
 
 def test_pdf_long_history_table_repeats_its_head(api):
     tid = create(api)
+    post(api, tid, 'status', status='investigating')  # 단계 잠금: 메모는 분석 시작 뒤
     for n in range(120):
         post(api, tid, 'comments', text=f'메모 {n}')
     pages = pdf_text(api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH).content)
@@ -1170,6 +1179,7 @@ def test_new_escalation_starts_over_and_history_keeps_the_old_one(api):
     assert escalations(api)['rows'][0]['stage'] == 'closed'
     post(api, tid, 'reopen', reason='추가 경보')
     assert detail(api, tid)['escalation'] is None and escalations(api)['rows'] == []  # reopened: not an escalation now
+    post(api, tid, 'comments', text='재개 뒤 근거')  # 단계 잠금(D4): 재개 뒤 이관에는 새 메모 필요
     post(api, tid, 'escalate', reason='다시')
     d = detail(api, tid)
     t = d['ticket']
@@ -1318,7 +1328,8 @@ def test_list_counts_open_block_requests(api):
     # 이관하면서 처리 대기(requested) 차단 요청이 남은 티켓 (T-9). 이관은 열린 요청이 있어도 막지 않는다.
     waiting_req = create(api)
     post(api, waiting_req, 'status', status='investigating')
-    patch(api, waiting_req, verdict='true_positive')
+    patch(api, waiting_req, verdict='true_positive', attack_success='attempted', recommendation='출발지 차단')  # 단계 잠금: 이관 필수 항목
+    post(api, waiting_req, 'comments', text='근거 메모')
     post(api, waiting_req, 'response-requests', target=KALI, reason='출발지 차단')
     assert post(api, waiting_req, 'escalate', reason='이관').status_code == 200
     no_req = at_status(api, 'escalated')  # escalated, 요청 없음
