@@ -50,6 +50,9 @@ TRANSITIONS = {
     'closed': {'investigating'},
 }
 PATCH_FIELDS = ('title', 'summary', 'severity', 'verdict', 'assignee', 'attack_success', 'recommendation')
+# Stage lock (2026-11-18 decisions D1·D2): in 'new' only [분석 시작], the basic fields (title, summary, severity, assignee) and
+# evidence are open. The analysis fields below and memos wait for the start; the screen disables them the same way.
+ANALYSIS_FIELDS = ('verdict', 'attack_success', 'recommendation')
 
 # Sub-steps of an escalation, in the order the screen groups them.
 ESCALATION_STAGES = ('ack_wait', 'acked', 'replied', 'closed')
@@ -264,6 +267,22 @@ def _need_text(value, message):
 def _require_transition(current, target):
     if target not in TRANSITIONS[current]:
         raise TicketError(409, f"'{STATUS_LABELS[current]}' 상태에서 '{STATUS_LABELS[target]}'(으)로 바꿀 수 없습니다", 'invalid_transition')
+
+
+def _require_started(ticket, what):
+    if ticket['status'] == 'new':
+        raise TicketError(409, f'분석을 시작한 뒤 {what}', 'not_started')
+
+
+def _memos_this_cycle(conn, ticket_id):
+    """Memos since the last reopen, or since creation if never reopened (decision D4): a re-close needs new grounds."""
+    last_reopen = conn.execute("SELECT COALESCE(MAX(id), 0) FROM ticket_history WHERE ticket_id=? AND action='reopen'", (ticket_id,)).fetchone()[0]
+    return conn.execute("SELECT COUNT(*) FROM ticket_history WHERE ticket_id=? AND action='comment' AND id>?", (ticket_id, last_reopen)).fetchone()[0]
+
+
+def _require_memo(conn, ticket_id, step):
+    if not _memos_this_cycle(conn, ticket_id):
+        raise TicketError(409, f'근거 메모를 1건 이상 저장한 뒤 {step}할 수 있습니다', 'memo_required')
 
 
 def _seconds(earlier, later):
@@ -695,6 +714,8 @@ class TicketStore:
             if ticket['status'] == 'closed':
                 raise TicketError(409, '종결된 티켓은 메모만 추가할 수 있습니다. 먼저 재개하세요', 'closed')
             changed = {k: v for k, v in changes.items() if k in PATCH_FIELDS and v != ticket[k]}
+            if any(k in changed for k in ANALYSIS_FIELDS):
+                _require_started(ticket, '판정·공격 결과·권고 조치를 입력할 수 있습니다')
             if 'verdict' in changed and ticket['status'] == 'escalated':
                 raise TicketError(409, 'CERT 이관 중에는 판정을 바꿀 수 없습니다', 'verdict_locked')
             if changed:
@@ -718,7 +739,12 @@ class TicketStore:
     def comment(self, ticket_id, text, actor):
         at = now_kst()
         with self._write() as conn:
-            self._ticket(conn, ticket_id)
+            ticket = self._ticket(conn, ticket_id)
+            _require_started(ticket, '메모를 남길 수 있습니다')
+            # Decision D6: the same text as the ticket's last memo is refused whatever the time between them.
+            last = conn.execute("SELECT note FROM ticket_history WHERE ticket_id=? AND action='comment' ORDER BY id DESC LIMIT 1", (ticket_id,)).fetchone()
+            if last and (last['note'] or '').strip() == (text or '').strip():
+                raise TicketError(409, '직전 메모와 같은 내용입니다', 'duplicate_comment')
             self._update(conn, ticket_id, at)
             self._log(conn, ticket_id, at, actor, 'comment', note=text)
         return self.get(ticket_id)
@@ -771,6 +797,12 @@ class TicketStore:
             _require_transition(ticket['status'], 'escalated')
             if ticket['verdict'] != 'true_positive':
                 raise TicketError(409, '정탐으로 판정한 티켓만 이관할 수 있습니다', 'verdict_required')
+            # The CERT report carries these two as saved (decision D3).
+            if ticket['attack_success'] == 'unknown':
+                raise TicketError(409, "공격 결과('모름' 제외)를 저장한 뒤 이관할 수 있습니다", 'attack_result_required')
+            if not (ticket['recommendation'] or '').strip():
+                raise TicketError(409, '권고 조치를 저장한 뒤 이관할 수 있습니다', 'recommendation_required')
+            _require_memo(conn, ticket_id, '이관')
             text = _need_text(reason, '이관 사유를 입력하세요')
             # A new escalation starts over; what an earlier one received stays in the history.
             self._update(conn, ticket_id, at, status='escalated', escalation_reason=text, escalated_at=at,
@@ -813,6 +845,7 @@ class TicketStore:
             _require_transition(ticket['status'], 'closed')
             if ticket['verdict'] == 'pending':
                 raise TicketError(409, '판정 없이 종결할 수 없습니다', 'verdict_required')
+            _require_memo(conn, ticket_id, '종결')
             text = _need_text(reason, '종결 사유를 입력하세요')
             open_requests = conn.execute("SELECT COUNT(*) FROM response_requests WHERE ticket_id=? AND status='requested'", (ticket_id,)).fetchone()[0]
             if open_requests:
