@@ -246,10 +246,12 @@ export function ticketRules(ticket, requests, unsaved = '') {
     analysisBlock: notStarted ? START_FIRST : '',
     memoBlock: notStarted ? START_FIRST : '',
     requestBlock: notStarted || (closed ? closedNote : ''),
-    escalateBlock: notStarted || (closed ? closedNote : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다'
-      : missing.length ? `이관 전에 저장할 것: ${missing.join(', ')}` : saveFirst),
-    closeBlock: notStarted || (closed ? '이미 종결되었습니다' : verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다`
-      : memoMissing || saveFirst),
+    // 저장 안 한 변경이 있으면 그것을 먼저 말한다: 저장된 값으로만 판단하므로, 판정을 바꾸고 저장하지 않았는데
+    // "판정을 먼저 입력하세요"가 나오면 헷갈린다(팀장 점검 11/18). 분석 시작 전·종결·이관 상태가 그보다 앞선다.
+    escalateBlock: notStarted || (closed ? closedNote : status === 'escalated' ? '이미 이관되었습니다' : saveFirst
+      || (verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다' : missing.length ? `이관 전에 저장할 것: ${missing.join(', ')}` : '')),
+    closeBlock: notStarted || (closed ? '이미 종결되었습니다' : saveFirst
+      || (verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다` : memoMissing)),
     canReopen: closed,
   };
 }
@@ -261,6 +263,9 @@ export function lastMemo(history) {
   }
   return null;
 }
+
+// 판정 패널의 [저장]은 판정·공격 결과·권고 조치와 메모를 함께 저장하므로, 같은 메모 하나 때문에 판정 변경도 막힌다는 점을 말한다.
+export const SAME_MEMO_NOTE = '직전 메모와 같은 내용입니다. 메모를 지우거나 고친 뒤 저장하세요 — 이 [저장]은 판정·공격 결과·권고 조치 변경도 함께 저장합니다.';
 
 export const sameAsLastMemo = (history, text) => {
   const last = lastMemo(history);

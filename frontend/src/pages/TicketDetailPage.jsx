@@ -10,7 +10,7 @@ import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
-import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
+import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
         ticketErrorText, ticketRules} from '../lib/tickets';
 import '../styles/tickets.css';
 import {evidenceEmptyNotice} from '../lib/mdr';
@@ -109,7 +109,7 @@ function VerdictPanel({ticket, history, rules, run, onDirty}) {
         <label className="form-field">권고 조치 <span className="muted">이관 보고서에 들어갑니다</span><textarea rows={2} disabled={!rules.editable || locked || saving} maxLength={4000} value={recommendation} onChange={e => setRecommendation(e.target.value)} /></label>
         <label className="form-field">근거 메모<textarea rows={2} maxLength={4000} disabled={Boolean(rules.memoBlock) || saving} value={memo} onChange={e => setMemo(e.target.value)}
           placeholder={rules.memoBlock ? '분석 시작 후 입력' : rules.editable ? '판정 근거를 남깁니다' : '종결된 티켓에는 메모만 추가할 수 있습니다'} /></label>
-        {same && <p className="form-note block-reason" role="note">직전 메모와 같은 내용입니다. 저장하지 않습니다.</p>}
+        {same && <p className="form-note block-reason" role="note">{SAME_MEMO_NOTE}</p>}
         {memoError && <p className="form-note block-reason" role="alert">{memoError}</p>}
         <div className="form-actions"><button className="primary" disabled={saving || locked || same || (!hasChanges && !memo.trim())}>{saving ? '저장 중…' : '저장'}</button></div>
       </form>

@@ -108,3 +108,27 @@ test('CERT 이관 카드: 버튼이 꺼진 이유를 바로 아래에 보인다'
   assert.ok(!open.includes('이관 불가'));
   assert.doesNotMatch(open, /<button[^>]*disabled[^>]*>CERT 이관/);
 });
+
+// ---- 화면 점검 뒤 수정(11/18): 저장 안 한 변경을 먼저, 같은 메모 안내 문구
+test('저장 안 한 변경이 있으면 이관·종결 안내에서 그것을 먼저 말한다(분석 시작 전·종결·이관 상태보다는 뒤)', async () => {
+  const {ticketRules} = await import('../src/lib/tickets.js');
+  const save = '저장하지 않은 변경이 있습니다(판정) — 저장 후 진행하세요';
+  // 판정을 바꾸고 저장하지 않음: 저장된 판정은 아직 '확인 중'이지만 "판정을 먼저 입력하세요"가 아니라 저장 안내
+  assert.equal(ticketRules(ready({verdict: 'pending'}), [], '판정').closeBlock, save);
+  assert.equal(ticketRules(ready({verdict: 'pending'}), [], '판정').escalateBlock, save);
+  assert.equal(ticketRules(ready({memos_this_cycle: 0, attack_success: 'unknown'}), [], '판정').escalateBlock, save);
+  assert.equal(ticketRules(ready({memos_this_cycle: 0}), [{status: 'requested'}], '판정').closeBlock, save);
+  // 더 앞서는 상태
+  assert.match(ticketRules({...ready(), status: 'new'}, [], '기본 정보').closeBlock, /분석을 시작/);
+  assert.match(ticketRules(ready({status: 'closed'}), [], '판정').closeBlock, /이미 종결/);
+  assert.match(ticketRules(ready({status: 'escalated'}), [], '판정').escalateBlock, /이미 이관/);
+  // 저장 안 한 변경이 없으면 기존 이유 그대로
+  assert.match(ticketRules(ready({verdict: 'pending'}), []).closeBlock, /판정을 먼저/);
+});
+
+test('같은 메모 때문에 [저장]이 막히면 메모를 고치라고, 판정 변경도 함께 막힌다는 점을 말한다', async () => {
+  const {SAME_MEMO_NOTE} = await import('../src/lib/tickets.js');
+  assert.match(SAME_MEMO_NOTE, /메모를 지우거나 고친 뒤 저장하세요/);
+  assert.match(SAME_MEMO_NOTE, /판정/);
+  assert.ok(read('../src/pages/TicketDetailPage.jsx').includes('{SAME_MEMO_NOTE}'));
+});
