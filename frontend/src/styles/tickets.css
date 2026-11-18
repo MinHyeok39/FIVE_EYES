@@ -1,0 +1,18 @@
+/* 티켓 단계 잠금(2026-11-18): 티켓 상세 전용. 공용 style.css와 분리해 콘솔 세션과의 충돌을 줄인다.
+   색·간격·반경은 tokens.css 변수만 쓴다(새 토큰 없음). TicketDetailPage.jsx에서 가져온다. */
+
+/* 버튼이 꺼진 이유 — 버튼 바로 위·아래에 */
+.block-reason { color: #e2a23b; }
+/* 접수 상태: 분석 시작 전 안내 */
+.stage-lock-note { margin-bottom: 8px; padding: 6px 10px; border: 1px solid var(--sep); border-radius: var(--radius); color: var(--text-2); }
+
+/* D7: 종결 티켓 맨 위 상태 띠 — 재개 위치로 안내 */
+.ticket-closed-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  margin-bottom: 14px; padding: 10px 14px;
+  border: 1px solid var(--panel-border); border-left: 3px solid var(--accent); border-radius: var(--radius);
+  background: var(--panel-bg); color: var(--text-1); font-size: 13px;
+}
+.ticket-closed-banner .closed-reason { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-closed-banner .closed-guide { color: var(--text-2); }
+.ticket-closed-banner button { min-height: 28px; margin-left: auto; padding: 0 10px; font-size: 12px; }

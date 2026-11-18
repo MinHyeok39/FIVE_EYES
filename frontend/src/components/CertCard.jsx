@@ -76,6 +76,8 @@ function BeforeCard({ticket, rules, reload}) {
   return (
     <Panel title="CERT 이관" action={action} className="cert-card">
       <p className="form-note">{certGuide(ticket)}</p>
+      {/* 단계 잠금: 버튼이 꺼진 이유를 바로 아래에(빠진 저장 항목·저장 안 한 변경 포함). */}
+      {rules.escalateBlock && <p className="form-note block-reason" role="note">이관 불가: {rules.escalateBlock}</p>}
       {ticket.escalated_at && <p className="form-note">이전 이관 기록은 타임라인을 참고하세요</p>}
       {confirming && <EscalateDialog ticket={ticket} reason={reason} setReason={setReason} onClose={close} />}
     </Panel>

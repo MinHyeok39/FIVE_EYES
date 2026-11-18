@@ -213,21 +213,65 @@ export function reachedStages(ticket, history) {
   return reached;
 }
 
-/** What the screen offers, with the reason when not. The backend enforces the same rules. */
-export function ticketRules(ticket, requests) {
+// Stage lock (2026-11-18 D1·D3·D4·D6): the same rules the server enforces with 409, said before the click.
+export const START_FIRST = '분석 시작 후 입력할 수 있습니다 — 위의 [분석 시작]을 먼저 누르세요';
+
+/** What escalation still needs, all as saved (the server checks the stored ticket, not the form). */
+export function escalationMissing(ticket) {
+  const missing = [];
+  if (!ticket.attack_success || ticket.attack_success === 'unknown') missing.push("공격 결과('미확인' 제외)");
+  if (!(ticket.recommendation || '').trim()) missing.push('권고 조치');
+  if (!Number(ticket.memos_this_cycle)) missing.push('근거 메모 1건');
+  return missing;
+}
+
+/** What the screen offers, with the reason when not. The backend enforces the same rules.
+ *  unsaved: names of panels holding changes not saved yet ('판정', '기본 정보'); 이관·종결 wait for them to be saved. */
+export function ticketRules(ticket, requests, unsaved = '') {
   const {status, verdict} = ticket;
   const open = requests.filter(r => r.status === 'requested').length;
   const notStarted = status === 'new' ? '먼저 분석을 시작하세요' : '';
   const closed = status === 'closed';
   // A ticket closed after escalation reads as CERT 완료 (P6-8 T-3), not 종결; one closed without escalation stays 종결.
   const closedNote = ticket.soc_close_kind === 'escalated' ? 'CERT 완료된 티켓입니다' : '종결된 티켓입니다';
+  const missing = escalationMissing(ticket);
+  // The memo count restarts at a reopen (D4), so a re-close needs a new memo.
+  const memoMissing = Number(ticket.memos_this_cycle) ? '' : '종결 전에 저장할 것: 근거 메모 1건';
+  const saveFirst = unsaved ? `저장하지 않은 변경이 있습니다(${unsaved}) — 저장 후 진행하세요` : '';
   return {
     canStart: status === 'new',
     editable: !closed,
     verdictLocked: status === 'escalated',
+    // 판정·공격 결과·권고 조치와 메모는 분석 시작 뒤(D1). 종결 뒤 메모는 지금처럼 남길 수 있다.
+    analysisBlock: notStarted ? START_FIRST : '',
+    memoBlock: notStarted ? START_FIRST : '',
     requestBlock: notStarted || (closed ? closedNote : ''),
-    escalateBlock: notStarted || (closed ? closedNote : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다' : ''),
-    closeBlock: notStarted || (closed ? '이미 종결되었습니다' : verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다` : ''),
+    escalateBlock: notStarted || (closed ? closedNote : status === 'escalated' ? '이미 이관되었습니다' : verdict !== 'true_positive' ? '정탐으로 판정해야 이관할 수 있습니다'
+      : missing.length ? `이관 전에 저장할 것: ${missing.join(', ')}` : saveFirst),
+    closeBlock: notStarted || (closed ? '이미 종결되었습니다' : verdict === 'pending' ? '판정을 먼저 입력하세요' : open ? `처리 결과가 없는 차단 요청이 ${open}건 있습니다`
+      : memoMissing || saveFirst),
     canReopen: closed,
   };
 }
+
+/** The ticket's last memo text, or null. The server refuses the same text again (409 duplicate_comment, D6). */
+export function lastMemo(history) {
+  for (let i = (history || []).length - 1; i >= 0; i--) {
+    if (history[i].action === 'comment') return history[i].note ?? '';
+  }
+  return null;
+}
+
+export const sameAsLastMemo = (history, text) => {
+  const last = lastMemo(history);
+  return Boolean((text || '').trim()) && last !== null && last.trim() === text.trim();
+};
+
+// 409 codes of the stage lock, in words that say what to do. Other refusals keep the server's own Korean message.
+const TICKET_ERRORS = {
+  not_started: '분석을 시작한 뒤 입력할 수 있습니다. 먼저 [분석 시작]을 누르세요.',
+  duplicate_comment: '직전 메모와 같은 내용이라 저장하지 않았습니다.',
+  attack_result_required: "공격 결과('미확인' 제외)를 저장한 뒤 이관할 수 있습니다.",
+  recommendation_required: '권고 조치를 저장한 뒤 이관할 수 있습니다.',
+};
+export const ticketErrorText = err => TICKET_ERRORS[err?.code] || err?.message || '요청을 처리하지 못했습니다';
