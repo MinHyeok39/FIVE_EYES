@@ -44,6 +44,20 @@ export function kstStamp(epoch) {
   return Number.isNaN(d.getTime()) ? '—' : d.toISOString().slice(0, 19).replace('T', ' ');
 }
 
+/** N3-5: 탐지 상세 "기존 티켓에 추가" 목록의 묶음. MDR 진행 중 → 네트워크 진행 중 → 종결 순.
+ *  묶음 안은 받은 순서(서버의 최근 갱신 순) 그대로. 종결은 고를 수 없다(서버도 409 closed, 재개 후 추가).
+ *  source가 'mdr'이 아니면 네트워크로 본다. 빈 묶음은 빼고 돌려준다. */
+export function attachGroups(rows) {
+  const list = rows || [];
+  const open = list.filter(t => t.status !== 'closed');
+  return [
+    {key: 'mdr', label: 'MDR 티켓 · 진행 중', disabled: false, rows: open.filter(t => t.source === 'mdr')},
+    {key: 'network', label: '네트워크 티켓 · 진행 중', disabled: false, rows: open.filter(t => t.source !== 'mdr')},
+    {key: 'closed', label: '종결 · 재개 후 추가', disabled: true, rows: list.filter(t => t.status === 'closed')},
+  ].filter(g => g.rows.length);
+}
+export const ATTACH_CLOSED_NOTE = '종결 티켓은 티켓 상세 아래쪽 "종결됨" 패널에서 재개한 뒤 추가할 수 있습니다.';
+
 /** 콘솔식 기본 탐지명 '<tactic> via <technique>'(예: Malware via Malicious File). 없으면 API name. */
 export function detectionLabel(row) {
   const t = (row.tactic || '').trim(), k = (row.technique || '').trim();

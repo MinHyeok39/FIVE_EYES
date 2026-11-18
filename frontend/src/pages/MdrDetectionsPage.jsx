@@ -8,8 +8,8 @@ import {num} from '../lib/format';
 import {navigate} from '../lib/router';
 import {STATUSES, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
-import {BLOCKED_FILTER, HOST, PAGE, RANGES, RANGE_KEYS, SEVERITY_FILTER, TACTIC_MAX,
-        blockedLabel, detectionLabel, isBlocked, kstStamp, sevColor, sevLabel} from '../lib/mdrDetections';
+import {ATTACH_CLOSED_NOTE, BLOCKED_FILTER, HOST, PAGE, RANGES, RANGE_KEYS, SEVERITY_FILTER, TACTIC_MAX,
+        attachGroups, blockedLabel, detectionLabel, isBlocked, kstStamp, sevColor, sevLabel} from '../lib/mdrDetections';
 
 const MDR_PATH = '/console/mdr';
 const RANGE_LABEL = Object.fromEntries(RANGES);
@@ -43,17 +43,23 @@ function AttachExisting({detectionKey, auth, showToast, onDone}) {
       setBusy(false);
     }
   }
+  const groups = attachGroups(tickets.data?.rows);
   return (
     <form className="mdr-attach-form" onSubmit={submit}>
+      {groups.some(g => g.disabled) && <p className="form-note mdr-attach-note">{ATTACH_CLOSED_NOTE}</p>}
       <label>기존 티켓에 추가
         <select aria-label="티켓 선택" value={pick} onChange={e => setPick(e.target.value)}>
           <option value="">티켓 선택…</option>
           {/* 추가 거부 기준은 백엔드와 동일: 종결(status=closed)만 비활성. 그 외 상태(접수·분석·대응·CERT 이관)는 선택 가능.
-              실제 상태 라벨을 함께 보여 종결과 'CERT 이관'이 헷갈리지 않게 한다. */}
-          {(tickets.data?.rows || []).map(t => (
-            <option key={t.id} value={t.id} disabled={t.status === 'closed'}>
-              {t.id} · {STATUSES[t.status]?.label || t.status}{t.status === 'closed' ? ' (종결 — 재개 후 추가)' : ''} · {t.title?.slice(0, 36)}
-            </option>
+              실제 상태 라벨을 함께 보여 종결과 'CERT 이관'이 헷갈리지 않게 한다. 묶음 순서는 lib attachGroups. */}
+          {groups.map(g => (
+            <optgroup key={g.key} label={g.label} disabled={g.disabled}>
+              {g.rows.map(t => (
+                <option key={t.id} value={t.id} disabled={g.disabled}>
+                  {t.id} · {STATUSES[t.status]?.label || t.status} · {t.title?.slice(0, 36)}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </label>

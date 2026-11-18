@@ -89,6 +89,8 @@
 .mdr-detail-actions { margin-top: 12px; gap: 8px; align-items: center; }
 .mdr-attach-form { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .mdr-attach-form label { display: flex; gap: 6px; align-items: center; color: var(--text-2); font-size: 13px; }
+/* N3-5: 종결 티켓이 목록에 있을 때만 보이는 안내. 폼이 flex-wrap이라 한 줄을 다 차지하게 한다. */
+.mdr-attach-note { flex-basis: 100%; margin: 0; }
 
 /* 검증/비검증 구분 배지 */
 .mdr-section { margin-bottom: 14px; }

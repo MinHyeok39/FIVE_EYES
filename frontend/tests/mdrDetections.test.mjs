@@ -84,3 +84,30 @@ test('MDR 글자 버튼은 mdr.css에서만 폭을 풀고 공용 style.css의 22
   assert.match(detail, /min-height: 26px/);
   assert.ok(common.includes('.event-table td button { width: 22px; min-height: 22px; }'), '공용 아이콘 버튼 규칙은 바꾸지 않음');
 });
+
+// N3-5: "기존 티켓에 추가" 목록 묶음
+test('추가 목록은 MDR 진행 중 → 네트워크 진행 중 → 종결 순, 종결만 고를 수 없음', async () => {
+  const {attachGroups, ATTACH_CLOSED_NOTE} = await import('../src/lib/mdrDetections.js');
+  const rows = [  // 서버 순서(최근 갱신 순)
+    {id: 'FE-5', status: 'closed', source: 'mdr'},
+    {id: 'FE-4', status: 'investigating', source: 'network'},
+    {id: 'FE-3', status: 'new', source: 'mdr'},
+    {id: 'FE-2', status: 'escalated', source: 'mdr'},
+    {id: 'FE-1', status: 'closed', source: 'network'},
+    {id: 'FE-0', status: 'response_requested'},  // source 없음 → 네트워크
+  ];
+  const groups = attachGroups(rows);
+  assert.deepEqual(groups.map(g => g.key), ['mdr', 'network', 'closed']);
+  assert.deepEqual(groups.map(g => g.rows.map(t => t.id)), [['FE-3', 'FE-2'], ['FE-4', 'FE-0'], ['FE-5', 'FE-1']]);
+  assert.deepEqual(groups.map(g => g.disabled), [false, false, true]);
+  assert.equal(groups.flatMap(g => g.rows).length, rows.length);  // 빠지는 티켓 없음
+  assert.match(ATTACH_CLOSED_NOTE, /재개/);
+});
+
+test('추가 목록: 빈 묶음은 빠지고, 목록이 없으면 빈 배열', async () => {
+  const {attachGroups} = await import('../src/lib/mdrDetections.js');
+  assert.deepEqual(attachGroups(undefined), []);
+  assert.deepEqual(attachGroups([]), []);
+  assert.deepEqual(attachGroups([{id: 'FE-1', status: 'closed', source: 'mdr'}]).map(g => g.key), ['closed']);
+  assert.deepEqual(attachGroups([{id: 'FE-1', status: 'new', source: 'mdr'}]).map(g => g.key), ['mdr']);
+});
