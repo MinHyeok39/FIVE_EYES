@@ -282,6 +282,20 @@ def test_nat_unknown_is_never_an_attacker_or_other_source():
     assert view['nat_unknown']['events'] == 68 and view['nat_unknown']['ips'] == ['192.168.20.1']
 
 
+def test_normal_user_vm_label_comes_from_config_in_events_and_other_sources():
+    # J3 normal-traffic VM (attackers.yaml known_hosts): only the label changes, it stays out of the attack counts.
+    ip = '10.10.10.102'
+    label = RULES.known_hosts[ip]
+    assert label == '정상 사용자(J3)' and classify_source(ip, 1) == ('other', 'known_host') and ip in NORMALIZE
+    passed = fw_row(n_src=ip, src_class='known_host', attacker_id='other', n_action='pass', n_dport='80', count='4')
+    event = analytics.decorate(passed)
+    assert event['src_label'] == label and f'{label} {ip}' in event['summary']
+    view = analytics.attackers_view([], [], [passed], analytics.nat_estimates([]), 100)
+    assert [(o['ip'], o['label'], o['count']) for o in view['other_sources']] == [(ip, label, 4)]
+    card = analytics.kpi([passed], [], Filters(), analytics.nat_estimates([]))['cards']
+    assert card['attack_attempts']['value'] == 0 and card['active_attacker_ips']['value'] == 0
+
+
 # KPI and funnel
 def test_attack_attempt_means_aimed_at_the_victim():
     dns = fw_row(to_victim='0', count='7687')
