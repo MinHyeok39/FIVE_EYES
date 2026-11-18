@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {fileNameFrom} from '../src/api.js';
 import {ESCALATION_STAGES, certBadge, certCardMode, certGuide, certProgress, durationText, elapsedText, eventDefaults, kstText, newResponseDraft, nextMenuIndex, reachedStages, recordHref, reportName, reportUrl, requestSummary, responseBlock, responseBody, stageNote, ticketRules} from '../src/lib/tickets.js';
 
-const ticket = (status, verdict = 'pending') => ({status, verdict});
+// 단계 잠금(2026-11-18): 이관·종결이 요구하는 저장 항목(공격 결과·권고 조치·이번 주기 메모)을 갖춘 티켓으로 준비한다.
+const ticket = (status, verdict = 'pending') => ({status, verdict, attack_success: 'attempted', recommendation: '출발지 차단', memos_this_cycle: 1});
 
 test('no closed ticket is no record, never zero', () => {
   assert.equal(durationText(null), '기록 없음');
