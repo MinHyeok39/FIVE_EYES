@@ -62,6 +62,8 @@ ANALYSIS_FIELDS = ('verdict', 'attack_success', 'recommendation')
 ASSIGNEE_ROSTER_FILE = 'assignees.yaml'
 ASSIGNEE_ROSTER_MAX = 50
 ASSIGNEE_MAX = 64
+# D8 (2026-11-19): at most this many possible duplicate tickets are shown before a new MDR ticket.
+MDR_SIMILAR_MAX = 10
 
 # Sub-steps of an escalation, in the order the screen groups them.
 ESCALATION_STAGES = ('ack_wait', 'acked', 'replied', 'closed')
@@ -312,6 +314,11 @@ def parse_assignee_roster(text):
     if len(set(names)) != len(names):
         raise ValueError('같은 이름이 두 번 있습니다')
     return names
+
+
+def mdr_similar_key(hostname, label):
+    """D8 duplicate test: the same host (Windows names ignore case) and the same console-style detection name."""
+    return ((hostname or '').strip().casefold(), (label or '').strip().casefold())
 
 
 def _seconds(earlier, later):
@@ -638,6 +645,46 @@ class TicketStore:
                 raise TicketError(409, '이미 이 티켓에 있는 단말 탐지입니다', 'already_attached')
             self._update(conn, ticket_id, at)
         return self.get(ticket_id)
+
+    def tickets_for_mdr_keys(self, detection_keys):
+        """D8: the tickets each endpoint detection is already on, {detection_key: [{id, status, title}]}, one query.
+        Any ticket and any status: the server refuses the same detection on a second ticket (on_other_ticket) either way."""
+        keys = list(dict.fromkeys(k for k in detection_keys if k))
+        if not keys:
+            return {}
+        marks = ','.join('?' * len(keys))
+        with self._read() as conn:
+            rows = conn.execute(
+                f'SELECT e.event_key, t.id, t.status, t.title FROM ticket_events e JOIN tickets t ON t.id=e.ticket_id'
+                f' WHERE e.event_key IN ({marks}) ORDER BY t.created_at, t.id', [MDR_KEY_PREFIX + k for k in keys]).fetchall()
+        found = {}
+        for row in rows:
+            found.setdefault(row['event_key'][len(MDR_KEY_PREFIX):], []).append(dict(id=row['id'], status=row['status'], title=row['title']))
+        return found
+
+    def similar_mdr_tickets(self, detection, days):
+        """D8: MDR tickets made from another verified detection (ticket_events, source 'mdr') of the same host and the same
+        console-style detection name, whose detection time is at most `days` before this one's or later. Any status.
+        Analyst-entered detections (ticket_mdr_alerts, the MDR-1 path) are not compared. detection is a snapshot_mdr_detection."""
+        detail = json.loads(detection['detail_json'])
+        want = mdr_similar_key(detail.get('hostname'), mdr_detection_label(detail.get('tactic'), detail.get('technique'), detail.get('detection_name')))
+        since = (datetime.fromisoformat(detection['event_time']) - timedelta(days=days)).isoformat(timespec='seconds')
+        with self._read() as conn:
+            rows = conn.execute(
+                'SELECT e.ticket_id, e.event_time, e.detail_json, t.status, t.title, t.updated_at FROM ticket_events e'
+                ' JOIN tickets t ON t.id=e.ticket_id WHERE e.event_index=? AND t.source=? AND e.event_time>=? AND e.event_key!=?',
+                (MDR_EVENT_INDEX, 'mdr', since, detection['event_key'])).fetchall()
+        tickets = {}
+        for row in rows:
+            other = json.loads(row['detail_json'] or '{}')
+            if mdr_similar_key(other.get('hostname'), mdr_detection_label(other.get('tactic'), other.get('technique'), other.get('detection_name'))) != want:
+                continue
+            item = tickets.setdefault(row['ticket_id'], dict(id=row['ticket_id'], status=row['status'], title=row['title'],
+                                                             updated_at=row['updated_at'], detections=0, last_detection_time=row['event_time']))
+            item['detections'] += 1
+            item['last_detection_time'] = max(item['last_detection_time'], row['event_time'])
+        ranked = sorted(tickets.values(), key=lambda t: (t['last_detection_time'], t['id']), reverse=True)
+        return ranked[:MDR_SIMILAR_MAX]
 
     def create(self, fields, events, actor):
         at = now_kst()

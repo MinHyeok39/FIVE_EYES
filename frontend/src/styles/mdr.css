@@ -116,3 +116,15 @@
 .mdr-detection-sub { display: block; white-space: normal; color: var(--text-3); font-size: 11px; margin-top: 1px; }
 .mdr-detections-table .mdr-detection, .mdr-table .mdr-detection { max-width: 34ch; white-space: normal; }
 .mdr-recon-note { margin: 0 0 6px; }
+
+/* D8 (2026-11-19): linked tickets and the similar-ticket confirm dialog. Shared style.css stays as it is. */
+.mdr-ticket-cell { white-space: nowrap; }
+.mdr-linked small { margin-left: 2px; }
+.mdr-linked-note { margin: 10px 0 0; }
+.mdr-similar { max-width: 640px; }
+.mdr-similar-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mdr-similar-list li { padding: 8px 10px; border: 1px solid var(--sep); border-radius: var(--radius); }
+.mdr-similar-list li.closed { opacity: 0.75; }
+.mdr-similar-list label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.mdr-similar-list small { display: block; margin: 4px 0 0 24px; }
+.mdr-similar-title { color: var(--text-1); overflow-wrap: anywhere; }

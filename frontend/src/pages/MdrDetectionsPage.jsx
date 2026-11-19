@@ -1,15 +1,16 @@
 import {useEffect, useState} from 'react';
 import {X} from 'lucide-react';
-import {apiSend} from '../api';
+import {api, apiSend} from '../api';
 import Link from '../components/Link';
+import MdrSimilarDialog from '../components/MdrSimilarDialog';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
 import {num} from '../lib/format';
 import {navigate} from '../lib/router';
 import {STATUSES, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
-import {ATTACH_CLOSED_NOTE, BLOCKED_FILTER, HOST, PAGE, RANGES, RANGE_KEYS, SEVERITY_FILTER, TACTIC_MAX,
-        attachGroups, blockedLabel, detectionLabel, isBlocked, kstStamp, sevColor, sevLabel} from '../lib/mdrDetections';
+import {ATTACH_CLOSED_NOTE, BLOCKED_FILTER, HOST, LINKED_NOTE, PAGE, RANGES, RANGE_KEYS, SEVERITY_FILTER, TACTIC_MAX,
+        attachGroups, blockedLabel, createStep, detectionLabel, isBlocked, kstStamp, linkedTickets, linkedText, sevColor, sevLabel} from '../lib/mdrDetections';
 
 const MDR_PATH = '/console/mdr';
 const RANGE_LABEL = Object.fromEntries(RANGES);
@@ -74,18 +75,62 @@ function DetailField({label, value, mono}) {
   return <div className="mdr-detail-field"><dt>{label}</dt><dd className={mono ? 'mono mdr-wrap' : 'mdr-wrap'}>{value}</dd></div>;
 }
 
+/** D8: the tickets a detection is already on, as links. */
+function LinkedTickets({tickets, search}) {
+  return (
+    <span className="mdr-linked">
+      {tickets.map((t, i) => (
+        <span key={t.id}>{i > 0 && ', '}<Link className="mono" to={ticketHref(t.id, search)}>{t.id}</Link> <small className="muted">{STATUSES[t.status]?.label || t.status}</small></span>
+      ))}
+    </span>
+  );
+}
+
 function DetailPanel({row, auth, showToast, search, onClose}) {
   const key = row.detection_key;
   const [busy, setBusy] = useState(false);
   const [attach, setAttach] = useState(false);
   const [linkTo, setLinkTo] = useState(null);
+  const [check, setCheck] = useState(null);   // D8: the similar-ticket answer while its confirm dialog is open
+  const linked = linkedTickets(row);
+  useEffect(() => { setCheck(null); setAttach(false); setLinkTo(null); }, [key]);
+  async function create() {
+    const res = await apiSend('/api/tickets/mdr-detections', auth, 'POST', {detection_keys: [key]});
+    showToast('티켓 생성됨 ' + res.ticket.id);
+    navigate(ticketHref(res.ticket.id, search));
+  }
+  /** D8: ask first for tickets made from another detection of the same host and detection name; none → create at once. */
   async function createTicket() {
     setBusy(true); setLinkTo(null);
     try {
-      const res = await apiSend('/api/tickets/mdr-detections', auth, 'POST', {detection_keys: [key]});
-      showToast('티켓 생성됨 ' + res.ticket.id);
-      navigate(ticketHref(res.ticket.id, search));
+      const answer = await api(`/api/mdr/detections/${key}/similar-tickets`, auth);
+      if (createStep(answer) === 'confirm') setCheck(answer);
+      else await create();
     } catch (err) {
+      setLinkTo(toastAttachError(err, showToast));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createAnyway() {
+    setBusy(true);
+    try {
+      await create();
+    } catch (err) {
+      setCheck(null);
+      setLinkTo(toastAttachError(err, showToast));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addTo(ticketId) {
+    setBusy(true);
+    try {
+      await apiSend(`/api/tickets/${ticketId}/mdr-detections`, auth, 'POST', {detection_keys: [key]});
+      showToast('티켓 ' + ticketId + '에 추가됨');
+      navigate(ticketHref(ticketId, search));
+    } catch (err) {
+      setCheck(null);
       setLinkTo(toastAttachError(err, showToast));
     } finally {
       setBusy(false);
@@ -112,15 +157,22 @@ function DetailPanel({row, auth, showToast, search, onClose}) {
         <DetailField label="부모 명령줄" value={row['parent.cmdline']} mono />
         <DetailField label="SHA256" value={row.file_sha256} mono />
         <DetailField label="detection_key" value={key} mono />
+        {linked.length > 0 && <DetailField label="연결 티켓" value={<LinkedTickets tickets={linked} search={search} />} />}
       </dl>
       <p className="form-hint">명령줄·경로의 사용자 폴더명은 수집기가 ***로 가린 값입니다.</p>
+      {linked.length > 0 && (
+        <p className="form-note block-reason mdr-linked-note" role="note">
+          <Link to={ticketHref(linked[0].id, search)}>{linkedText(linked)}</Link> — {LINKED_NOTE}
+        </p>
+      )}
       <div className="form-actions mdr-detail-actions">
-        <button className="primary" disabled={busy} onClick={createTicket}>티켓 생성</button>
-        <button disabled={busy} onClick={() => setAttach(a => !a)}>기존 티켓에 추가</button>
+        <button className="primary" disabled={busy || linked.length > 0} onClick={createTicket}>{busy && !check ? '확인 중…' : '티켓 생성'}</button>
+        <button disabled={busy || linked.length > 0} onClick={() => setAttach(a => !a)}>기존 티켓에 추가</button>
         {linkTo && <Link className="panel-link" to={ticketHref(linkTo)}>그 티켓 보기 →</Link>}
       </div>
-      {attach && <AttachExisting detectionKey={key} auth={auth} showToast={showToast}
+      {attach && !linked.length && <AttachExisting detectionKey={key} auth={auth} showToast={showToast}
                                  onDone={id => { setAttach(false); navigate(ticketHref(id, search)); }} />}
+      {check && <MdrSimilarDialog check={check} busy={busy} search={search} onAdd={addTo} onCreate={createAnyway} onCancel={() => setCheck(null)} />}
     </Panel>
   );
 }
@@ -188,7 +240,7 @@ export default function MdrDetectionsPage() {
         <Load state={list}>{d => (d.rows.length ? (
           <div className="table-wrap">
             <table className="event-table mdr-detections-table">
-              <thead><tr><th>탐지 시각</th><th>단말</th><th>심각도</th><th>전술</th><th>기법</th><th>탐지명</th><th>차단</th><th></th></tr></thead>
+              <thead><tr><th>탐지 시각</th><th>단말</th><th>심각도</th><th>전술</th><th>기법</th><th>탐지명</th><th>차단</th><th>티켓</th><th></th></tr></thead>
               <tbody>{d.rows.map(r => (
                 <tr key={r.detection_key} className={r.detection_key === selected ? 'selected' : undefined}>
                   <td className="mono">{kstStamp(r._time)}</td>
@@ -200,6 +252,9 @@ export default function MdrDetectionsPage() {
                     {detectionLabel(r)}{r.detection_name && <small className="mdr-detection-sub">{r.detection_name}</small>}
                   </td>
                   <td>{isBlocked(r.blocked) ? '차단' : <span className="muted">탐지만</span>}</td>
+                  <td className="mdr-ticket-cell">{linkedTickets(r).length
+                    ? <Link className="mono" to={ticketHref(linkedTickets(r)[0].id, search)} title={linkedText(linkedTickets(r))}>{linkedTickets(r)[0].id}{linkedTickets(r).length > 1 && <small className="muted"> 외 {linkedTickets(r).length - 1}</small>}</Link>
+                    : <span className="muted">—</span>}</td>
                   <td><button className="link-btn" onClick={() => setSelected(r.detection_key)}>상세</button></td>
                 </tr>
               ))}</tbody>

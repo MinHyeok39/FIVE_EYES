@@ -63,3 +63,32 @@ export function detectionLabel(row) {
   const t = (row.tactic || '').trim(), k = (row.technique || '').trim();
   return t && k ? `${t} via ${k}` : (row.detection_name || '').trim() || '—';
 }
+
+// ---- D8 (2026-11-19): MDR duplicate tickets. The server refuses the same detection on a second ticket (409 on_other_ticket);
+// the screen says so first, and before [티켓 생성] it asks for tickets made from another detection of the same host and
+// detection name (GET …/similar-tickets). That check only warns: the analyst may still create.
+
+/** Tickets this detection is already on ([] when none, or when the list came without ticket data). */
+export const linkedTickets = row => (Array.isArray(row?.tickets) ? row.tickets : []);
+
+/** 'FE-… 연결됨', with '외 N건' when there are more. '' when none. */
+export function linkedText(tickets) {
+  if (!tickets?.length) return '';
+  const [first, ...rest] = tickets;
+  return rest.length ? `${first.id} 외 ${rest.length}건 연결됨` : `${first.id} 연결됨`;
+}
+export const LINKED_NOTE = '이미 티켓에 연결된 탐지입니다. 같은 탐지는 한 티켓에만 넣을 수 있어 [티켓 생성]·[기존 티켓에 추가]를 껐습니다.';
+
+/** What [티켓 생성] does after the check: create at once, or ask first. */
+export const createStep = check => (check?.candidates?.length ? 'confirm' : 'create');
+
+/** The rows of the confirm dialog. A closed ticket cannot take a detection (reopen first), so it cannot be picked. */
+export function similarChoices(candidates) {
+  return (candidates || []).map(c => ({...c, canAdd: c.status !== 'closed', note: c.status === 'closed' ? '종결 — 재개 후 추가' : ''}));
+}
+
+/** The first ticket that can take the detection, picked when the dialog opens ('' when all are closed). */
+export const firstAddable = candidates => similarChoices(candidates).find(c => c.canAdd)?.id || '';
+
+export const similarHeading = (count, days) => `같은 단말·같은 탐지명으로 만든 티켓이 ${count}건 있습니다 (이 탐지 시각 ${days}일 전부터, 상태 무관)`;
+export const SIMILAR_NOTE = '다른 탐지로 만든 티켓입니다. 같은 사건이면 기존 티켓에 추가하고, 다른 사건이면 그래도 새로 만드세요. 종결 티켓은 상세에서 재개한 뒤 추가할 수 있습니다.';

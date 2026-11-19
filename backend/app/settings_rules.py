@@ -111,6 +111,11 @@ class DailyReport:
 
 
 @dataclass(frozen=True)
+class TicketRules:
+    mdr_similar_days: int  # D8: how far back the same host + detection name counts as a possible duplicate
+
+
+@dataclass(frozen=True)
 class Rules:
     attackers: tuple
     known_hosts: dict
@@ -139,6 +144,7 @@ class Rules:
     reply_block: ReplyBlock = None
     anomaly_periods: tuple = ()
     snort_stopped: int = None  # epoch seconds; the dashboard leaves Snort alerts out (Suricata only from then on)
+    tickets: TicketRules = None
 
     @property
     def attacker_ids(self):
@@ -247,6 +253,13 @@ def _daily_report(raw):
     return DailyReport(bucket, run, minimum, tuple(periods))
 
 
+def _tickets(raw):
+    days = raw['mdr_similar_days']
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 30:
+        raise ConfigError('tickets.mdr_similar_days must be a whole number of days from 1 to 30')
+    return TicketRules(days)
+
+
 def _instant(value):
     """An ISO time from the config (a YAML timestamp or a string); one without an offset is read as KST. Epoch seconds."""
     parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
@@ -324,7 +337,8 @@ def load_rules(directory=CONFIG_DIR):
             daily_report=_daily_report(rules['daily_report']),
             reply_block=_reply_block(rules['reply_block'], rules['interfaces'], rules['actions'], attackers),
             anomaly_periods=_anomaly_periods(rules.get('anomaly_periods')),
-            snort_stopped=_instant(rules['snort_stopped']) if rules.get('snort_stopped') else None)
+            snort_stopped=_instant(rules['snort_stopped']) if rules.get('snort_stopped') else None,
+            tickets=_tickets(rules['tickets']))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]

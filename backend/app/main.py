@@ -31,7 +31,7 @@ from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_q
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
 from . import queries_mdr
-from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, mdr_reconcile, parse_event_key
+from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, mdr_reconcile, parse_event_key, snapshot_mdr_detection
 
 log = logging.getLogger('five_eyes')
 
@@ -451,7 +451,7 @@ async def mdr_detections(range: str = Query('24h', max_length=8), host: str = Qu
         return {'mode': 'demo', 'rows': [], 'has_more': False, 'offset': offset, 'generated_at': now}
     spl = queries_mdr.detections_query(host or None, severity or None, blocked, tactic or None, limit, offset)
     rows = await search(spl, earliest, latest)
-    page = [queries_mdr.decorate_mdr(r) for r in rows[offset:offset + limit]]
+    page = await _with_linked_tickets([queries_mdr.decorate_mdr(r) for r in rows[offset:offset + limit]])
     return {'mode': 'live', 'rows': page, 'has_more': len(rows) > offset + limit, 'offset': offset, 'generated_at': now,
             'window_note': '최근 ' + range + ' · 집계는 선택 기간 기준'}
 
@@ -466,7 +466,34 @@ async def mdr_detection_detail(detection_key: str, range: str = Query('14d', max
     rows = await search(queries_mdr.detection_detail_query(detection_key), earliest, latest)
     if not rows:
         raise HTTPException(404, '해당 탐지를 Splunk(fiveeyes_mdr)에서 찾지 못했습니다')
-    return {'mode': 'live', 'detection': queries_mdr.decorate_mdr(rows[0]), 'generated_at': now}
+    detection = (await _with_linked_tickets([queries_mdr.decorate_mdr(rows[0])]))[0]
+    return {'mode': 'live', 'detection': detection, 'generated_at': now}
+
+@app.get('/api/mdr/detections/{detection_key}/similar-tickets', dependencies=[Depends(analyst)])
+async def mdr_similar_tickets(detection_key: str):
+    """D8 (2026-11-19): asked before [티켓 생성]. MDR tickets made from another detection of the same host and detection name
+    (rules.yaml tickets.mdr_similar_days). Only a warning: creating stays allowed. The detection is read back the way the
+    create call reads it (verify_mdr, same cache key), so the create right after this does not search Splunk again."""
+    if not MDR_KEY_RE.fullmatch(detection_key):
+        raise HTTPException(422, 'detection_key는 64자리 16진수여야 합니다')
+    tickets = _tickets_or_503()
+    days = RULES.tickets.mdr_similar_days
+    if settings.demo_mode:
+        return {'mode': 'demo', 'days': days, 'candidates': [], 'linked': []}
+    (_, row), = await verify_mdr([detection_key])
+    detection = snapshot_mdr_detection(detection_key, row)
+    candidates = await asyncio.to_thread(tickets.similar_mdr_tickets, detection, days)
+    linked = (await asyncio.to_thread(tickets.tickets_for_mdr_keys, [detection_key])).get(detection_key, [])
+    return {'mode': 'live', 'days': days, 'detection_time': detection['event_time'], 'candidates': candidates, 'linked': linked}
+
+async def _with_linked_tickets(rows):
+    """D8: each row gets tickets=[{id, status, title}] it is already on (one database query per page, no Splunk search).
+    Without a ticket store the rows go out unchanged: the screen then shows no link and leaves the buttons to the server's 409."""
+    store = app.state.tickets
+    if store is None or not rows:
+        return rows
+    linked = await asyncio.to_thread(store.tickets_for_mdr_keys, [r.get('detection_key') for r in rows])
+    return [dict(r, tickets=linked.get(r.get('detection_key'), [])) for r in rows]
 
 @app.get('/api/tickets/{ticket_id}/mdr-reconcile', dependencies=[Depends(analyst)])
 async def mdr_reconcile_endpoint(ticket_id: str):

@@ -89,6 +89,12 @@ daily_report:
     # The anomaly period below, one line under the firewall section of those days (P7-2 4th round, plan A).
     - { id: fw1_promiscuous, section: fw, dates: ["2026-11-11", "2026-11-12"], text: "11/11 16시~11/12 16:16 FW1 무차별 모드로 DMZ 내부 트래픽이 섞임(STREAM 경보·FW1 차단 증가)" }
 
+# Tickets (stage lock D8, 2026-11-19). Before [티켓 생성] on an endpoint detection the screen asks for MDR tickets made from
+# another detection of the same host and detection name: from this many days before this detection's time onward, any status.
+# Only a warning; the analyst may still create. A change needs a service restart.
+tickets:
+  mdr_similar_days: 7
+
 # Snort stopped here (P7-2, Suricata only from then on). The dashboard leaves Snort alerts out of its counts and says since
 # when on the data quality line; the daily report keeps them.
 snort_stopped: "2026-11-12T12:39:13+09:00"
