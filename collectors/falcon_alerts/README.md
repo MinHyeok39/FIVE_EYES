@@ -40,10 +40,16 @@ python -m collectors.falcon_alerts --field-paths   # 점검: 응답의 필드 '�
 | `MDR_POLL_INTERVAL` | 주기(초, ≥10) | 60 |
 | `MDR_PAGE_LIMIT` | 조회 페이지 크기 | 100 |
 | `MDR_INITIAL_LOOKBACK_DAYS` | 체크포인트 없을 때 첫 백필 범위 | 30 |
+| `MDR_SINCE_OVERLAP` | 조회 하한 겹침 여유(초, 0~86400). 주기+API 반영 지연보다 크게 | 180 |
 
 ## 동작
 1. 토큰 발급(만료 `token_skew` 초 전 갱신) — `POST /oauth2/token` (client_credentials)
 2. `product:'epp'` + 체크포인트의 `updated_timestamp` 이후만 FQL로 조회 — `GET /alerts/queries/alerts/v2` (sort `updated_timestamp|asc`, offset 페이지)
+   - 조회 하한 = min(`since`, 마지막 성공 조회 시작 − `MDR_SINCE_OVERLAP`). `since`는 받은 알림(새로 적재 + 이미 기록)의
+     `updated_timestamp` 최댓값을 초 단위로 올림한 값이라, **이미 기록한 알림의 갱신만 있는 주기에도 앞으로 간다**
+     (그 경우 가장 늦은 1건만 상세 조회해 시각을 얻고, 기록은 하지 않는다). 겹침 여유 동안은 늦게 보인 알림도 받고
+     (중복은 detection_key로 거름), 여유가 지나면 같은 알림을 다시 조회하지 않는다. 체크포인트에 `queried_at`이 추가됐다
+     (없는 예전 파일도 읽는다).
 3. 이미 기록한 탐지(같은 composite_id 해시)는 상세 조회 전에 거른다
 4. 상세 — `POST /alerts/entities/alerts/v2` (body `composite_ids`)
 5. 허용 필드만 추출 → JSON 한 줄 append → 체크포인트 저장

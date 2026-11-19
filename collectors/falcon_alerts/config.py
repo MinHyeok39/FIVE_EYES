@@ -65,6 +65,9 @@ class Config:
     fql_template: str = "product:'epp'+updated_timestamp:>'{since}'"
     # 체크포인트가 없을 때 처음 가져올 범위(일). 팀장 요청대로 30일. 환경변수 MDR_INITIAL_LOOKBACK_DAYS로 재정의.
     initial_lookback_days: int = 30
+    # 조회 하한의 겹침 여유(초). 마지막 성공 조회 시작에서 이만큼 앞부터 다시 본다(늦게 보이는 알림 대비).
+    # 주기 + API 반영 지연보다 커야 한다. 환경변수 MDR_SINCE_OVERLAP으로 재정의.
+    since_overlap: int = 180
 
     def has_credentials(self) -> bool:
         return bool(self.client_id and self.client_secret)
@@ -91,10 +94,13 @@ def load_config(**overrides) -> Config:
     cfg.poll_interval = num("MDR_POLL_INTERVAL", cfg.poll_interval, int)
     cfg.page_limit = num("MDR_PAGE_LIMIT", cfg.page_limit, int)
     cfg.initial_lookback_days = num("MDR_INITIAL_LOOKBACK_DAYS", cfg.initial_lookback_days, int)
+    cfg.since_overlap = num("MDR_SINCE_OVERLAP", cfg.since_overlap, int)
     for key, value in overrides.items():
         setattr(cfg, key, value)
     if cfg.poll_interval < 10:
         raise ConfigError("MDR_POLL_INTERVAL은 10초 이상이어야 합니다")
     if not (1 <= cfg.page_limit <= 10000):
         raise ConfigError("MDR_PAGE_LIMIT은 1~10000 범위여야 합니다")
+    if not (0 <= cfg.since_overlap <= 86400):
+        raise ConfigError("MDR_SINCE_OVERLAP은 0~86400초 범위여야 합니다")
     return cfg

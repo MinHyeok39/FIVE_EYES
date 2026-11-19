@@ -83,15 +83,30 @@ class Collector:
                 log.warning("일시 오류(%s); %ss 뒤 재시도 (%d/%d)", exc, wait, attempt, self.cfg.max_retries)
                 self._sleep(wait)
 
-    def _since(self, cp) -> str:
-        if cp.since:
-            return cp.since
-        start = datetime.now(timezone.utc) - timedelta(days=self.cfg.initial_lookback_days)
-        return start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    def _since(self, cp, now: float | None = None) -> str:
+        """조회 하한(초 단위 UTC 'Z'). 조건은 `updated_timestamp:>'하한'`(초과)이다.
+
+        하한 = min(cp.since, 마지막 성공 조회 시작 − 겹침 여유).
+        - cp.since는 받은 알림의 updated_timestamp 최댓값(올림)이라, 갱신만 있는 주기에도 앞으로 간다.
+        - 겹침 여유 안에서는 하한을 시계 기준으로 낮춰, since보다 이른 시각인데 늦게 보인 알림도 받는다
+          (중복은 detection_key로 거른다). 여유가 지나면 하한 = since라 같은 알림을 다시 조회하지 않는다.
+        - 기준을 '지난 성공 조회 시작'으로 잡아, 주기를 여러 번 건너뛴 뒤에도 그 앞부터 다시 본다.
+        - 이 서버 시계가 앞으로 튀어도 하한은 since를 넘지 않는다(min).
+        """
+        now = self._clock() if now is None else now
+        if not cp.since:
+            start = datetime.fromtimestamp(now, tz=timezone.utc) - timedelta(days=self.cfg.initial_lookback_days)
+            return start.strftime("%Y-%m-%dT%H:%M:%SZ")
+        anchor = checkpoint_mod.ts_to_epoch(cp.queried_at)
+        if anchor is None:
+            anchor = now
+        window = checkpoint_mod.ts_floor_epoch(anchor - self.cfg.since_overlap)
+        return min(cp.since, window)
 
     # ---- 한 주기 ----
     def run_once(self, cp) -> int:
-        fql = self.cfg.fql_template.format(since=self._since(cp))
+        started = self._clock()
+        fql = self.cfg.fql_template.format(since=self._since(cp, started))
         offset, total, collected = 0, None, []
         while True:
             res = self._with_retry(self.transport.query_ids, fql, SORT, self.cfg.page_limit, offset)
@@ -110,13 +125,23 @@ class Collector:
         for batch in _chunks(fresh, self.cfg.entities_batch):
             alerts = self._with_retry(self.transport.get_entities, batch)
             for alert in alerts:
+                # since는 원본 updated_timestamp(소수부 포함)로 옮긴다. 기록의 값은 초 단위로 잘려 있어
+                # 그대로 쓰면 그 알림이 매 주기 다시 조회된다.
+                cp.advance(alert.get("updated_timestamp"))
                 key = detection_key(alert)
                 if not key or cp.seen(key):
                     continue
                 record = to_record(alert, self.cfg)
                 self.writer.write_record(record)
-                cp.mark(key, record.get("updated_timestamp") or alert.get("updated_timestamp"))
+                cp.mark(key, alert.get("updated_timestamp") or record.get("updated_timestamp"))
                 written += 1
+        # 이미 기록한 알림만 갱신된 경우에도 since를 옮긴다. 결과는 updated_timestamp 오름차순이라
+        # 마지막 하나가 가장 늦다. 그것이 이미 기록한 것이면 상세를 1건만 조회해 시각을 얻는다
+        # (기록은 하지 않는다 — 알림당 한 줄 유지).
+        if collected and collected[-1] not in fresh:
+            for alert in self._with_retry(self.transport.get_entities, [collected[-1]]):
+                cp.advance(alert.get("updated_timestamp"))
+        cp.queried_at = checkpoint_mod.ts_floor_epoch(started)
         checkpoint_mod.save(self.cfg.checkpoint_path, cp)
         log.info("주기 완료: 조회 %d건, 신규 적재 %d건", len(collected), written)
         return written
