@@ -296,6 +296,25 @@ def test_normal_user_vm_label_comes_from_config_in_events_and_other_sources():
     assert card['attack_attempts']['value'] == 0 and card['active_attacker_ips']['value'] == 0
 
 
+def test_loopback_label_comes_from_config_and_stays_out_of_attack_counts():
+    # Apache's own requests to itself (attackers.yaml known_hosts): only the label changes, it stays out of the attack counts.
+    # A request the server was tricked into making to itself (SSRF) also comes from this address, so the label never says normal or internal.
+    ip = '127.0.0.1'
+    label = RULES.known_hosts[ip]
+    assert label == 'Victim 자신(루프백)' and '정상' not in label and '내부' not in label
+    assert classify_source(ip, 1) == ('other', 'known_host') and ip in NORMALIZE
+    request = cube_row(index='fiveeyes_web', engine='-', n_iface='-', n_action='-', n_src=ip, n_dst='192.168.20.10', src_class='known_host',
+                       attacker_id='other', threat_type='-', severity='-', status_class='2xx', http_method='OPTIONS', http_path='*', http_status='200', count='6')
+    event = analytics.decorate(request)
+    assert event['src_label'] == label and f'{label} {ip} → Victim' in event['summary']
+    view = analytics.attackers_view([], [], [request], analytics.nat_estimates([]), 100)
+    assert [(o['ip'], o['label'], o['count']) for o in view['other_sources']] == [(ip, label, 6)] and view['attacker_ips']['top'] == []
+    card = analytics.kpi([request], [], Filters(), analytics.nat_estimates([]))['cards']
+    assert card['attack_attempts']['value'] == 0 and card['active_attacker_ips']['value'] == 0
+    steps = {s['id']: s['count'] for s in analytics.funnel([request], Filters())['steps']}
+    assert steps['attack_attempts'] == 0 and steps['web'] == 6
+
+
 # KPI and funnel
 def test_attack_attempt_means_aimed_at_the_victim():
     dns = fw_row(to_victim='0', count='7687')

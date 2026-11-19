@@ -24,6 +24,7 @@ known_hosts:
   - { ip: 192.168.20.10, label: Victim }
   - { ip: 192.168.10.10, label: SIEM }
   - { ip: 10.10.10.102, label: "정상 사용자(J3)" }
+  - { ip: 127.0.0.1, label: "Victim 자신(루프백)" }
   # nat_unknown: the real source was lost to NAT; never ranked as an attacker.
   - { ip: 192.168.20.1, label: "pfSense DMZ 주소(출발지 불명 · NAT 변환 의심)", nat_unknown: true }
 
