@@ -18,14 +18,22 @@ import sys
 from . import checkpoint as checkpoint_mod
 from .collector import Collector, JsonLineWriter
 from .config import ConfigError, load_config
+from .logfmt import SyslogPrefixFormatter, stream_is_journal
 from .masking import RedactingFilter
 from .transport import FixtureTransport, HttpTransport
 
 
-def _setup_logging(verbose: bool) -> None:
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def _setup_logging(verbose: bool, journal: bool | None = None) -> None:
+    """journal=None이면 표준 오류가 journal인지 스스로 판단한다(서비스 실행 = 등급 표시, 터미널 = 없음)."""
     handler = logging.StreamHandler()
     handler.addFilter(RedactingFilter())  # 모든 로그에서 토큰·시크릿 가림
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    if journal is None:
+        journal = stream_is_journal(handler.stream)
+    # 줄 내용은 그대로 두고, journal일 때만 앞에 syslog 등급 <N>을 붙인다(journald가 읽고 지운다).
+    handler.setFormatter(SyslogPrefixFormatter(LOG_FORMAT) if journal else logging.Formatter(LOG_FORMAT))
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.DEBUG if verbose else logging.INFO)

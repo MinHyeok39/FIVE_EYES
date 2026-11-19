@@ -56,6 +56,11 @@ python -m collectors.falcon_alerts --field-paths   # 점검: 응답의 필드 '�
 - 견고성: 429/5xx 지수 백오프, 실패 주기는 다음에 이어서, 재시작도 체크포인트로 이어서, 같은 탐지 중복 기록 없음.
   - **429 재시도 대기**: `X-RateLimit-RetryAfter`는 **밀리초 단위 epoch 시각**(실제 API 확인값) → `(값/1000 - 현재초)`로 환산. 없으면 표준 `Retry-After`(초), 그것도 없으면 기본 백오프 상한.
 
+## 로그 등급(journald)
+- 서비스로 돌 때(표준 오류가 journal, `JOURNAL_STREAM` 일치)만 줄 앞에 syslog 등급 `<N>`을 붙인다.
+  systemd가 읽고 지우므로 본문은 그대로이고, WARNING·ERROR가 journald에서 warning(4)·err(3)로 남는다.
+  → `journalctl -u fiveeyes-mdr -p warning`이 동작한다. 터미널 실행에는 붙이지 않는다. 예외 추적은 줄마다 같은 등급.
+
 ## 남길 / 버릴 필드 (실제 v2 응답 기준)
 실제 응답은 중첩이다(`device{}`, `mitre_attack[]`, `pattern_disposition_details{}`, `parent_details{}`, `grandparent_details{}`).
 **남김**: detection_key(=sha256(composite_id)), created/updated/timestamp(UTC), severity(숫자)·severity_name,
