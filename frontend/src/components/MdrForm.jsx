@@ -1,9 +1,12 @@
 import {useMemo, useState} from 'react';
 import {apiSend} from '../api';
+import AssigneeField from './AssigneeField';
+import {ROSTER_PATH, rosterOf} from '../lib/assignees';
 import {useConsole} from '../lib/console';
 import {navigate} from '../lib/router';
 import {ticketHref} from '../lib/tickets';
 import {MDR_SEVERITIES, mdrAlertErrors, mdrAlertPayload, mdrTicketSeverity, mdrTitleDefault} from '../lib/mdr';
+import {useApi} from '../lib/useApi';
 
 const emptyAlert = () => ({detected_at: '', host_name: '', vendor_severity: 'low', detection_name: '', file_sha256: '', console_url: '', note: ''});
 
@@ -50,6 +53,7 @@ export function MdrTicketCreateForm({onCancel}) {
   const [severity, setSeverity] = useState(''), [severityEdited, setSeverityEdited] = useState(false);
   const [assignee, setAssignee] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [show, setShow] = useState(false);
+  const roster = rosterOf(useApi(ROSTER_PATH, auth).data);  // D5: an assignee picked now comes from the roster (optional)
 
   const errors = useMemo(() => mdrAlertErrors(alert), [alert]);
   const titleValue = titleEdited ? title : mdrTitleDefault(alert.host_name, alert.detection_name);
@@ -86,7 +90,7 @@ export function MdrTicketCreateForm({onCancel}) {
             {['critical', 'high', 'medium', 'low'].map(k => <option key={k} value={k}>{MDR_SEVERITIES[k].label}</option>)}
           </select>
         </label>
-        <label className="form-field">담당<input maxLength={64} value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름 (선택)" /></label>
+        <AssigneeField roster={roster} value={assignee} onChange={setAssignee} />
       </div>
       <AlertFields alert={alert} set={set} touch={touch} errors={errors} touched={touched} show={show} />
       {error && <p className="load-error" role="alert">{error}</p>}

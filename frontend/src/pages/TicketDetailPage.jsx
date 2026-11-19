@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {ArrowLeft} from 'lucide-react';
 import {apiSend} from '../api';
+import AssigneeField from '../components/AssigneeField';
 import CertCard from '../components/CertCard';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
@@ -13,6 +14,7 @@ import {num} from '../lib/format';
 import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
         ticketErrorText, ticketRules} from '../lib/tickets';
 import '../styles/tickets.css';
+import {ROSTER_PATH, assigneeAllowed, reopenNeedsAssignee, rosterOf, startBlock} from '../lib/assignees';
 import {evidenceEmptyNotice} from '../lib/mdr';
 import {useApi} from '../lib/useApi';
 
@@ -34,7 +36,7 @@ function Stages({ticket, history}) {
   );
 }
 
-function BasicPanel({ticket, rules, run, onDirty}) {
+function BasicPanel({ticket, rules, run, onDirty, roster}) {
   const [title, setTitle] = useState(ticket.title), [summary, setSummary] = useState(ticket.summary);
   const [severity, setSeverity] = useState(ticket.severity), [assignee, setAssignee] = useState(ticket.assignee);
   useEffect(() => { setTitle(ticket.title); setSummary(ticket.summary); setSeverity(ticket.severity); setAssignee(ticket.assignee); }, [ticket.updated_at]);
@@ -54,7 +56,7 @@ function BasicPanel({ticket, rules, run, onDirty}) {
           <label className="form-field">심각도
             <select disabled={!rules.editable} value={severity} onChange={e => setSeverity(e.target.value)}>{Object.entries(SEVERITIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
           </label>
-          <label className="form-field">담당<input disabled={!rules.editable} maxLength={64} value={assignee} onChange={e => setAssignee(e.target.value)} /></label>
+          <AssigneeField roster={roster} disabled={!rules.editable} value={assignee} onChange={setAssignee} />
         </div>
         <label className="form-field">요약<textarea rows={3} disabled={!rules.editable} maxLength={2000} value={summary} onChange={e => setSummary(e.target.value)} /></label>
         <p className="form-note">출발지 <span className="mono">{ticket.primary_src || '—'}</span> → 목적지 <span className="mono">{ticket.primary_dst || '—'}</span>{ticket.attacker_label && ` · ${ticket.attacker_label}`}</p>
@@ -117,21 +119,27 @@ function VerdictPanel({ticket, history, rules, run, onDirty}) {
   );
 }
 
-function ClosePanel({ticket, rules, run, search}) {
-  const [reason, setReason] = useState('');
-  const send = path => e => { e.preventDefault(); run(call => call('POST', path, {reason})).then(ok => { if (ok) setReason(''); }); };
+function ClosePanel({ticket, rules, run, search, roster}) {
+  const [reason, setReason] = useState(''), [assignee, setAssignee] = useState('');
+  const send = (path, extra = {}) => e => { e.preventDefault(); run(call => call('POST', path, {reason, ...extra})).then(ok => { if (ok) { setReason(''); setAssignee(''); } }); };
   if (rules.canReopen) {
+    // D5: a ticket closed without an assignee picks one here; one with an assignee keeps it.
+    const needAssignee = reopenNeedsAssignee(ticket);
+    const assigneeMissing = needAssignee && !assigneeAllowed(roster, assignee);
     // D7: the title says what can be done here; the banner at the top points down to it.
     return (
       <Panel title={(ticket.soc_close_kind === 'escalated' ? 'CERT 완료' : '종결됨') + ' — 재개'}>
         <p className="ticket-text">{ticket.close_reason}</p>
         <p className="form-note">{kstText(ticket.closed_at)}</p>
-        <form id="ticket-reopen" className="ticket-form" onSubmit={send('/reopen')}>
+        <form id="ticket-reopen" className="ticket-form" onSubmit={send('/reopen', needAssignee ? {assignee} : {})}>
           <label className="form-field">재개 사유<textarea id="ticket-reopen-reason" rows={2} required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
+          {needAssignee && <AssigneeField roster={roster} required label="담당 (재개 뒤 분석 담당)" value={assignee} onChange={setAssignee} />}
+          {needAssignee && <p className="form-note">담당이 비어 있는 티켓입니다. 재개하면 바로 '분석 중'이 되므로 담당을 함께 고릅니다.</p>}
           <p className="form-note">재개하면 '분석 중'으로 돌아갑니다. 다시 종결하려면 재개 뒤 근거 메모가 1건 이상 필요합니다.</p>
           <div className="form-actions">
             {!reason.trim() && <span className="form-note">재개 사유를 입력하면 버튼이 켜집니다</span>}
-            <button disabled={!reason.trim()}>재개</button>
+            {reason.trim() && assigneeMissing && <span className="form-note">담당을 고르면 버튼이 켜집니다</span>}
+            <button disabled={!reason.trim() || assigneeMissing}>재개</button>
           </div>
         </form>
       </Panel>
@@ -192,6 +200,9 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
   const onDirty = useCallback((name, value) => setDirty(d => (Boolean(d[name]) === value ? d : {...d, [name]: value})), []);
   const unsaved = Object.keys(dirty).filter(k => dirty[k]).join('·');
   const rules = ticketRules(ticket, requests, unsaved);
+  // D5: [분석 시작] waits for an assignee from the roster, as saved. The roster is read again whenever the ticket changes.
+  const roster = rosterOf(useApi(ROSTER_PATH, auth, ticket.updated_at).data);
+  const start = startBlock(ticket, roster, Boolean(dirty['기본 정보']));
   const base = `/api/tickets/${ticketId}`;
   /** Runs a change, then shows the record as stored. Returns whether it worked. onError also gets the refusal (409 code). */
   async function run(change, onError) {
@@ -212,7 +223,12 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
       {ticket.status === 'closed' && <ClosedBanner ticket={ticket} />}
       <Panel title={ticket.id} subtitle={ticket.title} action={<span className="badge-group"><SeverityBadge value={ticket.severity} /><StatusBadge value={listStatus(ticket)} /></span>}>
         <Stages ticket={ticket} history={history} />
-        {rules.canStart && <div className="form-actions"><button className="primary" onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button></div>}
+        {rules.canStart && (
+          <div className="form-actions">
+            {start && <span className="form-note block-reason" role="note">{start}</span>}
+            <button className="primary" disabled={Boolean(start)} onClick={() => run(send => send('POST', '/status', {status: 'investigating'}))}>분석 시작</button>
+          </div>
+        )}
       </Panel>
       <Panel title="근거 이벤트" subtitle={`${num(events.length)}건 · 티켓에 저장된 스냅샷`}>
         {events.length
@@ -221,11 +237,11 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
       </Panel>
       <MdrCard ticketId={ticketId} detections={mdrDetections} alerts={mdrAlerts} editable={rules.editable} reload={reload} />
       <div className="ticket-grid">
-        <BasicPanel ticket={ticket} rules={rules} run={run} onDirty={onDirty} />
+        <BasicPanel ticket={ticket} rules={rules} run={run} onDirty={onDirty} roster={roster} />
         <VerdictPanel ticket={ticket} history={history} rules={rules} run={run} onDirty={onDirty} />
         <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} />
         <CertCard ticket={ticket} escalation={escalation} rules={rules} reload={reload} search={search} />
-        <ClosePanel ticket={ticket} rules={rules} run={run} search={search} />
+        <ClosePanel ticket={ticket} rules={rules} run={run} search={search} roster={roster} />
       </div>
       <Panel title="타임라인" subtitle={`${num(history.length)}건 · 처리 계정 공용`}><Timeline history={history} /></Panel>
     </>

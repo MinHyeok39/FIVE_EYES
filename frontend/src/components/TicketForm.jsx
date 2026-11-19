@@ -1,5 +1,7 @@
 import {useMemo, useState} from 'react';
 import {apiSend} from '../api';
+import AssigneeField from './AssigneeField';
+import {ROSTER_PATH, rosterOf} from '../lib/assignees';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
 import {navigate} from '../lib/router';
@@ -13,6 +15,7 @@ export function TicketCreateForm({rows, onCancel}) {
   const [title, setTitle] = useState(first.title), [severity, setSeverity] = useState(first.severity);
   const [summary, setSummary] = useState(''), [assignee, setAssignee] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const roster = rosterOf(useApi(ROSTER_PATH, auth).data);  // D5: an assignee picked now comes from the roster (optional)
 
   async function submit(e) {
     e.preventDefault();
@@ -36,7 +39,7 @@ export function TicketCreateForm({rows, onCancel}) {
         <label className="form-field">심각도
           <select value={severity} onChange={e => setSeverity(e.target.value)}>{Object.entries(SEVERITIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
         </label>
-        <label className="form-field">담당<input maxLength={64} value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름 (선택)" /></label>
+        <AssigneeField roster={roster} value={assignee} onChange={setAssignee} />
       </div>
       <p className="form-note">출발지 <span className="mono">{first.src || '—'}</span>{first.label && ` · ${first.label}`} (첫 이벤트 기준)</p>
       <label className="form-field">요약<textarea rows={3} maxLength={2000} value={summary} onChange={e => setSummary(e.target.value)} /></label>

@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import yaml
+
 from . import queries_mdr, ticket_labels
 from .settings_rules import KST, RULES
 
@@ -53,6 +55,13 @@ PATCH_FIELDS = ('title', 'summary', 'severity', 'verdict', 'assignee', 'attack_s
 # Stage lock (2026-11-18 decisions D1·D2): in 'new' only [분석 시작], the basic fields (title, summary, severity, assignee) and
 # evidence are open. The analysis fields below and memos wait for the start; the screen disables them the same way.
 ANALYSIS_FIELDS = ('verdict', 'attack_success', 'recommendation')
+
+# D5 (2026-11-19): who may be the assignee when analysis starts. The roster is a file in the ticket data directory (SOC_DATA_DIR),
+# outside Git, so real names are never committed; the team lead keeps it. It is read again whenever the file changes, so an edit
+# needs no restart. No file means no roster yet: then only an empty assignee is refused (the screen says the roster is missing).
+ASSIGNEE_ROSTER_FILE = 'assignees.yaml'
+ASSIGNEE_ROSTER_MAX = 50
+ASSIGNEE_MAX = 64
 
 # Sub-steps of an escalation, in the order the screen groups them.
 ESCALATION_STAGES = ('ack_wait', 'acked', 'replied', 'closed')
@@ -285,6 +294,26 @@ def _require_memo(conn, ticket_id, step):
         raise TicketError(409, f'근거 메모를 1건 이상 저장한 뒤 {step}할 수 있습니다', 'memo_required')
 
 
+def parse_assignee_roster(text):
+    """The roster file's text → names in file order. Form: 'assignees:' with a list of names. ValueError says what is wrong."""
+    data = yaml.safe_load(text) if text.strip() else None
+    if not isinstance(data, dict) or not isinstance(data.get('assignees'), list):
+        raise ValueError("'assignees:' 아래에 이름 목록이 있어야 합니다")
+    names = []
+    for item in data['assignees']:
+        name = item.strip() if isinstance(item, str) else ''
+        if not name or len(name) > ASSIGNEE_MAX:
+            raise ValueError(f'이름은 1~{ASSIGNEE_MAX}자 글자여야 합니다')
+        names.append(name)
+    if not names:
+        raise ValueError('이름이 1개 이상 있어야 합니다')
+    if len(names) > ASSIGNEE_ROSTER_MAX:
+        raise ValueError(f'이름은 {ASSIGNEE_ROSTER_MAX}개까지입니다')
+    if len(set(names)) != len(names):
+        raise ValueError('같은 이름이 두 번 있습니다')
+    return names
+
+
 def _seconds(earlier, later):
     return int((datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).total_seconds())
 
@@ -366,6 +395,40 @@ class TicketStore:
         self.data_dir = Path(data_dir)
         self.path = self.data_dir / 'soc.db'
         self.migrations_dir = Path(migrations_dir)
+        self._roster_cache = None
+
+    def assignee_roster(self):
+        """D5 roster: dict(configured, names, error). configured is False when the file does not exist (no roster yet).
+        A file that cannot be read or has the wrong form gives error; analysis then cannot start until it is fixed."""
+        path = self.data_dir / ASSIGNEE_ROSTER_FILE
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            return dict(configured=False, names=[], error=None)
+        except OSError as error:
+            return dict(configured=True, names=[], error=f'{ASSIGNEE_ROSTER_FILE}: {error.strerror or error}')
+        mark = (stat.st_mtime_ns, stat.st_size)
+        if self._roster_cache and self._roster_cache[0] == mark:
+            return dict(self._roster_cache[1])
+        try:
+            state = dict(configured=True, names=parse_assignee_roster(path.read_text(encoding='utf-8')), error=None)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as error:
+            reason = str(error).splitlines()[0] if isinstance(error, ValueError) else type(error).__name__
+            state = dict(configured=True, names=[], error=f'{ASSIGNEE_ROSTER_FILE}: {reason}')
+        self._roster_cache = (mark, state)
+        return dict(state)
+
+    def _require_assignee(self, assignee, missing, outside):
+        """D5: the assignee must be on the roster (or, with no roster yet, must not be empty). The messages say what to do."""
+        roster = self.assignee_roster()
+        if roster['error']:
+            raise TicketError(503, f"담당 명단 파일을 읽지 못했습니다({roster['error']}). 명단을 고친 뒤 다시 시도하세요", 'assignee_roster_invalid')
+        name = (assignee or '').strip()
+        if not name:
+            raise TicketError(409, missing, 'assignee_required')
+        if roster['configured'] and name not in roster['names']:
+            raise TicketError(409, outside.format(name=name), 'assignee_required')
+        return name
 
     def _connect(self):
         conn = sqlite3.connect(self.path, timeout=5, isolation_level=None)
@@ -735,6 +798,9 @@ class TicketStore:
             _require_transition(ticket['status'], target)
             if target != 'investigating' or ticket['status'] != 'new':
                 raise TicketError(409, f"'{STATUS_LABELS[target]}' 상태는 전용 동작(대응 요청, 이관, 종결, 재개)으로만 바꿀 수 있습니다", 'use_dedicated_action')
+            # D5: analysis starts with an assignee from the roster, as saved (the screen saves the basic panel first).
+            self._require_assignee(ticket['assignee'], '담당을 명단에서 고르고 저장한 뒤 분석을 시작할 수 있습니다',
+                                   "담당 '{name}'은(는) 명단에 없습니다. 명단에서 다시 고르고 저장한 뒤 분석을 시작하세요")
             self._update(conn, ticket_id, at, status=target)
             self._log(conn, ticket_id, at, actor, 'status', ticket['status'], target, note or None)
         return self.get(ticket_id)
@@ -857,15 +923,26 @@ class TicketStore:
             self._log(conn, ticket_id, at, actor, 'close', ticket['status'], 'closed', text)
         return self.get(ticket_id)
 
-    def reopen(self, ticket_id, reason, actor):
+    def reopen(self, ticket_id, reason, actor, assignee=None):
+        """D5: a reopened ticket goes straight back to analysis, so one without an assignee gets one from the roster here
+        (a closed ticket takes no field change). One with an assignee keeps it, whether or not that name is on the roster."""
         at = now_kst()
         with self._write() as conn:
             ticket = self._ticket(conn, ticket_id)
             if ticket['status'] != 'closed':
                 raise TicketError(409, '종결된 티켓만 재개할 수 있습니다', 'invalid_transition')
             text = _need_text(reason, '재개 사유를 입력하세요')
-            self._update(conn, ticket_id, at, status='investigating', close_reason=None, closed_at=None)
+            stored, given = (ticket['assignee'] or '').strip(), (assignee or '').strip()
+            changes = {}
+            if not stored:
+                changes['assignee'] = self._require_assignee(given, '담당이 비어 있는 티켓입니다. 담당을 명단에서 고른 뒤 재개할 수 있습니다',
+                                                             "담당 '{name}'은(는) 명단에 없습니다. 명단에서 다시 고른 뒤 재개하세요")
+            elif given and given != stored:
+                raise TicketError(409, '재개할 때는 기존 담당을 유지합니다. 담당 변경은 재개 뒤 기본 정보에서 저장하세요', 'assignee_kept')
+            self._update(conn, ticket_id, at, status='investigating', close_reason=None, closed_at=None, **changes)
             self._log(conn, ticket_id, at, actor, 'reopen', 'closed', 'investigating', text)
+            if changes:
+                self._log(conn, ticket_id, at, actor, 'field', ticket['assignee'], changes['assignee'], 'assignee')
         return self.get(ticket_id)
 
     def record_report_export(self, ticket_id, export_format, actor):

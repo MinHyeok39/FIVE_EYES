@@ -155,6 +155,11 @@ class ReasonBody(Body):
     reason: Reason = ''
 
 
+class ReopenBody(Body):
+    reason: Reason = ''
+    assignee: Assignee | None = None  # D5: only for a ticket without an assignee; the store checks it against the roster
+
+
 class CertReply(Body):
     text: LongRequired
 
@@ -246,6 +251,12 @@ def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
         detections = await mdr_snapshots(body.detection_keys)
         return await run_in_threadpool(tickets.attach_mdr_detections, ticket_id, detections, actor)
 
+    @router.get('/tickets/assignees')
+    def assignee_roster(_: str = Depends(analyst), tickets=Depends(store)):
+        """D5: the roster the screen offers ({configured, assignees, error}). Before /tickets/{ticket_id} so the name is not read as an id."""
+        roster = tickets.assignee_roster()
+        return dict(configured=roster['configured'], assignees=roster['names'], error=roster['error'])
+
     @router.get('/escalations')
     def escalations(_: str = Depends(analyst), tickets=Depends(store)):
         return tickets.escalations()
@@ -302,8 +313,8 @@ def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
         return tickets.close(ticket_id, body.reason, actor)
 
     @router.post('/tickets/{ticket_id}/reopen')
-    def reopen(ticket_id: TicketId, body: ReasonBody, actor: str = Depends(writer), tickets=Depends(store)):
-        return tickets.reopen(ticket_id, body.reason, actor)
+    def reopen(ticket_id: TicketId, body: ReopenBody, actor: str = Depends(writer), tickets=Depends(store)):
+        return tickets.reopen(ticket_id, body.reason, actor, body.assignee)
 
     @router.get('/tickets/{ticket_id}/report')
     def report(ticket_id: TicketId, format: Literal['md', 'pdf'] = 'md', actor: str = Depends(analyst), tickets=Depends(store)):

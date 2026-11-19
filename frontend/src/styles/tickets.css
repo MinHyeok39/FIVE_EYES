@@ -16,3 +16,6 @@
 .ticket-closed-banner .closed-reason { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ticket-closed-banner .closed-guide { color: var(--text-2); }
 .ticket-closed-banner button { min-height: 28px; margin-left: auto; padding: 0 10px; font-size: 12px; }
+
+/* D5 (2026-11-19): the note under the assignee box when there is no roster yet. */
+.assignee-note { display: block; margin-top: 2px; }
