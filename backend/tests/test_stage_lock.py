@@ -15,7 +15,7 @@ def store(tmp_path):
 
 
 def new_ticket(store):
-    return store.create(dict(title='단계 잠금 시험', severity='high'), [], ACTOR)['ticket']['id']
+    return store.create(dict(title='단계 잠금 시험', severity='high', assignee='시험담당'), [], ACTOR)['ticket']['id']
 
 
 def started(store):

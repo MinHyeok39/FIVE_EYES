@@ -78,7 +78,9 @@ def api(monkeypatch, tmp_path):
 
 
 def create(c, n=0, **extra):
-    r = c.post('/api/tickets', headers=WRITE, json=dict(event_keys=[key_of(c.splunk.rows[n])], title='SQLi 시도', severity='high', **extra))
+    body = dict(event_keys=[key_of(c.splunk.rows[n])], title='SQLi 시도', severity='high', assignee='시험담당')
+    body.update(extra)
+    r = c.post('/api/tickets', headers=WRITE, json=body)
     assert r.status_code == 201, r.text
     return r.json()['ticket']['id']
 

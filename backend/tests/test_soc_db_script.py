@@ -16,7 +16,7 @@ spec.loader.exec_module(soc_db)
 def store(tmp_path):
     current = TicketStore(tmp_path / 'live')
     current.migrate()
-    ticket = current.create(dict(title='원본', severity='low'), [], 'analyst')['ticket']['id']
+    ticket = current.create(dict(title='원본', severity='low', assignee='시험담당'), [], 'analyst')['ticket']['id']
     current.set_status(ticket, 'investigating', None, 'analyst')  # 단계 잠금: 접수 상태에서는 메모를 받지 않으므로 이력 1건을 상태 변경으로
     return current
 
