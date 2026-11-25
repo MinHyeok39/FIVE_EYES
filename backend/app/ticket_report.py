@@ -11,6 +11,11 @@ HISTORY_VALUE_MAX = 300
 NO_RECORD = '기록 없음'
 # The reply API stores the moment it was recorded, which is not when the mail arrived.
 REPLY_TIME_LABEL = '회신 기록 시각'
+# AI 위험도(실시간 연동 2단계): AI 미탐 의심 티켓에만 구획이 생긴다. 다른 티켓의 보고서는 그대로다.
+AI_REQUEST_MAX = 200
+AI_NOTE = ('AI 위험도는 공격 가능성 점수(참고용)이며 심각도가 아닙니다. 경보 대조는 같은 출발지 기준 추정이며 요청 단위 대조가 아닙니다. '
+           '티켓에 저장한 값이며 보고서를 만들 때 다시 조회하지 않았습니다. 근거는 위치·키워드만 보여 주며 민감 값은 ***입니다.')
+AI_ORIGIN_TEXT = 'AI 미탐 의심(같은 출발지 IDS 경보 없음, 참고용 점수)'
 
 
 def _short(text):
@@ -19,6 +24,30 @@ def _short(text):
 
 def _seconds_between(earlier, later):
     return (datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).total_seconds()
+
+
+def _ai_pairing(score):
+    state = score.get('ids_state')
+    if state is None:
+        return '—'
+    unit = '출발지 단위' if score.get('ids_unit') == 'source' else '요청 단위'
+    if state in ('none', 'found'):
+        return f"{score.get('ids_count') or 0}건({unit})"
+    return labels.AI_IDS_STATE.get(state, state)
+
+
+def _ai_request(score):
+    text = ' '.join(v for v in (score.get('method'), score.get('path')) if v)
+    if score.get('query'):
+        text += '?' + score['query']
+    return text if len(text) <= AI_REQUEST_MAX else text[:AI_REQUEST_MAX] + '…'
+
+
+def ai_rows(scores):
+    """ticket_ai_scores 스냅숏 → 보고서 표. 값은 저장된 그대로(점수·판정·짝짓기 방식을 다시 계산하지 않는다)."""
+    return [(labels.kst_text(s['event_time']), _ai_request(s), s['risk'], labels.AI_LABEL.get(s['label'], s['label']), _ai_pairing(s),
+             ' · '.join(s.get('evidence') or []) or '—', (s.get('model_sha256') or '')[:8] or '—', labels.kst_text(s.get('scored_at')))
+            for s in scores]
 
 
 def build_report(record, generated_at):
@@ -67,7 +96,18 @@ def build_report(record, generated_at):
         history=[(labels.kst_text(h['at']), h['actor'], labels.ACTION.get(h['action'], h['action']), _short(labels.history_text(h, by_key))) for h in history],
         key_headers=('시각', '인덱스', 'event_key'),
         keys=[(labels.kst_text(e['event_time']), e['index'], e['event_key']) for e in events],
+        **_ai_values(t, record),
     )
+
+
+def _ai_values(ticket, record):
+    """AI 미탐 의심 티켓만 값이 있다. 다른 티켓은 빈 dict라 보고서 값·출력이 0004 전과 같다."""
+    if ticket.get('origin') != 'ai_suspect':
+        return {}
+    scores = record.get('ai_scores') or []
+    return dict(ai_origin=AI_ORIGIN_TEXT, ai_note=AI_NOTE, ai_versions=sorted({s['pairing_version'] for s in scores}),
+                ai_headers=('웹 이벤트 시각', '요청', 'AI 위험도', '구분', '같은 출발지 경보', '근거(참고용)', '모델', '채점 시각'),
+                ai_scores=ai_rows(scores))
 
 
 # Markdown. Log lines and free text can come from an attacker, so what would change the document's structure is
@@ -131,6 +171,10 @@ def render_markdown(report):
             parts.append(fenced(log['text']))
     else:
         parts.append('없음')
+    if 'ai_scores' in report:
+        parts += [f"## AI 위험도(참고용) ({len(report['ai_scores'])}건)", f"- 탐지 경로: {inline(report['ai_origin'])}",
+                  inline(report['ai_note']), f"- 짝짓기 방식: {inline(', '.join(report['ai_versions']))}",
+                  table(report['ai_headers'], report['ai_scores']) if report['ai_scores'] else '없음']
     if report['mdr_verified']:
         parts += [f"## 단말 탐지(MDR) · 시스템 확인(Splunk) ({len(report['mdr_verified'])}건)", report['mdr_verified_note'],
                   table(report['mdr_verified_headers'], report['mdr_verified'])]

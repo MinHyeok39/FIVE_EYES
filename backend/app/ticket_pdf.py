@@ -65,6 +65,12 @@ def _render(report):
                      Spacer(1, 1.5 * mm)]
     else:
         flow.append(block(None, '없음'))
+    if 'ai_scores' in report:
+        # 표 칸 폭(합 = 본문 폭 비율). 요청이 가장 길고, 모델은 앞 8자만이다.
+        flow += [Paragraph(f"AI 위험도(참고용) ({len(report['ai_scores'])}건)", h1), block(f"탐지 경로: {report['ai_origin']}"),
+                 block(report['ai_note']), block(f"짝짓기 방식: {', '.join(report['ai_versions'])}")]
+        flow.append(table(report['ai_headers'], report['ai_scores'], (18, 40, 9, 18, 15, 30, 10, 18), (event_cell, event_head))
+                    if report['ai_scores'] else block(None, '없음'))
     if report['mdr_verified']:
         flow += [Paragraph(f"단말 탐지(MDR) · 시스템 확인(Splunk) ({len(report['mdr_verified'])}건)", h1), block(report['mdr_verified_note']),
                  table(report['mdr_verified_headers'], report['mdr_verified'], (16, 14, 12, 18, 16, 30, 10), (event_cell, event_head))]
