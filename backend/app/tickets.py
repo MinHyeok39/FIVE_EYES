@@ -76,6 +76,9 @@ KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
 # AI 미탐 의심 티켓(실시간 연동 2단계, 마이그레이션 0004). origin은 이 티켓에만 있고, 네트워크·MDR 티켓은 0004 전과 같은 응답이다.
 AI_ORIGIN = 'ai_suspect'
 AI_UNPAIRED = 'suspect_unpaired'
+# E4: 판정 → 후보 목록. 정탐은 룰 후보(IPS 담당 전달용), 오탐·정상 행위는 재학습 정상 후보. 학습에 자동으로 쓰지 않는다.
+AI_CANDIDATE_VERDICTS = dict(rule=('true_positive',), normal=('false_positive', 'benign'))
+AI_CANDIDATE_MAX = 1000
 _AI_SCORE_INSERT = (
     'INSERT INTO ticket_ai_scores (ticket_id, event_key, event_time, record_key, src, method, path, query, risk, band, label, threshold,'
     ' evidence_json, evidence_status, ids_state, ids_count, ids_unit, ids_checked_at, pairing_version, model_sha256, code_sha256, scored_at,'
@@ -766,6 +769,20 @@ class TicketStore:
                 score['evidence'] = json.loads(score.pop('evidence_json'))
             detail['ai_scores'] = ai_scores  # 저장한 스냅숏만(다시 조회하지 않음). 화면·보고서에 '참고용'
         return detail
+
+    def ai_candidates(self, kind, limit=AI_CANDIDATE_MAX):
+        """E4: 판정한 AI 미탐 의심 티켓의 점수 스냅숏, 최근에 바뀐 티켓부터. 따로 저장하지 않으므로 판정을 바꾸면
+        다음 조회부터 바로 옮겨 간다(K4). DB만 읽는다. 원본 로그(ticket_events.raw_excerpt)는 싣지 않는다."""
+        verdicts = AI_CANDIDATE_VERDICTS[kind]
+        marks = ','.join('?' * len(verdicts))
+        with self._read() as conn:
+            rows = [dict(r) for r in conn.execute(
+                'SELECT s.*, t.title, t.status, t.verdict, t.assignee, t.updated_at FROM ticket_ai_scores s JOIN tickets t ON t.id=s.ticket_id'
+                f' WHERE t.origin=? AND t.verdict IN ({marks}) ORDER BY t.updated_at DESC, t.id DESC, s.id LIMIT ?',
+                (AI_ORIGIN, *verdicts, limit + 1))]
+        for row in rows:
+            row['evidence'] = json.loads(row.pop('evidence_json'))
+        return dict(rows=rows[:limit], has_more=len(rows) > limit)
 
     def escalations(self):
         """Open escalations and those closed in the last few days, oldest first in each group."""

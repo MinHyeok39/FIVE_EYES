@@ -6,14 +6,21 @@
 - DEMO 모드에서는 Splunk를 부르지 않는다.
 """
 import asyncio
+import csv
+import io
+import logging
 import time
 from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi import Path as PathParam
 
 from . import queries_ml as q
-from .tickets import TicketError
+from . import ticket_labels as labels
+from .tickets import AI_CANDIDATE_MAX as AI_CANDIDATE_LIMIT, TicketError
+
+log = logging.getLogger('five_eyes')
 
 ml_gate = asyncio.Semaphore(1)
 # main.SECONDS와 같은 값(시험에서 확인). 같은 출발지 AI 기록(E11)은 24h·7d만.
@@ -22,6 +29,40 @@ TICKET_ID_PATTERN = r'^FE-\d{8}-\d{3,6}$'
 SUMMARY_GRACE_SECONDS = 60
 NOTES = ['AI 위험도는 공격 가능성 점수(참고용)이며 심각도가 아닙니다.',
          '미탐 의심(경보 없는 출발지)·경보 출발지의 AI 고위험은 출발지 단위 추정이며 요청 단위 대조가 아닙니다.']
+
+
+# AI 후보 CSV(E4, E13 전달용). 원본 로그 열은 없다(X9). 담당자 이름·티켓 제목처럼 사람이 쓴 글도 싣지 않는다.
+CANDIDATE_COLUMNS = ('ticket_id', 'verdict', 'status', 'event_time', 'src', 'method', 'path', 'query', 'risk', 'label', 'evidence',
+                     'ids_state', 'ids_count', 'ids_unit', 'pairing_version', 'model_sha256', 'code_sha256', 'scored_at', 'attached_at', 'event_key')
+FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
+
+
+def csv_cell(value):
+    """스프레드시트가 수식으로 읽을 칸은 앞에 '를 붙인다(X9)."""
+    if value is None:
+        return ''
+    text = ' · '.join(value) if isinstance(value, list) else str(value)
+    return "'" + text if text.startswith(FORMULA_START) else text
+
+
+def candidates_csv(rows):
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\r\n')
+    writer.writerow(CANDIDATE_COLUMNS)
+    for row in rows:
+        writer.writerow([csv_cell(row.get(name)) for name in CANDIDATE_COLUMNS])
+    return '\ufeff' + out.getvalue()  # BOM: 한글이 엑셀에서 깨지지 않게
+
+
+def candidate_view(row):
+    """화면용 한 행. 모델은 앞 8자만."""
+    keep = ('ticket_id', 'title', 'status', 'verdict', 'assignee', 'updated_at', 'event_key', 'event_time', 'src', 'method', 'path', 'query',
+            'risk', 'band', 'label', 'evidence', 'evidence_status', 'ids_state', 'ids_count', 'ids_unit', 'pairing_version', 'scored_at', 'attached_at')
+    view = {name: row.get(name) for name in keep}
+    view.update(status_label=labels.STATUS.get(row['status']), verdict_label=labels.VERDICT.get(row['verdict']),
+                label_text=labels.AI_LABEL.get(row['label']), model_short=(row.get('model_sha256') or '')[:8],
+                event_time_epoch=_epoch(row.get('event_time')))
+    return view
 
 
 def _disabled():
@@ -166,6 +207,17 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
                                    risk=q._int(row.get('risk')), evidence=q.evidence_items(row.get('evidence'))))
         return dict(mode='live', src=address, range=range, earliest=earliest, latest=latest, counts=counts, recent=recent,
                     threshold=cfg.threshold, checked_at=result['at'])
+
+    @router.get('/api/ml/candidates')
+    def candidates(kind: Literal['rule', 'normal'], format: Literal['json', 'csv'] = 'json', actor: str = Depends(analyst)):
+        """AI 후보 목록(E4). DB만 읽는다(Splunk 0회). 설정이 꺼져 있어도 저장된 후보는 읽힌다(F8)."""
+        result = get_tickets().ai_candidates(kind)
+        if format == 'json':
+            return dict(kind=kind, rows=[candidate_view(r) for r in result['rows']], has_more=result['has_more'], limit=AI_CANDIDATE_LIMIT)
+        log.info('AI candidate CSV exported: kind=%s rows=%d has_more=%s by %s', kind, len(result['rows']), result['has_more'], actor)
+        name = f"ai-candidates-{kind}-{datetime.now().strftime('%Y%m%d')}.csv"
+        return Response(candidates_csv(result['rows']), media_type='text/csv; charset=utf-8',
+                        headers={'Content-Disposition': f'attachment; filename="{name}"', 'X-FE-Has-More': 'true' if result['has_more'] else 'false'})
 
     return router
 
