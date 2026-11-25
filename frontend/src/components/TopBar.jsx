@@ -18,8 +18,11 @@ export const MENU = [
   [TICKETS_PATH, '티켓', '관제 티켓'],
   [ESCALATIONS_PATH, 'CERT 이관', 'CERT 이관 현황'],  // P6-8: 티켓 화면에서 분리한 별도 메뉴
 ];
+// AI 위험도 2단계: AI 후보 메뉴는 설정(ml.enabled)이 켜져 있을 때만 끝에 붙는다. 꺼져 있으면 메뉴는 그대로다.
+export const AI_MENU = ['/console/ai-candidates', 'AI 후보', 'AI 후보'];
 
-export default function TopBar({pathname, query, status, username, onLogout, openTickets, escalationsWaiting}) {
+export default function TopBar({pathname, query, status, username, onLogout, openTickets, escalationsWaiting, aiMenu}) {
+  const menu = aiMenu ? [...MENU, AI_MENU] : MENU;
   const [label, tone] = CONSOLE_STATUS[status];
   const initials = username.slice(0, 2).toUpperCase();
   const badgeOf = path => {
@@ -31,7 +34,7 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
     <header className="topbar">
       <div className="brand"><span className="brand-mark"><Shield size={18} strokeWidth={1.5} /></span><b>FIVE_EYES</b></div>
       <nav aria-label="관제 메뉴">
-        {MENU.map(([path, label]) => {
+        {menu.map(([path, label]) => {
           const current = pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
           const badge = badgeOf(path);
           return (

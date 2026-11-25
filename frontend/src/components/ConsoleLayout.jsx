@@ -13,6 +13,7 @@ import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
 import {date, sidTerm} from '../lib/format';
 import {AI_CANDIDATES_PATH} from '../lib/ml';
+import {ML_META_PATH, liveMeta} from '../lib/useMl';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
 
@@ -48,6 +49,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   }, [search]);
   const [ticketTick, setTicketTick] = useState(0);
   const options = useApi('/api/filters', auth);
+  const mlMeta = liveMeta(useApi(ML_META_PATH, auth).data);  // AI 후보 메뉴를 보일지만 정한다(Splunk 0회)
   // Read directly: a ticket store failure must not look like a Splunk failure in the layout's status.
   const ticketStats = useApi('/api/tickets/stats', auth, `${tick}-${ticketTick}`);
   const ticketsChanged = useCallback(() => setTicketTick(t => t + 1), []);
@@ -122,7 +124,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   return (
     <ConsoleContext.Provider value={context}>
       <div className="console">
-        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} />
+        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} />
         <main>
           <div className="console-head">
             <div className="title-row">
