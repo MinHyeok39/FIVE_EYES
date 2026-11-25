@@ -19,7 +19,7 @@ import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVER
 import '../styles/tickets.css';
 import {ROSTER_PATH, assigneeAllowed, reopenNeedsAssignee, rosterOf, startBlock} from '../lib/assignees';
 import {evidenceEmptyNotice} from '../lib/mdr';
-import {AI_HISTORY_ACTIONS, withAiRules} from '../lib/ml';
+import {AI_HISTORY_ACTIONS, responseDraftFor, withAiRules} from '../lib/ml';
 import {useMlMeta} from '../lib/useMl';
 import {useApi} from '../lib/useApi';
 
@@ -253,7 +253,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
       <div className="ticket-grid">
         <BasicPanel ticket={ticket} rules={rules} run={run} onDirty={onDirty} roster={roster} />
         <VerdictPanel ticket={ticket} history={history} rules={rules} run={run} onDirty={onDirty} />
-        <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} />
+        <ResponsePanel requests={requests} rules={rules} ticket={ticket} run={run} auth={auth} aiDraft={responseDraftFor(ticket, meta)} />
         <CertCard ticket={ticket} escalation={escalation} rules={rules} reload={reload} search={search} />
         <ClosePanel ticket={ticket} rules={rules} run={run} search={search} roster={roster} />
       </div>

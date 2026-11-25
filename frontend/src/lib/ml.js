@@ -120,6 +120,15 @@ export const sourceSummaryText = (count, meta) =>
 export const AI_VERDICT_REQUIRED = 'AI 미탐 의심 티켓은 정탐 판정 뒤에 차단을 요청할 수 있습니다';
 export const responseBlockedByAi = ticket => ticket?.origin === 'ai_suspect' && ticket?.verdict !== 'true_positive';
 
+// E5 보충(P5, 11/25 승인 조건): 정탐 뒤 차단 요청 폼의 초안. AI 미탐 의심 티켓이고 정탐일 때만, 대상은 대표 출발지, 사유는 티켓 번호.
+// 빈 칸에만 채우고 제출하지 않는다(담당자가 고치거나 지울 수 있음). 설정이 꺼져 있으면(meta 없음) 초안이 없다.
+export const AI_DRAFT_NOTE = 'AI 초안 — 확인 후 제출';
+export function aiResponseDraft(ticket) {
+  if (ticket?.origin !== 'ai_suspect' || ticket.verdict !== 'true_positive' || !ticket.primary_src) return null;
+  return {target: ticket.primary_src, reason: `AI 미탐 의심 티켓 ${ticket.id} · 정탐 판정 뒤 차단 요청`};
+}
+export const responseDraftFor = (ticket, meta) => (meta ? aiResponseDraft(ticket) : null);
+
 // E4: 판정 → 후보 목록 안내.
 export function verdictNote(ticket) {
   if (ticket?.origin !== 'ai_suspect') return '';

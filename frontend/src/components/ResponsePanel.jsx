@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {apiSend} from '../api';
 import {kstText, requestSummary} from '../lib/tickets';
 import {blockTargetPlaceholder} from '../lib/mdr';
+import {AI_DRAFT_NOTE} from '../lib/ml';
 import Panel from './Panel';
 import {RequestBadge} from './TicketBadges';
 
@@ -33,10 +34,21 @@ function OpenRequest({request: r, note, setNote, handle}) {
   );
 }
 
-export default function ResponsePanel({requests, rules, ticket, run, auth}) {
-  const [target, setTarget] = useState(''), [reason, setReason] = useState(''), [warning, setWarning] = useState('');
+/** aiDraft: AI 미탐 의심 티켓이 정탐이고 설정이 켜져 있을 때만 TicketDetailPage가 넘기는 초안({target, reason}, lib/ml
+ * responseDraftFor). 그 밖에는 null이고 이 패널은 지금과 같다. 초안은 빈 칸에만 채우고 제출하지 않는다. 담당자가 고치거나 지울 수 있다. */
+export default function ResponsePanel({requests, rules, ticket, run, auth, aiDraft = null}) {
+  const [target, setTarget] = useState(() => aiDraft?.target || ''), [reason, setReason] = useState(() => aiDraft?.reason || '');
+  const [warning, setWarning] = useState('');
   const [notes, setNotes] = useState({}), [adding, setAdding] = useState(false);
   useEffect(() => setWarning(''), [target]);
+  // 정탐으로 저장되거나 설정을 읽어 초안이 생기면 그때 빈 칸만 채운다. 지운 칸은 다시 채우지 않는다(초안 값이 같으면 다시 돌지 않음).
+  useEffect(() => {
+    if (!aiDraft?.target) return;
+    setTarget(t => t || aiDraft.target);
+    setReason(r => r || aiDraft.reason);
+  }, [aiDraft?.target, aiDraft?.reason]);
+  const draftTarget = Boolean(aiDraft?.target) && target === aiDraft.target;
+  const draftReason = Boolean(aiDraft?.reason) && reason === aiDraft.reason;
   async function request(confirmInternal) {
     setWarning('');
     try {
@@ -66,7 +78,9 @@ export default function ResponsePanel({requests, rules, ticket, run, auth}) {
       {rules.requestBlock ? <p className="form-note">{rules.requestBlock}</p> : showForm ? (
         <form className="ticket-form" onSubmit={e => { e.preventDefault(); request(false); }}>
           <label className="form-field">차단 요청 IP<input className="mono" required autoFocus={adding} maxLength={45} value={target} onChange={e => setTarget(e.target.value)} placeholder={blockTargetPlaceholder(ticket)} /></label>
+          {draftTarget && <p className="form-note" role="note">{AI_DRAFT_NOTE}</p>}
           <label className="form-field">사유<textarea rows={2} required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
+          {draftReason && <p className="form-note" role="note">{AI_DRAFT_NOTE}</p>}
           {warning && <div className="warning" role="alert">{warning}</div>}
           <div className="form-actions">
             {adding && <button type="button" onClick={() => { setAdding(false); setWarning(''); }}>취소</button>}
