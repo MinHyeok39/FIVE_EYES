@@ -1,6 +1,8 @@
 import React from 'react';
+import Link from './Link';
 import {
-  canCreateAiTicket, cleanText, evidenceText, footnote, idsText, labelInfo, modelText, verdictNote,
+  AI_CANDIDATES_PATH, SCORE_LABEL_TEXT, canCreateAiTicket, candidateKind, cleanText, epochOf, evidenceText, footnote, idsText, labelInfo,
+  modelText, verdictNote,
 } from '../lib/ml';
 import {stamp} from '../lib/format';
 
@@ -32,34 +34,35 @@ export function AiDetailBlock({item, meta, onCreate, onSameSource}) {
   );
 }
 
-const BRANCH_TEXT = {unpaired: '미탐 의심(경보 없는 출발지)', paired: '경보 출발지의 AI 고위험'};
 const IDS_TEXT = {none: '없음', found: '있음', pending: '확인 중', unknown: '확인 불가'};
 
+// scores는 GET /api/tickets/{id}의 ai_scores(ticket_ai_scores 행): 시각은 KST ISO, 구분은 저장할 때의 label.
 export function idsCell(score) {
   const base = IDS_TEXT[score.ids_state] || '—';
   const count = score.ids_state === 'found' && score.ids_count != null ? ` ${score.ids_count}건` : '';
-  const when = score.ids_checked_at ? ` (${stamp(score.ids_checked_at)})` : '';
+  const when = score.ids_checked_at ? ` (${stamp(epochOf(score.ids_checked_at))})` : '';
   return base + count + when;
 }
 
-// 티켓 상세: origin='ai_suspect'에만. scores는 티켓에 저장된 점수 스냅숏(다시 조회하지 않음).
+// 티켓 상세: origin='ai_suspect'에만. 저장된 점수 스냅숏만 그린다(다시 조회하지 않음, 설정이 꺼져도 보임).
 export function AiTicketPanel({ticket, scores, meta, onSameSource}) {
   if (ticket?.origin !== 'ai_suspect') return null;
   const note = verdictNote(ticket);
+  const kind = candidateKind(ticket);
   return (
     <section className="ml-block" aria-label="AI 위험도(참고용)">
       <h3>AI 미탐 의심 티켓 · 점수는 공격 가능성이며 심각도가 아닙니다</h3>
-      {note && <p className="form-note">{note}</p>}
+      {note && <p className="form-note">{note}{kind && <> · <Link to={`${AI_CANDIDATES_PATH}?kind=${kind}`}>AI 후보 보기</Link></>}</p>}
       <div className="table-wrap">
         <table className="event-table">
           <thead><tr><th>시각</th><th>요청</th><th>점수</th><th>구분</th><th>IDS ±초</th><th>근거(참고용)</th><th>모델</th></tr></thead>
           <tbody>
             {(scores || []).map(s => (
               <tr key={s.event_key}>
-                <td className="mono">{stamp(s.event_time_epoch)}</td>
+                <td className="mono">{stamp(epochOf(s.event_time))}</td>
                 <td className="ellipsis-cell wide" title={cleanText(`${s.method || ''} ${s.path || ''}${s.query ? '?' + s.query : ''}`)}>{cleanText(`${s.method || ''} ${s.path || ''}`.trim(), 60)}</td>
                 <td className="mono">{s.risk}</td>
-                <td>{BRANCH_TEXT[s.branch] || (s.band === 'ref' ? '참고' : '—')}</td>
+                <td>{SCORE_LABEL_TEXT[s.label] || '—'}</td>
                 <td>{idsCell(s)}</td>
                 <td>{evidenceText({evidence: s.evidence, evidence_status: s.evidence_status, band: s.band}) || '—'}</td>
                 <td className="mono muted">{cleanText(s.model_sha256, 8)}</td>

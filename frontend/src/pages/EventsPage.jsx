@@ -8,6 +8,8 @@ import {names, num, stamp} from '../lib/format';
 import {alertRange, alertRangeQuery, withoutAlertRange} from '../lib/alerts';
 import {navigate} from '../lib/router';
 import {MAX_EVENTS} from '../lib/tickets';
+import {isWebRow} from '../lib/ml';
+import {useMlMeta, useWebRisk} from '../lib/useMl';
 
 const PAGE = 50;
 
@@ -36,6 +38,10 @@ export default function EventsPage({onDetail}) {
   // Opened from an alert: the list shows the alert's minutes and source; the console filters (and the other menus) keep theirs.
   const scope = alertRange(rawSearch);
   const events = useData('/api/events', params.toString(), scope ? alertRangeQuery(filters, scope) : undefined);
+  // AI 위험도 열(2단계): 꺼짐·DEMO·웹 행 없음이면 ai는 null이고 표·상세는 그대로다. 이벤트 목록 요청과 따로 묻는다.
+  const meta = useMlMeta();
+  const ai = useWebRisk(events.data?.rows, meta);
+  const detailWithAi = r => onDetail(isWebRow(r) ? {...r, ml_risk: {item: ai.items[r.event_key], meta}} : r);
   const [term, setTerm] = useState(q);
   useEffect(() => setTerm(q), [q]);
   const [chosen, setChosen] = useState(new Map()), [form, setForm] = useState(null);
@@ -66,7 +72,7 @@ export default function EventsPage({onDetail}) {
           <button type="button" className="link-button" onClick={() => navigate(withoutAlertRange(rawSearch))}>해제</button>
         </p>
       )}
-      <Load state={events}>{d => (d.rows.length ? <EventTable rows={d.rows} onDetail={onDetail} selection={selection} /> : <p className="empty">선택 조건에 이벤트가 없습니다.</p>)}</Load>
+      <Load state={events}>{d => (d.rows.length ? <EventTable rows={d.rows} onDetail={ai ? detailWithAi : onDetail} selection={selection} ai={ai} /> : <p className="empty">선택 조건에 이벤트가 없습니다.</p>)}</Load>
       {chosen.size > 0 && (
         <div className="selection-bar" role="status">
           <span>선택 <b className="mono">{num(chosen.size)}</b>건{selection.full && ` (한 번에 최대 ${num(MAX_EVENTS)}건)`}</span>

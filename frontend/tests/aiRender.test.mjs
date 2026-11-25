@@ -34,7 +34,7 @@ test('X1 hostile evidence renders as text only in the cell, detail block and tic
   assert.match(block, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(block, /&quot;&gt;&lt;img src=x onerror=alert\(1\)&gt;/);
   const panel = html(TicketPanel, {ticket: {origin: 'ai_suspect', verdict: 'pending', primary_src: '10.10.10.101'}, meta: null,
-    scores: [{event_key: KEY, event_time_epoch: 1795400000, method: 'GET', path: HOSTILE[1], query: 'a=<b>', risk: 54, branch: 'unpaired',
+    scores: [{event_key: KEY, event_time: '2026-11-25T10:00:00+09:00', method: 'GET', path: HOSTILE[1], query: 'a=<b>', risk: 54, label: 'suspect_unpaired',
       band: 'suspect', ids_state: 'none', ids_count: 0, evidence: HOSTILE, model_sha256: 'd'.repeat(64)}], onSameSource: () => {}});
   assert.deepEqual(tags(panel), []);
   assert.match(panel, /&lt;svg\/onload=alert\(1\)&gt;/);

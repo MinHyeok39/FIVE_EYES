@@ -130,3 +130,31 @@ export function verdictNote(ticket) {
 
 export const CANDIDATE_NOTE = '사람이 판정한 티켓에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.';
 export const CANDIDATE_KINDS = {rule: '룰 후보', normal: '재학습 정상 후보'};
+
+// ---- 기존 화면 연결(C9b~C11) ----------------------------------------------------------------------------------
+
+// 티켓 저장값(ticket_ai_scores)의 시각은 KST ISO 문자열이다. stamp()는 epoch 초를 받는다.
+export const epochOf = v => (typeof v === 'number' ? v : v ? Math.floor(Date.parse(v) / 1000) : null);
+
+// 저장한 label → 표의 '구분' 문구(백엔드 ticket_labels.AI_LABEL과 같은 말).
+export const SCORE_LABEL_TEXT = {
+  suspect_unpaired: '미탐 의심(경보 없는 출발지)', suspect_paired: '경보 출발지의 AI 고위험', suspect_pending: 'IDS 확인 중',
+  suspect_unknown: 'IDS 확인 불가', ref: '참고', low: '낮음',
+};
+
+// 타임라인 동작 이름(티켓 공통 HISTORY_ACTIONS에 없는 AI 것만).
+export const AI_HISTORY_ACTIONS = {attach_ai_score: 'AI 위험도 기록(참고용)'};
+
+// E5: AI 티켓은 정탐 판정 전까지 [대응 요청] 폼 대신 안내를 보인다. 다른 티켓의 규칙은 그대로 돌려준다.
+export function withAiRules(rules, ticket) {
+  if (!responseBlockedByAi(ticket) || rules.requestBlock) return rules;
+  return {...rules, requestBlock: AI_VERDICT_REQUIRED};
+}
+
+// E4: 판정에 따라 이 티켓이 올라가는 후보 목록(없으면 '').
+export const AI_CANDIDATES_PATH = '/console/ai-candidates';
+export function candidateKind(ticket) {
+  if (ticket?.origin !== 'ai_suspect') return '';
+  if (ticket.verdict === 'true_positive') return 'rule';
+  return ticket.verdict === 'false_positive' || ticket.verdict === 'benign' ? 'normal' : '';
+}

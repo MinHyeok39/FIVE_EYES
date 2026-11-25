@@ -1,4 +1,5 @@
 import {ArrowUpRight} from 'lucide-react';
+import AiRiskCell, {AiColumnHead} from './AiRiskCell';
 import {EventAction, EventFlags} from './Badges';
 import {ENGINES, stamp} from '../lib/format';
 
@@ -52,13 +53,14 @@ function CompactTable({rows, onDetail}) {
   );
 }
 
-/** Columns from the v2 directive 5-8. The original log line appears only in the detail view. */
-export default function EventTable({rows, isCross, onDetail, compact, selection}) {
+/** Columns from the v2 directive 5-8. The original log line appears only in the detail view.
+ * ai (useWebRisk): the AI 위험도 column before 시그니처/요약, full table only, only with web rows (E7). Without it the table is unchanged. */
+export default function EventTable({rows, isCross, onDetail, compact, selection, ai}) {
   if (compact) return <CompactTable rows={rows} onDetail={onDetail} />;
   return (
     <div className="table-wrap">
       <table className="event-table">
-        <thead><tr>{selection && <th><span className="sr-only">선택</span></th>}<th>시간</th><th>소스(계층)</th><th>인터페이스</th><th>출발지</th><th>목적지</th><th>포트/서비스</th><th>프로토콜</th><th>동작</th><th>엔진</th><th>유형</th><th>시그니처/요약</th><th><span className="sr-only">상세</span></th></tr></thead>
+        <thead><tr>{selection && <th><span className="sr-only">선택</span></th>}<th>시간</th><th>소스(계층)</th><th>인터페이스</th><th>출발지</th><th>목적지</th><th>포트/서비스</th><th>프로토콜</th><th>동작</th><th>엔진</th><th>유형</th>{ai && <AiColumnHead meta={ai.meta} state={ai.state} items={ai.items} />}<th>시그니처/요약</th><th><span className="sr-only">상세</span></th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -77,6 +79,7 @@ export default function EventTable({rows, isCross, onDetail, compact, selection}
               <td><EventAction row={r} /></td>
               <td>{ENGINES[r.engine]?.[0].split(' ')[0] || <span className="muted">—</span>}</td>
               <td>{realValue(r.threat_type) || <span className="muted">—</span>}</td>
+              {ai && <AiRiskCell row={r} items={ai.items} meta={ai.meta} loading={ai.loading} />}
               <td className="summary" title={r.summary}>{isCross?.(r) && <span className="badge cross">양쪽 탐지</span>} <EventFlags row={r} /> {r.summary}</td>
               <td><button aria-label="이벤트 상세 보기" onClick={() => onDetail(r)}><ArrowUpRight size={14} strokeWidth={1.5} /></button></td>
             </tr>

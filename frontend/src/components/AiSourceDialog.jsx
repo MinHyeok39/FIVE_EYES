@@ -36,10 +36,30 @@ export function AiSourceView({data, meta, range, onRange}) {
   );
 }
 
-export default function AiSourceDialog({src, meta, onClose}) {
+function AiSourceBody({src, meta}) {
   const {auth} = useConsole();
   const [range, setRange] = useState('24h');
   const state = useApi(`/api/ml/source?src=${encodeURIComponent(src)}&range=${range}`, auth);
+  return (
+    <>
+      {state.error ? <p className="error" role="alert">AI 기록을 읽지 못했습니다: {state.error}</p>
+        : state.data ? <AiSourceView data={state.data} meta={meta} range={range} onRange={setRange} /> : <p className="muted">불러오는 중…</p>}
+      <p className="ml-small muted">점수는 공격 가능성(참고용)이며 심각도가 아닙니다. 이 기록은 IDS 경보와 짝짓지 않습니다.</p>
+    </>
+  );
+}
+
+// 이벤트 상세 창 안에서 펼치는 꼴(창 위에 창을 겹치지 않는다: Esc 하나가 두 창을 닫지 않게).
+export function AiSourcePanel({src, meta, onClose}) {
+  return (
+    <section className="ml-block" aria-label="같은 출발지 AI 기록">
+      <div className="modal-head"><h3>같은 출발지 AI 기록 <span className="mono muted">{src}</span></h3><button aria-label="AI 기록 닫기" onClick={onClose}><X size={14} /></button></div>
+      <AiSourceBody src={src} meta={meta} />
+    </section>
+  );
+}
+
+export default function AiSourceDialog({src, meta, onClose}) {
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -49,9 +69,7 @@ export default function AiSourceDialog({src, meta, onClose}) {
     <div className="modal-backdrop" onClick={onClose}>
       <section role="dialog" aria-modal="true" aria-label="같은 출발지 AI 기록" className="modal" onClick={e => e.stopPropagation()}>
         <div className="modal-head"><h2>같은 출발지 AI 기록 <span className="mono muted">{src}</span></h2><button aria-label="닫기" onClick={onClose}><X size={16} /></button></div>
-        {state.error ? <p className="error" role="alert">AI 기록을 읽지 못했습니다: {state.error}</p>
-          : state.data ? <AiSourceView data={state.data} meta={meta} range={range} onRange={setRange} /> : <p className="muted">불러오는 중…</p>}
-        <p className="ml-small muted">점수는 공격 가능성(참고용)이며 심각도가 아닙니다. 이 기록은 IDS 경보와 짝짓지 않습니다.</p>
+        <AiSourceBody src={src} meta={meta} />
       </section>
     </div>
   );

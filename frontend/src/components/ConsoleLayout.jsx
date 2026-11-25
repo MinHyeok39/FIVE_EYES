@@ -12,6 +12,7 @@ import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
 import {date, sidTerm} from '../lib/format';
+import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
 
@@ -30,6 +31,8 @@ const TicketDetailPage = lazy(() => import('../pages/TicketDetailPage'));
 const EVENTS_PATH = '/console/events';
 const EscalationsPage = lazy(() => import('../pages/EscalationsPage'));
 const DailyReportDialog = lazy(() => import('./DailyReportDialog'));
+// AI 후보 목록(실시간 연동 2단계 E4): 티켓 저장소만 읽는 화면이라 티켓 화면처럼 필터 줄이 없다.
+const AiCandidatesPage = lazy(() => import('../pages/AiCandidatesPage'));
 const DASHBOARD_PATH = '/console';
 const ESCALATIONS_PATH = '/console/escalations';
 const TICKET_PATH = /^\/console\/tickets(?:\/([^/]+))?$/;
@@ -106,12 +109,13 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const missing = [...new Set(answered.flatMap(d => d.missing_indexes || []))];
   const ticketRoute = TICKET_PATH.exec(pathname);
   const escalationRoute = pathname === ESCALATIONS_PATH;
-  const storeRoute = Boolean(ticketRoute) || escalationRoute;
+  const aiCandidatesRoute = pathname === AI_CANDIDATES_PATH;
+  const storeRoute = Boolean(ticketRoute) || escalationRoute || aiCandidatesRoute;
   const mdrRoute = pathname === MDR_PATH;
   const status = storeRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
-  const title = escalationRoute ? 'CERT 이관 현황' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
+  const title = escalationRoute ? 'CERT 이관 현황' : aiCandidatesRoute ? 'AI 후보' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   const linkQuery = withQuery('', filterParams(filters));
-  const Page = escalationRoute ? EscalationsPage : ticketRoute ? (ticketRoute[1] ? TicketDetailPage : TicketsPage) : PAGES[pathname];
+  const Page = escalationRoute ? EscalationsPage : aiCandidatesRoute ? AiCandidatesPage : ticketRoute ? (ticketRoute[1] ? TicketDetailPage : TicketsPage) : PAGES[pathname];
 
   const context = useMemo(() => ({auth, tick, ticketTick, ticketStats, ticketsChanged, showToast, query, filters, report, options: options.data, eventParams, search: linkQuery, rawSearch: search, changeFilters, changeEventParams, eventsHref}), [auth, tick, ticketTick, ticketStats, ticketsChanged, showToast, query, filters, report, options.data, eventParams, linkQuery, search, pathname]);
 

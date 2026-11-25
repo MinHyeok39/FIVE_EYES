@@ -8,12 +8,14 @@ import {navigate} from '../lib/router';
 import {SEVERITIES, STATUSES, eventDefaults, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
 
-/** The backend reads each event back from Splunk: only the keys are sent, never the event text. */
-export function TicketCreateForm({rows, onCancel}) {
+/** The backend reads each event back from Splunk: only the keys are sent, never the event text.
+ * ai: AI 미탐 의심 티켓의 초안(제목·심각도 medium·요약, lib/ml aiTicketDefaults). 점수는 보내지 않고 ai_suspect만 보낸다:
+ * 서버가 fiveeyes_ml을 다시 읽어 확인한다. ai가 없으면 이 폼은 그대로다. */
+export function TicketCreateForm({rows, onCancel, ai}) {
   const {auth, search, ticketsChanged} = useConsole();
   const first = useMemo(() => eventDefaults(rows[0]), [rows]);
-  const [title, setTitle] = useState(first.title), [severity, setSeverity] = useState(first.severity);
-  const [summary, setSummary] = useState(''), [assignee, setAssignee] = useState('');
+  const [title, setTitle] = useState(ai ? ai.title : first.title), [severity, setSeverity] = useState(ai ? ai.severity : first.severity);
+  const [summary, setSummary] = useState(ai ? ai.summary : ''), [assignee, setAssignee] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const roster = rosterOf(useApi(ROSTER_PATH, auth).data);  // D5: an assignee picked now comes from the roster (optional)
 
@@ -22,7 +24,8 @@ export function TicketCreateForm({rows, onCancel}) {
     setBusy(true);
     setError('');
     try {
-      const made = await apiSend('/api/tickets', auth, 'POST', {event_keys: rows.map(r => r.event_key), title, severity, summary, assignee});
+      const body = {event_keys: rows.map(r => r.event_key), title, severity, summary, assignee};
+      const made = await apiSend('/api/tickets', auth, 'POST', ai ? {...body, ai_suspect: true} : body);
       ticketsChanged();
       navigate(ticketHref(made.ticket.id, search));
     } catch (err) {
@@ -33,7 +36,8 @@ export function TicketCreateForm({rows, onCancel}) {
 
   return (
     <form className="ticket-form" onSubmit={submit}>
-      <h3>티켓 생성 <span className="muted">근거 이벤트 {num(rows.length)}건</span></h3>
+      <h3>{ai ? 'AI 미탐 의심 티켓 생성' : '티켓 생성'} <span className="muted">근거 이벤트 {num(rows.length)}건</span></h3>
+      {ai && <p className="form-note">AI 위험도는 참고용 점수이며 심각도가 아닙니다. 서버가 채점 기록을 다시 확인한 뒤 저장합니다.</p>}
       <label className="form-field">제목<input required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} /></label>
       <div className="form-row">
         <label className="form-field">심각도

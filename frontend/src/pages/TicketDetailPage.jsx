@@ -1,6 +1,9 @@
 import {useCallback, useEffect, useState} from 'react';
 import {ArrowLeft} from 'lucide-react';
 import {apiSend} from '../api';
+import {AiTicketPanel} from '../components/AiPanel';
+import AiSourceDialog from '../components/AiSourceDialog';
+import AiSourceSummary from '../components/AiSourceSummary';
 import AssigneeField from '../components/AssigneeField';
 import CertCard from '../components/CertCard';
 import EventTable from '../components/EventTable';
@@ -16,6 +19,8 @@ import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVER
 import '../styles/tickets.css';
 import {ROSTER_PATH, assigneeAllowed, reopenNeedsAssignee, rosterOf, startBlock} from '../lib/assignees';
 import {evidenceEmptyNotice} from '../lib/mdr';
+import {AI_HISTORY_ACTIONS, withAiRules} from '../lib/ml';
+import {useMlMeta} from '../lib/useMl';
 import {useApi} from '../lib/useApi';
 
 // 접수 → 분석 → 대응 요청 → 이관·종결 (P6-8). A skipped 대응 요청 stays visibly skipped; the last step carries the
@@ -184,7 +189,7 @@ function Timeline({history}) {
     <ol className="ticket-timeline">
       {history.map(h => (
         <li key={h.id}>
-          <div className="timeline-head">{h.action === 'cert_reply' && <small className="muted">{REPLY_TIME_LABEL}</small>}<span className="mono">{kstText(h.at)}</span><b>{HISTORY_ACTIONS[h.action] || h.action}</b><span className="muted">{h.actor}</span></div>
+          <div className="timeline-head">{h.action === 'cert_reply' && <small className="muted">{REPLY_TIME_LABEL}</small>}<span className="mono">{kstText(h.at)}</span><b>{HISTORY_ACTIONS[h.action] || AI_HISTORY_ACTIONS[h.action] || h.action}</b><span className="muted">{h.actor}</span></div>
           {h.text && <p className="timeline-note">{h.text}</p>}
         </li>
       ))}
@@ -193,13 +198,18 @@ function Timeline({history}) {
 }
 
 function TicketBody({data, ticketId, onDetail, reload, setError}) {
-  const {auth, search} = useConsole();
+  const {auth, search, tick} = useConsole();
   const {ticket, events, mdr_alerts: mdrAlerts = [], mdr_detections: mdrDetections = [], history, response_requests: requests, escalation} = data;
+  // AI 위험도(2단계): AI 미탐 의심 티켓은 저장된 점수 패널(설정과 무관), IDS 근거가 있는 티켓은 ② 요약 줄(켜져 있을 때만).
+  const meta = useMlMeta();
+  const [aiSource, setAiSource] = useState('');
+  const hasIds = events.some(e => e.index === 'fiveeyes_ids');
+  const aiSummary = useApi(meta && hasIds ? `/api/ml/tickets/${ticketId}/source-summary` : null, auth, tick);
   // Panels report unsaved changes; 이관·종결 wait until they are saved (the server only sees what is stored).
   const [dirty, setDirty] = useState({});
   const onDirty = useCallback((name, value) => setDirty(d => (Boolean(d[name]) === value ? d : {...d, [name]: value})), []);
   const unsaved = Object.keys(dirty).filter(k => dirty[k]).join('·');
-  const rules = ticketRules(ticket, requests, unsaved);
+  const rules = withAiRules(ticketRules(ticket, requests, unsaved), ticket);  // E5: AI 티켓의 차단 요청은 정탐 뒤
   // D5: [분석 시작] waits for an assignee from the roster, as saved. The roster is read again whenever the ticket changes.
   const roster = rosterOf(useApi(ROSTER_PATH, auth, ticket.updated_at).data);
   const start = startBlock(ticket, roster, Boolean(dirty['기본 정보']));
@@ -234,7 +244,11 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
         {events.length
           ? <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
           : <p className="empty small">{evidenceEmptyNotice(ticket)}</p>}
+        {aiSummary.error ? <p className="ml-small muted">AI 위험도 요약을 읽지 못했습니다: {aiSummary.error}</p>
+          : <AiSourceSummary data={aiSummary.data} meta={meta} onOpen={setAiSource} />}
       </Panel>
+      <AiTicketPanel ticket={ticket} scores={data.ai_scores} meta={meta} onSameSource={meta ? setAiSource : null} />
+      {aiSource && <AiSourceDialog src={aiSource} meta={meta} onClose={() => setAiSource('')} />}
       <MdrCard ticketId={ticketId} detections={mdrDetections} alerts={mdrAlerts} editable={rules.editable} reload={reload} />
       <div className="ticket-grid">
         <BasicPanel ticket={ticket} rules={rules} run={run} onDirty={onDirty} roster={roster} />

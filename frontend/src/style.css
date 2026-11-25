@@ -762,3 +762,15 @@ table.compact.fit td.ellipsis-cell { width: 100%; max-width: 0; }
 .alert-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--accent);
   border-radius: var(--radius); color: var(--text-1); font-size: 12px; }
 .alert-scope .link-button { margin-left: auto; }
+/* AI 위험도(실시간 연동 2단계): 점수는 참고용이며 심각도가 아니다. ① 미탐 의심만 주황 테두리(경보색인 빨강은 쓰지 않음), 나머지는 회색. */
+.ml-cell { white-space: nowrap; font-size: 12px; }
+.ml-head-note { color: var(--text-2); font-size: 11px; font-weight: 400; }
+.ml-badge { display: inline-block; padding: 0 6px; line-height: 18px; border: 1px solid var(--sep); border-radius: var(--radius); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+.ml-badge.ml-unpaired { border-color: #d9822b; color: #f0b27a; }
+.ml-badge.ml-paired, .ml-badge.ml-ref { border-color: var(--sep); color: var(--text-2); }
+.ml-block { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--sep); border-radius: var(--radius); }
+.ml-block h3 { margin: 0 0 6px; font-size: 13px; }
+.ml-block p { margin: 4px 0; font-size: 12px; }
+.ml-small { font-size: 11px; }
+.ml-footnote { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: 11px; }
+.ml-summary { margin: 8px 0 0; padding-left: 18px; font-size: 12px; }

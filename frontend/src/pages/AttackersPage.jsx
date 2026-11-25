@@ -1,5 +1,6 @@
 import {useMemo} from 'react';
 import {Legend, StackedBars} from '../components/Charts';
+import {AttackerAiLine} from '../components/AiSourceSummary';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
@@ -53,7 +54,7 @@ function Swimlanes({lanes, earliest, latest}) {
 }
 
 /** ids is fixed for the life of this component (the parent keys it), so the hook order inside the loop never changes. */
-function Timelines({ids, attackers}) {
+function Timelines({ids, attackers, ips}) {
   const {options} = useConsole();
   const states = ids.map(id => useData(`/api/attackers/${id}/timeline`));
   const lanes = ids.map((id, i) => {
@@ -73,6 +74,7 @@ function Timelines({ids, attackers}) {
           <>
             <Swimlanes lanes={lanes} earliest={range.earliest} latest={range.latest} />
             <Legend items={[...Object.entries(TYPE_COLORS), ['방화벽·웹', '#475569']]} />
+            <AttackerAiLine ips={ips} earliest={range.earliest} latest={range.latest} />
           </>
         ) : pending)}
       </Panel>
@@ -98,7 +100,7 @@ export default function AttackersPage() {
       <Load state={view}>{d => (
         <section className="profile-cards">{d.profiles.map((p, i) => <Profile key={p.id} p={p} color={ATTACKER_COLORS[i]} />)}</section>
       )}</Load>
-      {ids.length > 0 && <Timelines key={ids.join()} ids={ids} attackers={attackers} />}
+      {ids.length > 0 && <Timelines key={ids.join()} ids={ids} attackers={attackers} ips={view.data?.profiles?.map(p => p.ip)} />}
       <div className="two-even">
         <Panel title="그 밖의 출발지" subtitle="공격자 목록 밖 Top 10">
           <Load state={view}>{d => (

@@ -3,7 +3,8 @@ import {Download} from 'lucide-react';
 import Panel from '../components/Panel';
 import Link from '../components/Link';
 import {apiDownload} from '../api';
-import {useConsole, useData} from '../lib/console';
+import {useConsole} from '../lib/console';
+import {useApi} from '../lib/useApi';
 import {CANDIDATE_KINDS, CANDIDATE_NOTE, cleanText} from '../lib/ml';
 import {num, stamp} from '../lib/format';
 
@@ -38,10 +39,11 @@ export function CandidateTable({rows}) {
 }
 
 export default function AiCandidatesPage() {
-  const {auth} = useConsole();
-  const [kind, setKind] = useState('rule');
+  const {auth, tick, rawSearch} = useConsole();
+  const [kind, setKind] = useState(() => (new URLSearchParams(rawSearch).get('kind') === 'normal' ? 'normal' : 'rule'));
   const [failure, setFailure] = useState('');
-  const view = useData(`/api/ml/candidates?kind=${kind}&format=json`);
+  // DB만 읽는다. 위쪽 필터(기간·출발지)는 후보 목록에 쓰지 않으므로 useData가 아니라 useApi.
+  const view = useApi(`/api/ml/candidates?kind=${kind}&format=json`, auth, tick);
   const download = async () => {
     setFailure('');
     try {
@@ -59,7 +61,7 @@ export default function AiCandidatesPage() {
       </div>
       {failure && <p className="error" role="alert">CSV를 내려받지 못했습니다: {failure}</p>}
       {view.error ? <p className="error" role="alert">후보 목록을 읽지 못했습니다: {view.error}</p> : <CandidateTable rows={rows} />}
-      {view.data?.has_more && <p className="form-note">처음 {num(rows.length)}행만 보입니다. 전체는 CSV로 내려받으세요.</p>}
+      {view.data?.has_more && <p className="form-note">최근에 바뀐 티켓부터 {num(rows.length)}행만 보입니다(CSV도 같은 행).</p>}
     </Panel>
   );
 }
