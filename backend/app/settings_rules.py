@@ -116,6 +116,21 @@ class TicketRules:
 
 
 @dataclass(frozen=True)
+class MlRules:
+    """AI web risk display (real-time link stage 2). Off by default; a missing rules.yaml ml block means off."""
+    enabled: bool = False
+    schema: str = 'fe-ml-webrisk/1'
+    model_sha256: str = None  # 64 lowercase hex; required when enabled
+    threshold: int = 38
+    reference_min: int = 30
+    pairing: str = 'source'
+    pair_seconds: int = 60
+    settle_seconds: int = 30
+    pending_seconds: int = 300
+    coverage_start: int = None  # epoch seconds of the scorer's T0; required when enabled
+
+
+@dataclass(frozen=True)
 class Rules:
     attackers: tuple
     known_hosts: dict
@@ -145,6 +160,7 @@ class Rules:
     anomaly_periods: tuple = ()
     snort_stopped: int = None  # epoch seconds; the dashboard leaves Snort alerts out (Suricata only from then on)
     tickets: TicketRules = None
+    ml: MlRules = None
 
     @property
     def attacker_ids(self):
@@ -260,6 +276,41 @@ def _tickets(raw):
     return TicketRules(days)
 
 
+ML_PAIRINGS = ('source',)
+ML_SCHEMA_RE = re.compile(r'^[a-z0-9-]{1,40}/\d{1,4}$')
+SHA256_RE = re.compile(r'^[0-9a-f]{64}$')
+
+
+def _whole(value, low, high, name):
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ConfigError(f'ml.{name} must be a whole number from {low} to {high}')
+    return value
+
+
+def _ml(raw):
+    if raw is None:
+        return MlRules()
+    if not isinstance(raw.get('enabled'), bool):
+        raise ConfigError('ml.enabled must be true or false')
+    schema, model = str(raw.get('schema') or ''), raw.get('model_sha256')
+    if not ML_SCHEMA_RE.match(schema):
+        raise ConfigError('ml.schema must look like fe-ml-webrisk/1')
+    if model is not None and not SHA256_RE.match(str(model)):
+        raise ConfigError('ml.model_sha256 must be 64 lowercase hex characters or null')
+    threshold = _whole(raw.get('threshold'), 1, 100, 'threshold')
+    reference = _whole(raw.get('reference_min'), 0, threshold - 1, 'reference_min')
+    if raw.get('pairing') not in ML_PAIRINGS:
+        raise ConfigError(f'ml.pairing must be one of {", ".join(ML_PAIRINGS)}')
+    pair = _whole(raw.get('pair_seconds'), 1, 600, 'pair_seconds')
+    settle = _whole(raw.get('settle_seconds'), 0, 600, 'settle_seconds')
+    pending = _whole(raw.get('pending_seconds'), 60, 3600, 'pending_seconds')
+    coverage = None if raw.get('coverage_start') is None else _instant(raw['coverage_start'])
+    if raw['enabled'] and (model is None or coverage is None):
+        raise ConfigError('ml.enabled needs model_sha256 and coverage_start from the stage 1 install')
+    return MlRules(raw['enabled'], schema, None if model is None else str(model), threshold, reference, raw['pairing'],
+                   pair, settle, pending, coverage)
+
+
 def _instant(value):
     """An ISO time from the config (a YAML timestamp or a string); one without an offset is read as KST. Epoch seconds."""
     parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
@@ -338,7 +389,7 @@ def load_rules(directory=CONFIG_DIR):
             reply_block=_reply_block(rules['reply_block'], rules['interfaces'], rules['actions'], attackers),
             anomaly_periods=_anomaly_periods(rules.get('anomaly_periods')),
             snort_stopped=_instant(rules['snort_stopped']) if rules.get('snort_stopped') else None,
-            tickets=_tickets(rules['tickets']))
+            tickets=_tickets(rules['tickets']), ml=_ml(rules.get('ml')))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]

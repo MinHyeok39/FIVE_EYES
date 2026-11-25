@@ -164,3 +164,20 @@ world:
   src_field: src_ip
   sensor: { label: World 센서, lat: null, lon: null }
   lab: { label: FIVE_EYES, lat: 37.5665, lon: 126.978 }
+
+# AI web risk (real-time link stage 2, decisions E1~E13 on 11/24 and F1~F13 on 11/25). The stage 1 scorer writes one record
+# per web event to index fiveeyes_ml; the dashboard reads it by event_key and shows the score as reference only, never as a
+# severity. enabled: false turns the live lookups off (column, IDS summary line, same-source record); stored ticket snapshots
+# and the candidate lists stay. model_sha256 and coverage_start (the scorer's T0) come from the stage 1 install and are
+# required before enabled: true. Events before coverage_start show "채점 전" without a search. A change needs a restart.
+ml:
+  enabled: false
+  schema: fe-ml-webrisk/1
+  model_sha256: null
+  threshold: 38
+  reference_min: 30
+  pairing: source
+  pair_seconds: 60
+  settle_seconds: 30
+  pending_seconds: 300
+  coverage_start: null
