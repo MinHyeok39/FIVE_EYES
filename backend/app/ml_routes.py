@@ -1,0 +1,214 @@
+"""AI 웹 위험도(실시간 연동 2단계) 전용 API `/api/ml/*`. MDR 경로처럼 네트워크 집계와 분리하고, 공용 search()/cached()만 다시 쓴다.
+
+- 이벤트 목록 API(/api/events)는 바꾸지 않는다. 화면이 따로 요청하므로 AI 쪽이 실패해도 이벤트 목록은 그대로다.
+- AI 검색은 전용 세마포어 1칸(F9)을 먼저 잡고 공용 gate(3칸) 안에서 돈다. 이벤트·경보 검색이 AI 때문에 밀리지 않는다.
+- 설정은 get_cfg()로 받는다(rules.yaml ml). enabled=false면 Splunk를 읽는 경로는 404 ml_disabled(F8: 저장된 스냅숏·후보는 남음).
+- DEMO 모드에서는 Splunk를 부르지 않는다.
+"""
+import asyncio
+import time
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Path as PathParam
+
+from . import queries_ml as q
+from .tickets import TicketError
+
+ml_gate = asyncio.Semaphore(1)
+# main.SECONDS와 같은 값(시험에서 확인). 같은 출발지 AI 기록(E11)은 24h·7d만.
+SOURCE_RANGES = {'24h': 86400, '7d': 604800}
+TICKET_ID_PATTERN = r'^FE-\d{8}-\d{3,6}$'
+SUMMARY_GRACE_SECONDS = 60
+NOTES = ['AI 위험도는 공격 가능성 점수(참고용)이며 심각도가 아닙니다.',
+         '미탐 의심(경보 없는 출발지)·경보 출발지의 AI 고위험은 출발지 단위 추정이며 요청 단위 대조가 아닙니다.']
+
+
+def _disabled():
+    return TicketError(404, 'AI 위험도 표시가 꺼져 있습니다', 'ml_disabled')
+
+
+def meta_of(cfg, demo):
+    pairing = q.pairing_from(cfg)
+    return dict(enabled=bool(cfg.enabled), mode='demo' if demo else 'live', schema=cfg.schema, threshold=cfg.threshold,
+                reference_min=cfg.reference_min, pair_seconds=cfg.pair_seconds, settle_seconds=cfg.settle_seconds,
+                pending_seconds=cfg.pending_seconds, coverage_start=cfg.coverage_start,
+                model_short=(cfg.model_sha256 or '')[:8] or None,
+                pairing=dict(name=pairing.name, version=pairing.version, unit=pairing.unit))
+
+
+def parse_keys(raw):
+    keys = list(dict.fromkeys(k for k in (raw or '').split(',') if k))
+    if not keys or len(keys) > q.MAX_KEYS:
+        raise HTTPException(422, f'event_key는 1~{q.MAX_KEYS}개여야 합니다')
+    try:
+        return [q.parse_web_key(k) for k in keys]
+    except ValueError:
+        raise HTTPException(422, '허용되지 않은 event_key입니다 (fiveeyes_web만)')
+
+
+def parse_sources(raw):
+    values = [v for v in (raw or '').split(',') if v.strip()]
+    sources = [q.clean_ip(v) for v in values]
+    if not sources or len(sources) > q.MAX_SUMMARY_SOURCES or None in sources:
+        raise HTTPException(422, f'출발지 주소는 1~{q.MAX_SUMMARY_SOURCES}개(IPv4·IPv6)여야 합니다')
+    return list(dict.fromkeys(sources))
+
+
+def _epoch(text):
+    try:
+        return int(datetime.fromisoformat(str(text)).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def ticket_spans(detail, window):
+    """IDS 근거가 있는 티켓: 근거 이벤트의 출발지마다 (출발지, 첫 근거 − window, 마지막 근거 + window + 1).
+    응답 기반 경보는 화면이 보여 주는 대로 상대(actor) 주소로 센다."""
+    times = {}
+    for event in detail.get('events') or ():
+        if event.get('event_index') != 'fiveeyes_ids':
+            continue
+        actor = (event.get('detail') or {}).get('actor') or {}
+        src = q.clean_ip(actor.get('ip') or event.get('src'))
+        t = _epoch(event.get('event_time'))
+        if src and t is not None:
+            times.setdefault(src, []).append(t)
+    spans = [(src, min(ts) - window, max(ts) + window + 1) for src, ts in sorted(times.items())]
+    return spans[:q.MAX_SUMMARY_SOURCES]
+
+
+def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=time.time):
+    """search·cached·analyst는 main의 공용 함수. get_tickets는 티켓 저장소(없으면 503을 내는 함수)."""
+    router = APIRouter()
+
+    guarded, lookup = make_lookup(search, cached, now)
+
+    def live_cfg():
+        cfg = get_cfg()
+        if not cfg.enabled:
+            raise _disabled()
+        return cfg
+
+    @router.get('/api/ml/meta', dependencies=[Depends(analyst)])
+    def ml_meta():
+        """Splunk를 읽지 않는다. 화면이 열·메뉴를 켤지와 문구의 숫자를 정한다."""
+        return meta_of(get_cfg(), is_demo())
+
+    @router.get('/api/ml/web-risk', dependencies=[Depends(analyst)])
+    async def web_risk(keys: str = Query(..., max_length=6000)):
+        if is_demo():
+            return dict(mode='demo', items={})
+        cfg = live_cfg()
+        parsed = parse_keys(keys)
+        at = int(now())
+        items, pairing = await lookup(parsed, cfg, at)
+        return dict(mode='live', generated_at=at, pairing=dict(name=pairing.name, version=pairing.version, unit=pairing.unit),
+                    items=items, notes=NOTES)
+
+    async def summary(spans, cfg):
+        a, b = q.summary_range(spans)
+        result = await cached(('ml-sum', tuple(spans)), lambda: guarded(q.summary_query(spans, cfg), a, b))
+        counts = {src: 0 for src, _, _ in spans}
+        for row in result['rows']:
+            src = q.clean_ip(row.get('src'))
+            if src in counts:
+                counts[src] = int(float(row.get('count') or 0))
+        return dict(mode='live', counts=counts, spans=[dict(src=s, earliest=x, latest=y) for s, x, y in spans],
+                    threshold=cfg.threshold, checked_at=result['at'])
+
+    @router.get('/api/ml/source-summary', dependencies=[Depends(analyst)])
+    async def source_summary(src: str = Query(..., max_length=500), earliest: int = Query(...), latest: int = Query(...)):
+        """② 요약 줄(공격자 화면). 출발지 여러 개를 검색 1회로. 기간은 분 단위로 넓혀 60초 캐시가 맞게 한다."""
+        if is_demo():
+            return dict(mode='demo', counts={})
+        cfg = live_cfg()
+        sources = parse_sources(src)
+        at = int(now())
+        a, b = earliest // 60 * 60, -(-latest // 60) * 60
+        if b <= a or b > at + SUMMARY_GRACE_SECONDS + 60:
+            raise HTTPException(422, '기간이 올바르지 않습니다')
+        return await summary([(s, a, b) for s in sources], cfg)
+
+    @router.get('/api/ml/tickets/{ticket_id}/source-summary', dependencies=[Depends(analyst)])
+    async def ticket_source_summary(ticket_id: str = PathParam(..., pattern=TICKET_ID_PATTERN)):
+        """② 요약 줄(IDS 티켓 상세). 기간은 서버가 티켓 근거에서 정한다(첫 근거 −60초 ~ 마지막 근거 +60초)."""
+        if is_demo():
+            return dict(mode='demo', counts={})
+        cfg = live_cfg()
+        spans = ticket_spans(get_tickets().get(ticket_id), cfg.pair_seconds)
+        if not spans:
+            return dict(mode='live', counts={}, spans=[], threshold=cfg.threshold, checked_at=None)
+        return await summary(spans, cfg)
+
+    @router.get('/api/ml/source', dependencies=[Depends(analyst)])
+    async def same_source(src: str = Query(..., max_length=64), range: str = Query('24h')):
+        """같은 출발지 AI 기록(E11). 구간별 건수 + 38점 이상 최근 20행. 짝짓기는 하지 않는다."""
+        if is_demo():
+            return dict(mode='demo', counts={}, recent=[])
+        cfg = live_cfg()
+        if range not in SOURCE_RANGES:
+            raise HTTPException(422, '허용되지 않은 기간입니다 (24h·7d)')
+        address = q.clean_ip(src)
+        if address is None:
+            raise HTTPException(422, '출발지 주소가 올바르지 않습니다')
+        at = int(now())
+        latest = -(-at // 60) * 60
+        earliest = latest - SOURCE_RANGES[range]
+        result = await cached(('ml-src', address, earliest), lambda: guarded(q.source_query(address, earliest, latest, cfg), earliest, latest))
+        counts, recent = {}, []
+        for row in result['rows']:
+            if row.get('row_type') == 'count':
+                counts[str(row.get('bucket'))] = int(float(row.get('count') or 0))
+            elif row.get('row_type') == 'recent' and len(recent) < q.SOURCE_RECENT:
+                recent.append(dict(event_key=row.get('event_key'), event_time=q._int(row.get('event_time')),
+                                   request=q.clean_text(f"{row.get('method') or ''} {row.get('path') or ''}".strip(), q.REQUEST_CHARS),
+                                   risk=q._int(row.get('risk')), evidence=q.evidence_items(row.get('evidence'))))
+        return dict(mode='live', src=address, range=range, earliest=earliest, latest=latest, counts=counts, recent=recent,
+                    threshold=cfg.threshold, checked_at=result['at'])
+
+    return router
+
+
+def make_lookup(search, cached, now=time.time):
+    """검색 A(+B) 절차. (guarded, lookup). 화면 API와 티켓 재확인(verify_ml)이 같은 절차·같은 캐시 키를 쓴다."""
+    async def guarded(spl, earliest, latest):
+        async with ml_gate:
+            rows = await search(spl, earliest, latest)
+        return {'rows': rows, 'at': int(now())}
+
+    async def lookup(parsed, cfg, at):
+        search_keys, skipped = q.plan_lookup(parsed, at, cfg)
+        records = {}
+        if search_keys:
+            result = await cached(('ml', tuple(sorted(search_keys))),
+                                  lambda: guarded(q.record_query(search_keys), *q.record_window(search_keys)))
+            records = {r['event_key']: q.normalize_record(r) for r in result['rows'] if r.get('event_key') in search_keys}
+        pairing = q.pairing_from(cfg)
+        targets, early = q.pair_targets(records, at, cfg, pairing)
+        windows, overflow = q.limit_windows(pairing, targets)
+        ids_rows, checked_at = None, None
+        if windows:
+            try:
+                result = await cached(('ml-ids', pairing.version, tuple(windows)),
+                                      lambda: guarded(pairing.query(windows), *pairing.search_range(windows)))
+                ids_rows, checked_at = result['rows'], result['at']
+            except HTTPException:
+                ids_rows = 'error'  # 짝짓기 실패는 '확인 불가'. 미탐 의심으로 표시하지 않는다(P4)
+        items = q.assemble(parsed, records, ids_rows, at, cfg, pairing, skipped, overflow, early, checked_at)
+        return items, pairing
+
+    return guarded, lookup
+
+
+def make_verify_ml(search, cached, get_cfg, now=time.time):
+    """티켓 생성·근거 추가 때 서버가 다시 확인한다(C5에서 연결). (칸 dict, 짝짓기). 캐시가 있으면 Splunk 0회."""
+    _, lookup = make_lookup(search, cached, now)
+
+    async def verify_ml(keys):
+        cfg = get_cfg()
+        if not cfg.enabled:
+            raise _disabled()
+        return await lookup([q.parse_web_key(k) for k in keys], cfg, int(now()))
+
+    return verify_ml
