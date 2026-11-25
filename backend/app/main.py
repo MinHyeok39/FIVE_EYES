@@ -31,6 +31,7 @@ from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_q
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
 from . import queries_mdr
+from . import ml_routes
 from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, mdr_reconcile, parse_event_key, snapshot_mdr_detection
 
 log = logging.getLogger('five_eyes')
@@ -728,6 +729,8 @@ async def alert_event(alert_id: str):
 app.include_router(create_router(analyst, verified_events, verify_mdr, parse_time, lambda: settings.demo_mode))
 app.include_router(daily_routes.create_router(analyst, report_rows, lambda: settings.demo_mode, lambda: settings.escalation_wait_minutes,
                                               APP_VERSION, SPLUNK_MAX_LOOKBACK_SECONDS - COMPARE_MARGIN_SECONDS))
+# AI 웹 위험도(실시간 연동 2단계) 전용 경로 /api/ml/*. 공용 search()/cached()만 재사용하고 rules.yaml ml.enabled로 끈다.
+app.include_router(ml_routes.create_router(analyst, search, cached, lambda: RULES.ml, lambda: settings.demo_mode, _tickets_or_503))
 
 DIST = Path(settings.frontend_dist) if settings.frontend_dist else Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if DIST.exists():
