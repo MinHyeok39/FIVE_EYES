@@ -180,4 +180,4 @@ ml:
   pair_seconds: 60
   settle_seconds: 30
   pending_seconds: 300
-  coverage_start: null
+  coverage_start: "2026-11-25T18:08:03"  # H4: the scorer's T0 on the SIEM clock (stage 1 install, 11/25)

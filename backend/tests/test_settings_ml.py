@@ -1,4 +1,6 @@
 """rules.yaml ml 구역(AI 웹 위험도 2단계) 검사. 끔이 기본이고, 켜려면 모델 해시와 채점 시작 시각(T0)이 있어야 한다."""
+from datetime import datetime
+
 import pytest
 import yaml
 
@@ -6,6 +8,7 @@ from app import settings_rules
 from app.settings_rules import KST, ConfigError, MlRules, load_rules
 
 MODEL = 'ab' * 32
+T0 = int(datetime(2026, 11, 25, 18, 8, 3, tzinfo=KST).timestamp())  # H4: 채점 시작(SIEM 시각, 11/25 설치 세션)
 
 
 def write_rules(tmp_path, change):
@@ -23,7 +26,7 @@ def ml(tmp_path, **over):
 def test_the_shipped_config_is_off_with_the_decided_numbers():
     rules = settings_rules.RULES.ml
     assert rules == MlRules(enabled=False, schema='fe-ml-webrisk/1', model_sha256=None, threshold=38, reference_min=30,
-                            pairing='source', pair_seconds=60, settle_seconds=30, pending_seconds=300, coverage_start=None)
+                            pairing='source', pair_seconds=60, settle_seconds=30, pending_seconds=300, coverage_start=T0)
 
 
 def test_a_missing_block_means_off(tmp_path):
@@ -35,7 +38,7 @@ def test_enabled_needs_the_model_and_t0(tmp_path):
     with pytest.raises(ConfigError, match='model_sha256 and coverage_start'):
         ml(tmp_path, enabled=True)
     with pytest.raises(ConfigError, match='model_sha256 and coverage_start'):
-        ml(tmp_path, enabled=True, model_sha256=MODEL)
+        ml(tmp_path, enabled=True, model_sha256=MODEL, coverage_start=None)  # 배포 설정에 T0가 있어 빈 값을 직접 준다
     rules = ml(tmp_path, enabled=True, model_sha256=MODEL, coverage_start='2026-11-25T14:30:00')
     assert rules.enabled is True and rules.model_sha256 == MODEL
     from datetime import datetime
