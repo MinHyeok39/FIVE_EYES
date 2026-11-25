@@ -1,0 +1,395 @@
+"""AI 웹 위험도(실시간 연동 2단계) 전용 SPL과 판정. 네트워크 경로(queries.py)·MDR(queries_mdr.py)과 분리한다.
+
+원칙(queries.py와 같음):
+- 고정 SPL 골격 + 검증된 값만 넣는다. event_key는 KEY_PATTERN, 주소는 ipaddress로 검사한 뒤 `_q()`(json.dumps) 리터럴로 쓴다.
+- 대상은 1단계 채점기가 적재한 `index=fiveeyes_ml sourcetype=fiveeyes:ml:webrisk` 하나뿐이다.
+- 점수는 공격 가능성(참고용)이지 심각도가 아니다. 판정은 이 파일의 순수 함수가 하고, 화면은 label만 따른다.
+- 설정(rules.yaml `ml`)은 인자 cfg로 받는다(schema, model_sha256, threshold, reference_min, pair_seconds,
+  settle_seconds, pending_seconds, coverage_start). 이 파일은 설정을 직접 읽지 않는다.
+
+짝짓기(E2, 11/24): 지금은 출발지 단위(SourcePairing) 하나다. "같은 출발지 ±window초 Suricata 경보"는 출발지 단위 추정이며
+요청 단위 대조가 아니다. 요청 단위 방식이 정해지면 같은 꼴(name·version·unit·windows·query·classify)의 객체를 더한다.
+"""
+import ipaddress
+import json
+import unicodedata
+from dataclasses import dataclass
+
+from .queries import EXTRACT, FW_FIELDS, NORMALIZE
+from .tickets import KEY_PATTERN
+
+ML_INDEX = 'fiveeyes_ml'
+ML_SOURCETYPE = 'fiveeyes:ml:webrisk'
+WEB_INDEX = 'fiveeyes_web'
+BASE = f'search index={ML_INDEX} sourcetype="{ML_SOURCETYPE}"'
+
+MAX_KEYS = 50                 # 이벤트 화면 1장(PAGE=50)
+MAX_PAIR_CLAUSES = 50         # 검색 B의 (출발지, 창) 절 상한. 넘는 행은 '확인 불가'
+MAX_SUMMARY_SOURCES = 10      # ② 요약 검색 1회에 넣는 출발지 상한
+EVIDENCE_ITEMS = 3            # 근거 최대 개수(1단계 D9)
+EVIDENCE_CHARS = 30           # 근거 항목 하나의 최대 글자 수(넘으면 …)
+REQUEST_CHARS = 60            # 제목·표의 요청(메서드 + 경로) 글자 수
+SOURCE_RECENT = 20            # 같은 출발지 AI 기록: 38점 이상 최근 행 수
+# soc_reader 한도와 같은 값(main.SPLUNK_MAX_*; 시험에서 같은지 확인). 검색이 한도에 걸리기 전에 여기서 '조회 범위 밖'으로 뺀다.
+WINDOW_SECONDS = 14 * 86400
+LOOKBACK_SECONDS = 30 * 86400
+LOOKBACK_MARGIN_SECONDS = 60
+
+# 레코드에서 읽는 필드(1단계 계획서 6-1 기준. 실제 목록(H2)을 받으면 맞춘다). evidence는 spath로 따로 읽는다.
+RECORD_FIELDS = ('event_key', 'record_key', 'cd', 'occurrence', 'event_time', 'index_time', 'scored_at', 'src', 'host',
+                 'method', 'path', 'path_truncated', 'query', 'query_truncated', 'status', 'risk', 'band', 'threshold',
+                 'evidence', 'evidence_status', 'evidence_note', 'model_sha256', 'code_sha256', 'schema', 'run_id')
+
+# label → 갈래. ①은 suspect_unpaired 하나, ②는 suspect_paired 하나다. 그 밖은 갈래 없음.
+LABELS = ('not_covered', 'out_of_range', 'pending_score', 'no_record', 'format_mismatch', 'parse_fail', 'model_mismatch',
+          'low', 'ref', 'suspect_pending', 'suspect_unknown', 'suspect_paired', 'suspect_unpaired')
+BRANCH = {'suspect_unpaired': 'unpaired', 'suspect_paired': 'paired'}
+IDS_STATES = ('none', 'found', 'pending', 'unknown')
+
+
+def _q(value):
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+# ---- 입력 검사 -------------------------------------------------------------------------------------------------
+
+def parse_web_key(key):
+    """웹 event_key만 받는다. (key, 초) 또는 ValueError."""
+    match = KEY_PATTERN.fullmatch(str(key))
+    if not match or match.group(1) != WEB_INDEX:
+        raise ValueError('fiveeyes_web event_key가 아닙니다')
+    return str(key), int(match.group(2))
+
+
+def clean_ip(value):
+    """검색문에 넣을 주소. IPv4·IPv6만, 정규화한 문자열. 아니면 None."""
+    try:
+        return str(ipaddress.ip_address(str(value).strip()))
+    except ValueError:
+        return None
+
+
+def clean_text(value, limit=None):
+    """화면·보고서용 글자. 제어·서식·방향 문자(Unicode C*)를 지우고, limit자를 넘으면 limit자 + '…'.
+
+    Python 문자열은 코드 포인트 단위라 이모지(서로게이트 쌍)가 반으로 잘리지 않는다."""
+    if value is None:
+        return ''
+    text = ''.join(ch for ch in str(value) if not unicodedata.category(ch).startswith('C'))
+    if limit is not None and len(text) > limit:
+        return text[:limit] + '…'
+    return text
+
+
+def evidence_items(value):
+    """근거 목록: 최대 3개, 항목마다 30자. Splunk 다중값(list)·단일값(str)·JSON 문자열 모두 받는다."""
+    if value is None or value == '':
+        return []
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.startswith('['):
+            try:
+                value = json.loads(stripped)
+            except ValueError:
+                value = [value]
+        else:
+            value = [value]
+    if not isinstance(value, (list, tuple)):
+        value = [value]
+    items = [clean_text(v, EVIDENCE_CHARS) for v in value]
+    return [v for v in items if v][:EVIDENCE_ITEMS]
+
+
+# ---- 조회 계획(검색 전에 거르는 것) ----------------------------------------------------------------------------
+
+def plan_lookup(parsed, now, cfg):
+    """parsed: [(key, 초)]. 검색할 키 {key: 초}와 검색 없이 정해진 label {key: label}로 나눈다.
+
+    순서(둘 다 맞으면 앞의 것): 30일 한도 → out_of_range(F10), coverage_start(채점 시작, T0) 전 → not_covered(F7),
+    남은 키 중 가장 최근 키보다 14일 넘게 이르면 → out_of_range(F10). 검색 1회의 기간 한도를 지킨다."""
+    search, skipped = {}, {}
+    coverage = getattr(cfg, 'coverage_start', None)
+    candidates = []
+    for key, second in parsed:
+        if second < now - LOOKBACK_SECONDS + LOOKBACK_MARGIN_SECONDS:
+            skipped[key] = 'out_of_range'
+        elif coverage is not None and second < coverage:
+            skipped[key] = 'not_covered'
+        else:
+            candidates.append((key, second))
+    if candidates:
+        newest = max(second for _, second in candidates)
+        for key, second in candidates:
+            if newest + 1 - second > WINDOW_SECONDS:
+                skipped[key] = 'out_of_range'
+            else:
+                search[key] = second
+    return search, skipped
+
+
+# ---- 검색 A: fiveeyes_ml 레코드 ------------------------------------------------------------------------------
+
+def record_query(search_keys):
+    """search_keys: {key: 초}(검사된 값). 키마다 그 초만 읽는다(근거 재확인 evidence_query와 같은 꼴). 검색 기간은
+    min(초) ~ max(초)+1. 같은 event_key의 기록이 여러 개면 가장 늦게 채점된 것 하나(같은 원문이라 점수도 같다)."""
+    seconds = sorted(set(search_keys.values()))
+    clauses = ' OR '.join(f'(earliest={s} latest={s + 1})' for s in seconds)
+    keys = ','.join(_q(k) for k in sorted(search_keys))
+    fields = ' '.join(f for f in RECORD_FIELDS if f != 'evidence')
+    return (f'{BASE} ({clauses}) | where in(event_key,{keys})'
+            ' | spath output=evidence path=evidence{}'
+            ' | sort 0 -scored_at | dedup event_key'
+            f' | head {len(search_keys) + 1} | table {fields} evidence')
+
+
+def record_window(search_keys):
+    seconds = search_keys.values()
+    return min(seconds), max(seconds) + 1
+
+
+def _int(value):
+    if value is None or value == '' or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(number) if number == int(number) else None
+
+
+def _float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _first(value):
+    """Splunk가 다중값으로 돌려준 단일 필드(드묾)는 첫 값만."""
+    if isinstance(value, (list, tuple)):
+        return value[0] if value else None
+    return value
+
+
+def normalize_record(row):
+    """검색 A 한 행 → 판정에 쓰는 dict(형식은 아직 검사하지 않음)."""
+    record = {f: _first(row.get(f)) for f in RECORD_FIELDS if f != 'evidence'}
+    record['evidence'] = row.get('evidence')
+    return record
+
+
+def band_of(risk, cfg):
+    if risk >= cfg.threshold:
+        return 'suspect'
+    if risk >= cfg.reference_min:
+        return 'ref'
+    return 'low'
+
+
+# ---- 짝짓기: 같은 출발지 ±window초 Suricata 경보(검색 B) -------------------------------------------------------
+
+@dataclass(frozen=True)
+class SourcePairing:
+    """출발지 단위 짝짓기(E2 전까지의 방식). 웹 로그에 출발 포트가 없어 요청 하나와 경보 하나를 맞출 수 없다."""
+    window: int = 60
+    settle: int = 30
+    name = 'source'
+    unit = 'source'
+
+    @property
+    def version(self):
+        return f'source-{self.window}-v1'
+
+    def due(self, event_time, now):
+        """Suricata 색인 지연에 settle초 여유를 둔 뒤에만 확인한다. 그 전은 '확인 중'."""
+        return now >= event_time + self.window + self.settle
+
+    def windows(self, targets):
+        """targets: [(src, t)] → 출발지별로 [t−window, t+window+1) 창을 합친 [(src, earliest, latest)]. 최근 창 먼저."""
+        merged = []
+        for src in sorted({s for s, _ in targets}):
+            spans = sorted((t - self.window, t + self.window + 1) for s, t in targets if s == src)
+            current = list(spans[0])
+            for start, end in spans[1:]:
+                if start <= current[1]:
+                    current[1] = max(current[1], end)
+                else:
+                    merged.append((src, current[0], current[1]))
+                    current = [start, end]
+            merged.append((src, current[0], current[1]))
+        return sorted(merged, key=lambda w: (-w[2], w[0]))
+
+    def query(self, windows):
+        """Suricata만(Snort는 11/12 중지, rules.yaml snort_stopped), SID 있는 경보만, 시스템 트래픽 제외.
+        응답 기반 경보(ids_scope=server_response, 출발지=Victim)는 상대 주소로 센다(E1)."""
+        clauses = ' OR '.join(f'(earliest={a} latest={b} {_q(src)})' for src, a, b in windows)
+        sources = ','.join(_q(s) for s in sorted({src for src, _, _ in windows}))
+        return ('search index=fiveeyes_ids sourcetype="suricata:syslog" (' + clauses + ')'
+                + EXTRACT + FW_FIELDS + NORMALIZE
+                + ' | where engine="suricata" AND isnotnull(sid) AND isnull(system_rule)'
+                + ' | eval pair_src=if(ids_scope="server_response",n_dst,n_src)'
+                + f' | where in(pair_src,{sources})'
+                + ' | eval sec=floor(_time) | stats count by pair_src sec')
+
+    @staticmethod
+    def search_range(windows):
+        return min(a for _, a, _ in windows), max(b for _, _, b in windows)
+
+    def classify(self, src, event_time, rows):
+        """rows: 검색 B 결과 [{pair_src, sec, count}]. |sec − t| ≤ window인 경보 수."""
+        count = 0
+        for row in rows:
+            if row.get('pair_src') != src:
+                continue
+            sec, n = _int(row.get('sec')), _int(row.get('count'))
+            if sec is not None and n is not None and abs(sec - event_time) <= self.window:
+                count += n
+        return {'state': 'found' if count else 'none', 'count': count, 'unit': self.unit}
+
+
+def pairing_from(cfg):
+    if getattr(cfg, 'pairing', 'source') != 'source':
+        raise ValueError('지원하지 않는 짝짓기 방식')
+    return SourcePairing(window=cfg.pair_seconds, settle=cfg.settle_seconds)
+
+
+# ---- 판정 ----------------------------------------------------------------------------------------------------
+
+def record_check(record, cfg):
+    """형식·모델 검사와 점수 구간. 반환 (label, risk). label은 format_mismatch/parse_fail/model_mismatch/low/ref/suspect."""
+    if record.get('schema') != cfg.schema or record.get('status') not in ('scored', 'parse_fail'):
+        return 'format_mismatch', None
+    risk = _int(record.get('risk'))
+    if record.get('status') == 'parse_fail' or record.get('risk') in (None, ''):
+        return 'parse_fail', None
+    if risk is None or not 0 <= risk <= 100:
+        return 'format_mismatch', None
+    if not cfg.model_sha256 or record.get('model_sha256') != cfg.model_sha256 or _int(record.get('threshold')) != cfg.threshold:
+        return 'model_mismatch', risk
+    band = band_of(risk, cfg)
+    if record.get('band') != band:
+        return 'format_mismatch', None
+    return band, risk
+
+
+def pair_targets(records, now, cfg, pairing):
+    """검색 B에 넣을 레코드. 38점 이상·모델 일치·확인 시각이 된 것만. {key: (src, t)}와 아직 이른 키 집합."""
+    targets, early = {}, set()
+    for key, record in records.items():
+        band, _ = record_check(record, cfg)
+        if band != 'suspect':
+            continue
+        t = _int(record.get('event_time'))
+        src = clean_ip(record.get('src'))
+        if t is None or src is None:
+            continue
+        if pairing.due(t, now):
+            targets[key] = (src, t)
+        else:
+            early.add(key)
+    return targets, early
+
+
+def limit_windows(pairing, targets):
+    """절 상한(50)을 넘으면 최근 창만 남긴다. 남은 창 목록과 창에 들지 못한 키 집합."""
+    windows = pairing.windows(list(targets.values()))
+    kept = windows[:MAX_PAIR_CLAUSES]
+    covered = set()
+    for key, (src, t) in targets.items():
+        if any(src == s and a <= t - pairing.window and t + pairing.window + 1 <= b for s, a, b in kept):
+            covered.add(key)
+    return kept, set(targets) - covered
+
+
+def label_for(key, second, record, ids, now, cfg):
+    """한 키의 최종 label. ids: None(검색 B 대상 아님) 또는 {'state','count','unit'}."""
+    if record is None:
+        return 'pending_score' if now - second <= cfg.pending_seconds else 'no_record'
+    band, _ = record_check(record, cfg)
+    if band != 'suspect':
+        return band
+    state = (ids or {}).get('state', 'unknown')
+    return {'pending': 'suspect_pending', 'unknown': 'suspect_unknown', 'found': 'suspect_paired', 'none': 'suspect_unpaired'}[state]
+
+
+def item_for(key, second, record, ids, now, cfg, checked_at=None):
+    """API 응답 한 칸. 점수·근거는 레코드 값, 글자는 정리해서(제어 문자 제거, 30자) 내보낸다."""
+    label = label_for(key, second, record, ids, now, cfg)
+    item = {'label': label, 'branch': BRANCH.get(label)}
+    if record is None:
+        return item
+    band, risk = record_check(record, cfg)
+    item.update(
+        risk=risk if label != 'format_mismatch' else None,
+        band=band if band in ('suspect', 'ref', 'low') else None,
+        model_ok=label not in ('model_mismatch', 'format_mismatch'),
+        model_short=clean_text(record.get('model_sha256'))[:8],
+        code_short=clean_text(record.get('code_sha256'))[:8],
+        scored_at=_float(record.get('scored_at')),
+        event_time=_int(record.get('event_time')),
+        src=clean_ip(record.get('src')),
+        request=clean_text(f"{record.get('method') or ''} {record.get('path') or ''}".strip(), REQUEST_CHARS),
+    )
+    if label in ('format_mismatch', 'parse_fail'):
+        return item
+    item['evidence'] = evidence_items(record.get('evidence')) if band == 'suspect' else []
+    item['evidence_status'] = clean_text(record.get('evidence_status'), 20) or None
+    if band == 'suspect' and ids is not None:
+        item['ids'] = dict(ids, checked_at=checked_at)
+    return item
+
+
+def assemble(parsed, records, ids_rows, now, cfg, pairing, skipped=None, overflow=(), early=(), checked_at=None):
+    """화면이 보낸 키 순서대로 칸을 만든다.
+
+    records: {key: normalize_record}. ids_rows: 검색 B 결과(list), 검색 안 함(None), 실패('error').
+    overflow: 절 상한으로 검색 B에서 빠진 키. early: 아직 확인 시각이 안 된 키."""
+    skipped = skipped or {}
+    items = {}
+    for key, second in parsed:
+        if key in skipped:
+            items[key] = {'label': skipped[key], 'branch': None}
+            continue
+        record = records.get(key)
+        ids = None
+        if record is not None and record_check(record, cfg)[0] == 'suspect':
+            if key in early:
+                ids = {'state': 'pending', 'count': None, 'unit': pairing.unit}
+            elif key in overflow or ids_rows == 'error' or ids_rows is None:
+                ids = {'state': 'unknown', 'count': None, 'unit': pairing.unit}
+            else:
+                t = _int(record.get('event_time'))
+                src = clean_ip(record.get('src'))
+                ids = pairing.classify(src, t, ids_rows) if t is not None and src else {'state': 'unknown', 'count': None, 'unit': pairing.unit}
+        items[key] = item_for(key, second, record, ids, now, cfg, checked_at)
+    return items
+
+
+# ---- ② 요약과 같은 출발지 AI 기록 -----------------------------------------------------------------------------
+
+def _model_terms(cfg):
+    return f'schema={_q(cfg.schema)} model_sha256={_q(cfg.model_sha256)} status="scored"'
+
+
+def summary_query(spans, cfg):
+    """spans: [(src, earliest, latest)](검사된 주소). 출발지마다 기간 안의 38점 이상 기록 수. 모델이 다른 기록은 세지 않는다(E9).
+    검색 1회. 결과는 출발지별 1행."""
+    clauses = ' OR '.join(f'(src={_q(src)} earliest={a} latest={b})' for src, a, b in spans)
+    return (f'{BASE} ({clauses}) {_model_terms(cfg)} | where risk>={int(cfg.threshold)}'
+            ' | stats count by src')
+
+
+def summary_range(spans):
+    return min(a for _, a, _ in spans), max(b for _, _, b in spans)
+
+
+def source_query(src, earliest, latest, cfg):
+    """같은 출발지 AI 기록(E11): 구간별 건수 + 38점 이상 최근 20행. 검색 1회(append 포함). 짝짓기는 하지 않는다."""
+    terms = f'{BASE} src={_q(src)} earliest={int(earliest)} latest={int(latest)}'
+    fields = 'event_key event_time method path risk band model_sha256 threshold schema status evidence_status'
+    return (f'{terms} | eval bucket=case(status!="scored" OR schema!={_q(cfg.schema)},"unscored",'
+            f'model_sha256!={_q(cfg.model_sha256)} OR threshold!={int(cfg.threshold)},"model_mismatch",'
+            f'risk>={int(cfg.threshold)},"suspect",risk>={int(cfg.reference_min)},"ref",true(),"low")'
+            ' | stats count by bucket | eval row_type="count"'
+            f' | append [search {terms} {_model_terms(cfg)} | where risk>={int(cfg.threshold)} | sort 0 -_time | dedup event_key'
+            f' | head {SOURCE_RECENT} | spath output=evidence path=evidence{{}} | eval row_type="recent" | table row_type {fields} evidence]')
