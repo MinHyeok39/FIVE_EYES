@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from .queries import EXTRACT, FW_FIELDS, NORMALIZE
-from .tickets import KEY_PATTERN
+from .tickets import KEY_PATTERN, epoch_to_kst
 
 ML_INDEX = 'fiveeyes_ml'
 ML_SOURCETYPE = 'fiveeyes:ml:webrisk'
@@ -393,3 +393,44 @@ def source_query(src, earliest, latest, cfg):
             ' | stats count by bucket | eval row_type="count"'
             f' | append [search {terms} {_model_terms(cfg)} | where risk>={int(cfg.threshold)} | sort 0 -_time | dedup event_key'
             f' | head {SOURCE_RECENT} | spath output=evidence path=evidence{{}} | eval row_type="recent" | table row_type {fields} evidence]')
+
+
+# ---- 티켓 스냅숏(ticket_ai_scores, 마이그레이션 0004) -------------------------------------------------------------
+
+# 저장하는 label(0004 CHECK와 같음). 모델·형식이 맞지 않거나 기록이 없는 칸은 저장하지 않는다.
+SNAPSHOT_LABELS = ('suspect_unpaired', 'suspect_paired', 'suspect_pending', 'suspect_unknown', 'ref', 'low')
+PATH_CHARS = 512              # 1단계 D10: 경로 512자
+QUERY_CHARS = 2000            # 쿼리 2,000자
+# 1단계 j5와 같은 목록: 파라미터 이름에 들어가면 값을 ***로. 채점기가 이미 가리지만 대시보드도 한 번 더 가린다(X8).
+SENSITIVE_NAMES = ('password', 'passwd', 'pwd', 'token', 'key', 'secret', 'session', 'auth', 'otp')
+
+
+def mask_query(query):
+    """name=value&...에서 민감 이름의 값을 ***로. 이미 ***면 그대로(두 번 가려도 같음)."""
+    parts = []
+    for part in str(query or '').split('&'):
+        name, sep, _ = part.partition('=')
+        if sep and any(word in name.lower() for word in SENSITIVE_NAMES):
+            part = f'{name}=***'
+        parts.append(part)
+    return '&'.join(parts)
+
+
+def _kst(epoch):
+    return epoch_to_kst(epoch) if epoch is not None else None
+
+
+def snapshot_score(key, second, item, record, pairing):
+    """티켓에 남길 점수 한 줄. 서버가 fiveeyes_ml에서 다시 읽은 레코드와 그때 판정(item)으로만 만든다.
+    저장할 label이 아니면 None. 짝짓기 방식이 나중에 바뀌어도 이 값은 다시 계산하지 않는다(P11)."""
+    if record is None or item.get('label') not in SNAPSHOT_LABELS:
+        return None
+    ids = item.get('ids') or {}
+    return dict(event_key=key, event_time=epoch_to_kst(second), record_key=clean_text(record.get('record_key'))[:200] or None,
+                src=item.get('src'), method=clean_text(record.get('method'))[:16] or None,
+                path=clean_text(record.get('path'))[:PATH_CHARS], query=mask_query(clean_text(record.get('query')))[:QUERY_CHARS],
+                risk=item['risk'], band=item['band'], label=item['label'], threshold=_int(record.get('threshold')),
+                evidence_json=json.dumps(item.get('evidence') or [], ensure_ascii=False), evidence_status=item.get('evidence_status'),
+                ids_state=ids.get('state'), ids_count=ids.get('count'), ids_unit=ids.get('unit'), ids_checked_at=_kst(ids.get('checked_at')),
+                pairing_version=pairing.version, model_sha256=clean_text(record.get('model_sha256'))[:64],
+                code_sha256=clean_text(record.get('code_sha256'))[:64] or None, scored_at=_kst(item.get('scored_at')))

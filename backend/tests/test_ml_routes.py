@@ -294,6 +294,7 @@ def test_verify_ml_uses_the_same_cache_as_the_screen(ml):
     ml.get('/api/ml/web-risk', params={'keys': all_keys()}, headers=AUTH)
     calls = len(ml.fake.calls)
     verify = ml_routes.make_verify_ml(main.search, main.cached, lambda: ml.state.cfg, now=lambda: NOW)
-    items, pairing = asyncio.run(verify(list(EXPECTED['keys'].values())))
-    assert len(ml.fake.calls) == calls and pairing.version == 'source-60-v1'
-    assert items[EXPECTED['keys']['r07_unpaired_quiet']]['label'] == 'suspect_unpaired'
+    checked = asyncio.run(verify(list(EXPECTED['keys'].values())))
+    assert len(ml.fake.calls) == calls
+    item, snapshot = checked[EXPECTED['keys']['r07_unpaired_quiet']]
+    assert item['label'] == 'suspect_unpaired' and snapshot['label'] == 'suspect_unpaired' and snapshot['pairing_version'] == 'source-60-v1'

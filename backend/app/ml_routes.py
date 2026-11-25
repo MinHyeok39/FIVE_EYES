@@ -102,7 +102,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
         cfg = live_cfg()
         parsed = parse_keys(keys)
         at = int(now())
-        items, pairing = await lookup(parsed, cfg, at)
+        items, pairing, _ = await lookup(parsed, cfg, at)
         return dict(mode='live', generated_at=at, pairing=dict(name=pairing.name, version=pairing.version, unit=pairing.unit),
                     items=items, notes=NOTES)
 
@@ -171,7 +171,8 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
 
 
 def make_lookup(search, cached, now=time.time):
-    """검색 A(+B) 절차. (guarded, lookup). 화면 API와 티켓 재확인(verify_ml)이 같은 절차·같은 캐시 키를 쓴다."""
+    """검색 A(+B) 절차. (guarded, lookup). 화면 API와 티켓 재확인(verify_ml)이 같은 절차·같은 캐시 키를 쓴다.
+    lookup은 (칸 dict, 짝짓기, 레코드 dict)를 돌려준다. 레코드는 티켓 스냅숏(경로·쿼리 전체)에만 쓴다."""
     async def guarded(spl, earliest, latest):
         async with ml_gate:
             rows = await search(spl, earliest, latest)
@@ -196,19 +197,22 @@ def make_lookup(search, cached, now=time.time):
             except HTTPException:
                 ids_rows = 'error'  # 짝짓기 실패는 '확인 불가'. 미탐 의심으로 표시하지 않는다(P4)
         items = q.assemble(parsed, records, ids_rows, at, cfg, pairing, skipped, overflow, early, checked_at)
-        return items, pairing
+        return items, pairing, records
 
     return guarded, lookup
 
 
 def make_verify_ml(search, cached, get_cfg, now=time.time):
-    """티켓 생성·근거 추가 때 서버가 다시 확인한다(C5에서 연결). (칸 dict, 짝짓기). 캐시가 있으면 Splunk 0회."""
+    """티켓 생성·근거 추가 때 서버가 다시 확인한다. {키: (칸, 스냅숏 또는 None)}. 화면과 같은 캐시라 60초 안이면 Splunk 0회.
+    꺼져 있으면 404 ml_disabled."""
     _, lookup = make_lookup(search, cached, now)
 
     async def verify_ml(keys):
         cfg = get_cfg()
         if not cfg.enabled:
             raise _disabled()
-        return await lookup([q.parse_web_key(k) for k in keys], cfg, int(now()))
+        parsed = [q.parse_web_key(k) for k in keys]
+        items, pairing, records = await lookup(parsed, cfg, int(now()))
+        return {key: (items[key], q.snapshot_score(key, second, items[key], records.get(key), pairing)) for key, second in parsed}
 
     return verify_ml

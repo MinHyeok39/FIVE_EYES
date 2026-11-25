@@ -7,11 +7,17 @@ MDR_SEVERITY = dict(critical='Critical', high='High', medium='Medium', low='Low'
 REQUEST = dict(requested='처리 대기', done='완료', rejected='거절')
 EXPORT_FORMAT = dict(md='Markdown', pdf='PDF')
 ACTION = dict(create='생성', status='상태 변경', field='항목 변경', comment='메모', attach_event='근거 추가', attach_mdr='단말 탐지 추가', attach_mdr_detection='단말 탐지 추가(시스템 확인)', response_request='차단 요청',
-              response_update='차단 요청 처리', escalate='CERT 이관', cert_ack='CERT 접수 확인', cert_reply='CERT 회신', close='종결', reopen='재개', report_export='보고서 내보내기')
+              response_update='차단 요청 처리', escalate='CERT 이관', cert_ack='CERT 접수 확인', cert_reply='CERT 회신', close='종결', reopen='재개', report_export='보고서 내보내기',
+              attach_ai_score='AI 위험도 기록(참고용)')
 FIELD = dict(title='제목', summary='요약', severity='심각도', verdict='판정', assignee='담당', attack_success='공격 결과', recommendation='권고 조치')
 FIELD_VALUES = dict(severity=SEVERITY, verdict=VERDICT, attack_success=ATTACK)
 ENGINE = dict(snort='Snort', suricata='Suricata')
 INDEX = dict(fiveeyes_fw='방화벽', fiveeyes_ids='IDS/IPS', fiveeyes_web='웹')
+# AI 위험도(실시간 연동 2단계). 저장하는 label만. 화면 문구(frontend/src/lib/ml.js)와 같은 말을 쓴다.
+ORIGIN = dict(ai_suspect='AI 미탐 의심')
+AI_LABEL = dict(suspect_unpaired='미탐 의심(경보 없는 출발지)', suspect_paired='경보 출발지의 AI 고위험', suspect_pending='IDS 확인 중',
+                suspect_unknown='IDS 확인 불가', ref='참고', low='낮음')
+AI_IDS_STATE = dict(none='경보 없음', found='경보 있음', pending='확인 중', unknown='확인 불가')
 EMPTY = '없음'
 
 
@@ -57,6 +63,8 @@ def history_text(entry, events_by_key):
         return after or ''
     if action == 'cert_ack':
         return _with_note(f'접수자: {after}', note)
+    if action == 'attach_ai_score':
+        return note or ''
     if action == 'report_export':
         return f'형식: {EXPORT_FORMAT[after]}' if after in EXPORT_FORMAT else '형식 미기록'
     return note or ''

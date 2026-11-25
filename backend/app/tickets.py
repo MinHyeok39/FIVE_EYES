@@ -73,6 +73,17 @@ MAX_EVENTS_PER_REQUEST = 50
 RAW_EXCERPT_MAX = 4096
 KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
 
+# AI 미탐 의심 티켓(실시간 연동 2단계, 마이그레이션 0004). origin은 이 티켓에만 있고, 네트워크·MDR 티켓은 0004 전과 같은 응답이다.
+AI_ORIGIN = 'ai_suspect'
+AI_UNPAIRED = 'suspect_unpaired'
+_AI_SCORE_INSERT = (
+    'INSERT INTO ticket_ai_scores (ticket_id, event_key, event_time, record_key, src, method, path, query, risk, band, label, threshold,'
+    ' evidence_json, evidence_status, ids_state, ids_count, ids_unit, ids_checked_at, pairing_version, model_sha256, code_sha256, scored_at,'
+    ' attached_by, attached_at)'
+    ' VALUES (:ticket_id, :event_key, :event_time, :record_key, :src, :method, :path, :query, :risk, :band, :label, :threshold,'
+    ' :evidence_json, :evidence_status, :ids_state, :ids_count, :ids_unit, :ids_checked_at, :pairing_version, :model_sha256, :code_sha256, :scored_at,'
+    ' :actor, :at) ON CONFLICT (ticket_id, event_key) DO NOTHING')  # 중복만 건너뛴다(CHECK 위반은 오류: OR IGNORE를 쓰지 않음)
+
 # 네트워크 근거와 MDR 검증 탐지가 같은 표(ticket_events)에 들어가므로 INSERT는 하나로 공유한다.
 _TICKET_EVENT_INSERT = (
     'INSERT OR IGNORE INTO ticket_events (ticket_id, event_key, event_index, sourcetype, event_time, engine, action, src, dst, dport, proto,'
@@ -396,6 +407,13 @@ def escalation_state(ticket, now, wait_minutes):
                 overdue=waiting and elapsed > wait_minutes * 60, wait_minutes=wait_minutes)
 
 
+def _public(ticket):
+    """0004 전과 같은 응답: origin은 AI 미탐 의심 티켓에만 싣는다(네트워크·MDR 티켓의 NULL은 뺀다)."""
+    if ticket.get('origin') is None:
+        ticket.pop('origin', None)
+    return ticket
+
+
 class TicketStore:
     def __init__(self, data_dir, migrations_dir=MIGRATIONS_DIR, wait_minutes=30):
         self.wait_minutes = wait_minutes
@@ -535,6 +553,14 @@ class TicketStore:
                 added += 1
                 self._log(conn, ticket_id, at, actor, 'attach_event', to_value=event['event_key'], note=event['event_time'])
         return added
+
+    def _attach_ai_scores(self, conn, ticket_id, at, actor, scores):
+        """서버가 fiveeyes_ml에서 다시 읽은 점수 스냅숏(queries_ml.snapshot_score). 표는 추가 전용이고, 같은 근거는 한 번만."""
+        for score in scores:
+            cursor = conn.execute(_AI_SCORE_INSERT, dict(score, ticket_id=ticket_id, actor=actor, at=at))
+            if cursor.rowcount:
+                note = f"{ticket_labels.AI_LABEL.get(score['label'], score['label'])} · AI 위험도 {score['risk']}(참고용)"
+                self._log(conn, ticket_id, at, actor, 'attach_ai_score', to_value=score['event_key'], note=note)
 
     def _mdr_other_ticket(self, conn, ticket_id, event_key):
         """같은 탐지가 다른 티켓에 이미 붙었으면 그 티켓 id, 아니면 None(교차 중복 경고용)."""
@@ -686,7 +712,11 @@ class TicketStore:
         ranked = sorted(tickets.values(), key=lambda t: (t['last_detection_time'], t['id']), reverse=True)
         return ranked[:MDR_SIMILAR_MAX]
 
-    def create(self, fields, events, actor):
+    def create(self, fields, events, actor, ai_scores=None):
+        """ai_scores가 있으면 AI 미탐 의심 티켓: origin·점수 스냅숏·기록이 티켓과 같은 트랜잭션이다(K1).
+        미탐 의심(경보 없는 출발지) 점수가 하나도 없으면 번호를 쓰기 전에 거절한다(K2)."""
+        if ai_scores is not None and not any(score['label'] == AI_UNPAIRED for score in ai_scores):
+            raise TicketError(409, '미탐 의심(경보 없는 출발지) 기록이 없습니다. 화면을 새로 고친 뒤 다시 확인하세요', 'ai_not_found')
         at = now_kst()
         with self._write() as conn:
             day = at[:10].replace('-', '')
@@ -699,6 +729,9 @@ class TicketStore:
                  fields.get('primary_src'), fields.get('primary_dst'), fields.get('attacker_label'), fields.get('recommendation'), at, at))
             self._log(conn, ticket_id, at, actor, 'create', to_value='new', note=fields['title'])
             self._attach(conn, ticket_id, at, actor, events)
+            if ai_scores is not None:
+                conn.execute('UPDATE tickets SET origin=? WHERE id=?', (AI_ORIGIN, ticket_id))
+                self._attach_ai_scores(conn, ticket_id, at, actor, ai_scores)
         return self.get(ticket_id)
 
     def get(self, ticket_id):
@@ -708,6 +741,9 @@ class TicketStore:
             mdr_alerts = [dict(r) for r in conn.execute('SELECT * FROM ticket_mdr_alerts WHERE ticket_id=? ORDER BY detected_at, id', (ticket_id,))]
             history = [dict(r) for r in conn.execute('SELECT * FROM ticket_history WHERE ticket_id=? ORDER BY id', (ticket_id,))]
             requests = [dict(r) for r in conn.execute('SELECT * FROM response_requests WHERE ticket_id=? ORDER BY id', (ticket_id,))]
+            ai = ticket.get('origin') == AI_ORIGIN
+            ai_scores = [dict(r) for r in conn.execute('SELECT * FROM ticket_ai_scores WHERE ticket_id=? ORDER BY id', (ticket_id,))] if ai else None
+        _public(ticket)
         # ticket_events를 여기서 한 번만 가른다: 네트워크 근거(events)와 MDR 검증 탐지(mdr_detections).
         # 판별은 is_mdr_event(event_index 단일 기준). 이후 어느 소비자도 다시 거르지 않는다.
         events, mdr_detections = [], []
@@ -723,8 +759,13 @@ class TicketStore:
         ticket['memos_this_cycle'] = sum(1 for h in history if h['action'] == 'comment' and h['id'] > last_reopen)
         for entry in history:
             entry['text'] = ticket_labels.history_text(entry, by_key)
-        return dict(ticket=ticket, events=events, mdr_detections=mdr_detections, mdr_alerts=mdr_alerts, history=history, response_requests=requests,
-                    escalation=escalation_state(ticket, now_kst(), self.wait_minutes))
+        detail = dict(ticket=ticket, events=events, mdr_detections=mdr_detections, mdr_alerts=mdr_alerts, history=history, response_requests=requests,
+                      escalation=escalation_state(ticket, now_kst(), self.wait_minutes))
+        if ai:
+            for score in ai_scores:
+                score['evidence'] = json.loads(score.pop('evidence_json'))
+            detail['ai_scores'] = ai_scores  # 저장한 스냅숏만(다시 조회하지 않음). 화면·보고서에 '참고용'
+        return detail
 
     def escalations(self):
         """Open escalations and those closed in the last few days, oldest first in each group."""
@@ -770,6 +811,7 @@ class TicketStore:
             hist = _history_for(conn, ids)
             open_reqs = _open_requests_for(conn, ids)  # P6-8 T-9: 대응 요청 대기 보조 표시용
             for r in rows:
+                _public(r)
                 r.update(soc_close(r, hist.get(r['id'], [])))
                 r['open_response_requests'] = open_reqs.get(r['id'], 0)
         with self._read() as conn:
@@ -865,7 +907,8 @@ class TicketStore:
             self._log(conn, ticket_id, at, actor, 'comment', note=text)
         return self.get(ticket_id)
 
-    def attach(self, ticket_id, events, actor):
+    def attach(self, ticket_id, events, actor, ai_scores=None):
+        """ai_scores는 AI 미탐 의심 티켓에만 붙는다(다른 티켓이면 무시). 근거 추가 규칙은 그대로다."""
         at = now_kst()
         with self._write() as conn:
             ticket = self._ticket(conn, ticket_id)
@@ -873,6 +916,8 @@ class TicketStore:
                 raise TicketError(409, '종결된 티켓은 메모만 추가할 수 있습니다. 먼저 재개하세요', 'closed')
             if not self._attach(conn, ticket_id, at, actor, events):
                 raise TicketError(409, '이미 이 티켓에 있는 근거입니다', 'already_attached')
+            if ai_scores and dict(ticket).get('origin') == AI_ORIGIN:
+                self._attach_ai_scores(conn, ticket_id, at, actor, ai_scores)
             self._update(conn, ticket_id, at)
         return self.get(ticket_id)
 
@@ -883,6 +928,9 @@ class TicketStore:
             ticket = self._ticket(conn, ticket_id)
             if ticket['status'] not in ('investigating', 'response_requested', 'escalated'):
                 raise TicketError(409, f"'{STATUS_LABELS[ticket['status']]}' 상태에서는 대응을 요청할 수 없습니다", 'invalid_transition')
+            # E5 (2026-11-24): AI 미탐 의심 티켓의 차단 요청은 정탐 판정 뒤에만. 화면도 같은 조건으로 폼을 끈다.
+            if dict(ticket).get('origin') == AI_ORIGIN and ticket['verdict'] != 'true_positive':
+                raise TicketError(409, 'AI 미탐 의심 티켓은 정탐 판정 뒤에 차단을 요청할 수 있습니다', 'ai_verdict_required')
             cursor = conn.execute('INSERT INTO response_requests (ticket_id, type, target, reason, requested_by, requested_at) VALUES (?,?,?,?,?,?)',
                                   (ticket_id, kind, address, reason, actor, at))
             self._log(conn, ticket_id, at, actor, 'response_request', to_value=address,

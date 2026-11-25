@@ -9,11 +9,12 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from . import ticket_pdf, ticket_report
-from .tickets import (MAX_EVENTS_PER_REQUEST, MAX_MDR_ALERTS_PER_REQUEST, MAX_MDR_DETECTIONS_PER_REQUEST, KEY_PATTERN, TicketError,
+from .tickets import (AI_ORIGIN, AI_UNPAIRED, MAX_EVENTS_PER_REQUEST, MAX_MDR_ALERTS_PER_REQUEST, MAX_MDR_DETECTIONS_PER_REQUEST, KEY_PATTERN, TicketError,
                       epoch_to_kst, event_defaults, now_kst, snapshot_event, snapshot_mdr_detection)
 
 log = logging.getLogger('five_eyes')
 REPORT_TYPES = dict(md='text/markdown; charset=utf-8', pdf='application/pdf')
+AI_WEB_INDEX = 'fiveeyes_web'
 
 Severity = Literal['critical', 'high', 'medium', 'low']
 VendorSeverity = Literal['critical', 'high', 'medium', 'low', 'informational']
@@ -58,6 +59,8 @@ class TicketCreate(Body):
     primary_src: str | None = Field(None, max_length=45)
     primary_dst: str | None = Field(None, max_length=45)
     attacker_label: Label | None = None
+    # AI 미탐 의심 티켓(2단계). 화면은 이 표시만 보내고 점수는 보내지 않는다: 서버가 fiveeyes_ml을 다시 읽는다.
+    ai_suspect: bool = False
     _addresses = field_validator('primary_src', 'primary_dst')(_ip_or_none)
 
 
@@ -182,7 +185,8 @@ def require_same_origin(request: Request):
         raise TicketError(403, '허용되지 않은 출처의 요청입니다', 'csrf')
 
 
-def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
+def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo, verify_ml=None):
+    """verify_ml: ml_routes.make_verify_ml 결과(AI 미탐 의심 티켓). 없으면 AI 티켓은 404 ml_disabled."""
     router = APIRouter(prefix='/api')
 
     def store(request: Request):
@@ -210,6 +214,31 @@ def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
         rows = await verify_mdr(list(dict.fromkeys(detection_keys)))
         return [snapshot_mdr_detection(key, row) for key, row in rows]
 
+    async def ai_scores(keys, creating):
+        """AI 점수 스냅숏. 서버가 fiveeyes_ml을 다시 읽고 다시 판정한 값만 저장한다(화면이 보낸 점수는 없다).
+        creating: 새 AI 티켓이면 근거는 웹 이벤트만이고, 모델 불일치(K9)·미탐 의심 없음(K2)은 저장 전에 거절한다.
+        근거 추가 때는 웹이 아닌 근거·꺼진 설정(F8)이면 점수 없이 근거만 붙는다."""
+        keys = list(dict.fromkeys(keys))
+        web = [k for k in keys if KEY_PATTERN.fullmatch(k).group(1) == AI_WEB_INDEX]
+        if creating and len(web) != len(keys):
+            raise TicketError(422, 'AI 미탐 의심 티켓의 근거는 웹 이벤트만 넣을 수 있습니다', 'ai_web_only')
+        if not web:
+            return None
+        try:
+            if verify_ml is None:
+                raise TicketError(404, 'AI 위험도 표시가 꺼져 있습니다', 'ml_disabled')
+            checked = await verify_ml(web)
+        except TicketError as error:
+            if not creating and error.code == 'ml_disabled':
+                return None
+            raise
+        labels = [item['label'] for item, _ in checked.values()]
+        if creating and 'model_mismatch' in labels:
+            raise TicketError(409, '채점 모델이 설정과 다른 기록입니다. AI 미탐 의심 티켓을 만들 수 없습니다', 'ai_model_mismatch')
+        if creating and AI_UNPAIRED not in labels:  # 웹 원문 재조회(Splunk) 전에 거절. 저장소도 같은 검사를 한다
+            raise TicketError(409, '미탐 의심(경보 없는 출발지) 기록이 없습니다. 화면을 새로 고친 뒤 다시 확인하세요', 'ai_not_found')
+        return [snapshot for _, snapshot in checked.values() if snapshot]
+
     @router.get('/tickets')
     def list_tickets(status: Status | None = None, severity: Severity | None = None, verdict: Verdict | None = None,
                      source: Source | None = None, soc_kind: SocKind | None = None, assignee: str | None = Query(None, max_length=64), q: str = Query('', max_length=200),
@@ -222,9 +251,12 @@ def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
 
     @router.post('/tickets', status_code=201)
     async def create_ticket(body: TicketCreate, actor: str = Depends(writer), tickets=Depends(store)):
+        scores = (await ai_scores(body.event_keys, creating=True) or []) if body.ai_suspect else None
         verified = await snapshots(body.event_keys)
-        fields = {**event_defaults(verified[0][1]), **body.model_dump(exclude={'event_keys'}, exclude_none=True)}
-        return await run_in_threadpool(tickets.create, fields, [s for s, _ in verified], actor)
+        fields = {**event_defaults(verified[0][1]), **body.model_dump(exclude={'event_keys', 'ai_suspect'}, exclude_none=True)}
+        if scores is None:
+            return await run_in_threadpool(tickets.create, fields, [s for s, _ in verified], actor)
+        return await run_in_threadpool(tickets.create, fields, [s for s, _ in verified], actor, scores)
 
     @router.post('/tickets/mdr', status_code=201)
     async def create_mdr_ticket(body: MdrTicketCreate, actor: str = Depends(writer), tickets=Depends(store)):
@@ -283,9 +315,12 @@ def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo):
 
     @router.post('/tickets/{ticket_id}/events')
     async def add_events(ticket_id: TicketId, body: EventAdd, actor: str = Depends(writer), tickets=Depends(store)):
-        await run_in_threadpool(tickets.get, ticket_id)  # an unknown ticket needs no Splunk search
+        current = await run_in_threadpool(tickets.get, ticket_id)  # an unknown ticket needs no Splunk search
         verified = await snapshots(body.event_keys)
-        return await run_in_threadpool(tickets.attach, ticket_id, [s for s, _ in verified], actor)
+        if current['ticket'].get('origin') != AI_ORIGIN:
+            return await run_in_threadpool(tickets.attach, ticket_id, [s for s, _ in verified], actor)
+        scores = await ai_scores(body.event_keys, creating=False)
+        return await run_in_threadpool(tickets.attach, ticket_id, [s for s, _ in verified], actor, scores)
 
     @router.post('/tickets/{ticket_id}/response-requests', status_code=201)
     def add_response_request(ticket_id: TicketId, body: ResponseRequestCreate, actor: str = Depends(writer), tickets=Depends(store)):

@@ -726,7 +726,8 @@ async def alert_event(alert_id: str):
         raise HTTPException(404, '경보의 대표 이벤트를 Splunk에서 다시 찾지 못했습니다')
     return dict(row=dict(row, event_key=key))
 
-app.include_router(create_router(analyst, verified_events, verify_mdr, parse_time, lambda: settings.demo_mode))
+app.include_router(create_router(analyst, verified_events, verify_mdr, parse_time, lambda: settings.demo_mode,
+                                 ml_routes.make_verify_ml(search, cached, lambda: RULES.ml)))
 app.include_router(daily_routes.create_router(analyst, report_rows, lambda: settings.demo_mode, lambda: settings.escalation_wait_minutes,
                                               APP_VERSION, SPLUNK_MAX_LOOKBACK_SECONDS - COMPARE_MARGIN_SECONDS))
 # AI 웹 위험도(실시간 연동 2단계) 전용 경로 /api/ml/*. 공용 search()/cached()만 재사용하고 rules.yaml ml.enabled로 끈다.
