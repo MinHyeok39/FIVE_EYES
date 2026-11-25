@@ -20,7 +20,8 @@ CFG = SimpleNamespace(**EXPECTED['cfg'])
 
 
 def fixture_records():
-    """jsonl 한 줄 = 채점기 기록. 검색 A 응답처럼 바꾼다: 숫자는 문자열, evidence는 다중값(1개면 문자열)."""
+    """jsonl 한 줄 = 채점기 기록(H2 27키). 검색 A 응답처럼 바꾼다: null은 뺌, 숫자는 문자열, 참·거짓은 true/false,
+    배열(evidence, evidence_kinds)은 다중값(1개면 문자열)."""
     rows = {}
     for line in (FIXTURES / 'webrisk_synth.jsonl').read_text(encoding='utf-8').splitlines():
         record = json.loads(line)
@@ -29,9 +30,11 @@ def fixture_records():
         for k, v in record.items():
             if v is None:
                 continue
-            if k == 'evidence':
+            if isinstance(v, list):
                 if v:
                     row[k] = v if len(v) > 1 else v[0]
+            elif isinstance(v, bool):
+                row[k] = 'true' if v else 'false'
             else:
                 row[k] = str(v)
         rows[name] = row
@@ -228,3 +231,41 @@ def test_summary_and_source_queries_count_only_the_configured_model():
                                          ('10.10.10.256', None), ('"x" OR 1=1', None), ('', None), (None, None)])
 def test_addresses_are_checked_before_they_enter_a_search(value, clean):
     assert q.clean_ip(value) == clean
+
+
+# H2(11/25 설치 세션 메모)의 기록 키 27개와 순서. occurrence는 없고 기록의 유일 키는 record_key다.
+H2_KEYS = ('schema', 'record_key', 'cd', 'event_key', 'event_time', 'event_time_kst', 'index_time', 'host', 'status', 'src', 'method',
+           'path', 'path_truncated', 'query', 'query_truncated', 'risk', 'band', 'threshold', 'evidence', 'evidence_kinds', 'evidence_note',
+           'evidence_status', 'model_sha256', 'code_sha256', 'run_id', 'scored_at', 'lag_s')
+
+
+def test_fixture_records_have_the_h2_keys_and_no_occurrence():
+    for line in (FIXTURES / 'webrisk_synth.jsonl').read_text(encoding='utf-8').splitlines():
+        record = json.loads(line)
+        record.pop('_fixture')
+        assert tuple(record) == H2_KEYS
+        assert len(record['evidence_kinds']) == len(record['evidence'])
+        assert record['evidence_note'] == ('참고용' if record['evidence'] else None)
+    assert 'occurrence' not in q.RECORD_FIELDS and set(q.RECORD_FIELDS) <= set(H2_KEYS)
+    assert 'occurrence' not in q.record_query({'v1.fiveeyes_web.100.' + 'a' * 64: 100})
+
+
+def test_a_null_written_as_text_reads_as_missing():
+    row = {'schema': 'fe-ml-webrisk/1', 'status': 'parse_fail', 'src': 'null', 'method': 'null', 'path': 'null', 'query': 'null',
+           'risk': 'null', 'band': 'null', 'event_time': '100', 'evidence_status': 'n/a', 'threshold': '38'}
+    record = q.normalize_record(row)
+    assert [record[f] for f in ('src', 'method', 'path', 'query', 'risk', 'band')] == [None] * 6
+    item = q.item_for('k', 100, record, None, 200, CFG)
+    assert item['label'] == 'parse_fail' and item['request'] == '' and item['src'] is None
+    assert q.normalize_record({'path': '/null', 'query': 'q=null'})['path'] == '/null'  # 값 전체가 null 글자일 때만
+
+
+@pytest.mark.parametrize('query,masked', [
+    ('q=1&password=hunter2', 'q=1&password=***'),
+    ('api_key=a&sessionid=b&Authorization=c&monkey=d', 'api_key=***&sessionid=***&Authorization=***&monkey=***'),
+    ('pass%77ord=x&pass%2577ord=y', 'pass%77ord=***&pass%2577ord=***'),  # 이름은 URL 디코딩을 2번까지
+    ('pass%252577ord=z', 'pass%252577ord=z'),                            # 3번째 디코딩은 하지 않는다(채점기와 같음)
+    ('token&page=2', 'token&page=2'),                                    # =이 없으면 그대로
+    ('password=***', 'password=***'), ('', '')])
+def test_mask_query_follows_the_scorer_rule(query, masked):
+    assert q.mask_query(query) == masked

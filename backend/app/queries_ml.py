@@ -14,6 +14,7 @@ import ipaddress
 import json
 import unicodedata
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 from .queries import EXTRACT, FW_FIELDS, NORMALIZE
 from .tickets import KEY_PATTERN, epoch_to_kst
@@ -35,10 +36,14 @@ WINDOW_SECONDS = 14 * 86400
 LOOKBACK_SECONDS = 30 * 86400
 LOOKBACK_MARGIN_SECONDS = 60
 
-# 레코드에서 읽는 필드(1단계 계획서 6-1 기준. 실제 목록(H2)을 받으면 맞춘다). evidence는 spath로 따로 읽는다.
-RECORD_FIELDS = ('event_key', 'record_key', 'cd', 'occurrence', 'event_time', 'index_time', 'scored_at', 'src', 'host',
+# 레코드에서 읽는 필드(H2, 11/25 설치 세션 메모: 기록마다 27키). 기록의 유일 키는 record_key(index:_cd)이고 occurrence 필드는 없다.
+# 쓰지 않는 event_time_kst·evidence_kinds·lag_s는 읽지 않는다. evidence는 spath로 따로 읽는다.
+RECORD_FIELDS = ('event_key', 'record_key', 'cd', 'event_time', 'index_time', 'scored_at', 'src', 'host',
                  'method', 'path', 'path_truncated', 'query', 'query_truncated', 'status', 'risk', 'band', 'threshold',
                  'evidence', 'evidence_status', 'evidence_note', 'model_sha256', 'code_sha256', 'schema', 'run_id')
+# H2: 값이 없으면 JSON null이다(parse_fail의 src·method·path·query·risk·band 등). Splunk(KV_MODE=json)가 null 필드를 빼는지
+# 'null' 글자로 주는지는 실데이터(H8)로 본다. 어느 쪽이든 없음(None)으로 읽는다.
+NULLABLE_FIELDS = ('host', 'src', 'method', 'path', 'query', 'risk', 'band', 'evidence_note')
 
 # label → 갈래. ①은 suspect_unpaired 하나, ②는 suspect_paired 하나다. 그 밖은 갈래 없음.
 LABELS = ('not_covered', 'out_of_range', 'pending_score', 'no_record', 'format_mismatch', 'parse_fail', 'model_mismatch',
@@ -131,7 +136,8 @@ def plan_lookup(parsed, now, cfg):
 
 def record_query(search_keys):
     """search_keys: {key: 초}(검사된 값). 키마다 그 초만 읽는다(근거 재확인 evidence_query와 같은 꼴). 검색 기간은
-    min(초) ~ max(초)+1. 같은 event_key의 기록이 여러 개면 가장 늦게 채점된 것 하나(같은 원문이라 점수도 같다)."""
+    min(초) ~ max(초)+1. 같은 event_key의 기록이 여러 개면 가장 늦게 채점된 것 하나(같은 원문이라 점수도 같다).
+    기록의 유일 키는 record_key다(H2). event_key가 겹치는 것은 같은 초에 같은 원문이 두 번 온 경우뿐이고, 화면도 둘을 가르지 못한다."""
     seconds = sorted(set(search_keys.values()))
     clauses = ' OR '.join(f'(earliest={s} latest={s + 1})' for s in seconds)
     keys = ','.join(_q(k) for k in sorted(search_keys))
@@ -174,6 +180,9 @@ def _first(value):
 def normalize_record(row):
     """검색 A 한 행 → 판정에 쓰는 dict(형식은 아직 검사하지 않음)."""
     record = {f: _first(row.get(f)) for f in RECORD_FIELDS if f != 'evidence'}
+    for field in NULLABLE_FIELDS:
+        if record.get(field) == 'null':
+            record[field] = None
     record['evidence'] = row.get('evidence')
     return record
 
@@ -401,16 +410,17 @@ def source_query(src, earliest, latest, cfg):
 SNAPSHOT_LABELS = ('suspect_unpaired', 'suspect_paired', 'suspect_pending', 'suspect_unknown', 'ref', 'low')
 PATH_CHARS = 512              # 1단계 D10: 경로 512자
 QUERY_CHARS = 2000            # 쿼리 2,000자
-# 1단계 j5와 같은 목록: 파라미터 이름에 들어가면 값을 ***로. 채점기가 이미 가리지만 대시보드도 한 번 더 가린다(X8).
+# 채점기(H2 3절, record.py)와 같은 목록: 파라미터 이름에 들어가면(부분 일치) 값을 ***로. 채점기가 이미 가리지만 대시보드도 한 번 더 가린다(X8).
 SENSITIVE_NAMES = ('password', 'passwd', 'pwd', 'token', 'key', 'secret', 'session', 'auth', 'otp')
 
 
 def mask_query(query):
-    """name=value&...에서 민감 이름의 값을 ***로. 이미 ***면 그대로(두 번 가려도 같음)."""
+    """name=value&...에서 민감 이름의 값을 ***로. 이름은 채점기처럼 URL 디코딩을 2번까지 한 뒤 소문자로 본다(H2 3절).
+    =이 없는 파라미터는 그대로, 이미 ***면 그대로(두 번 가려도 같음)."""
     parts = []
     for part in str(query or '').split('&'):
         name, sep, _ = part.partition('=')
-        if sep and any(word in name.lower() for word in SENSITIVE_NAMES):
+        if sep and any(word in unquote(unquote(name)).lower() for word in SENSITIVE_NAMES):
             part = f'{name}=***'
         parts.append(part)
     return '&'.join(parts)

@@ -32,7 +32,8 @@ def splunk_rows():
     for line in (FIXTURES / 'webrisk_synth.jsonl').read_text(encoding='utf-8').splitlines():
         record = json.loads(line)
         record.pop('_fixture')
-        row = {k: (v if k == 'evidence' else str(v)) for k, v in record.items() if v is not None and v != []}
+        row = {k: (v if isinstance(v, list) else str(v).lower() if isinstance(v, bool) else str(v))
+               for k, v in record.items() if v is not None and v != []}  # Splunk 응답처럼: null은 뺌, 참·거짓은 true/false
         rows[record['event_key']] = row
     return rows
 
