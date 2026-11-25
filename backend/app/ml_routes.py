@@ -67,7 +67,7 @@ def ticket_spans(detail, window):
     응답 기반 경보는 화면이 보여 주는 대로 상대(actor) 주소로 센다."""
     times = {}
     for event in detail.get('events') or ():
-        if event.get('event_index') != 'fiveeyes_ids':
+        if event.get('index') != 'fiveeyes_ids':  # TicketStore.get()은 event_index를 index로 바꿔 돌려준다
             continue
         actor = (event.get('detail') or {}).get('actor') or {}
         src = q.clean_ip(actor.get('ip') or event.get('src'))

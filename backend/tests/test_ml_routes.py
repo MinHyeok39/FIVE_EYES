@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import main, ml_routes
-from app.tickets import TicketError
+from app.tickets import TicketError, TicketStore, make_event_key, snapshot_event
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'ml'
 EXPECTED = json.loads((FIXTURES / 'expected_labels.json').read_text(encoding='utf-8'))
@@ -247,11 +247,11 @@ def test_source_summary_refuses_bad_input(ml, params):
 
 def test_P10_ids_ticket_summary_uses_the_ticket_evidence_times(ml):
     ml.state.tickets = Tickets({'events': [
-        dict(event_index='fiveeyes_ids', src='10.10.10.101', event_time='2026-11-22T10:00:00+09:00', detail={}),
-        dict(event_index='fiveeyes_ids', src='10.10.10.101', event_time='2026-11-22T10:05:00+09:00', detail={}),
-        dict(event_index='fiveeyes_ids', src='192.168.20.10', event_time='2026-11-22T10:01:00+09:00',
+        dict(index='fiveeyes_ids', src='10.10.10.101', event_time='2026-11-22T10:00:00+09:00', detail={}),
+        dict(index='fiveeyes_ids', src='10.10.10.101', event_time='2026-11-22T10:05:00+09:00', detail={}),
+        dict(index='fiveeyes_ids', src='192.168.20.10', event_time='2026-11-22T10:01:00+09:00',
              detail={'actor': {'ip': '10.10.10.100', 'server': '192.168.20.10'}}),
-        dict(event_index='fiveeyes_web', src='10.10.10.105', event_time='2026-11-22T10:02:00+09:00', detail={}),
+        dict(index='fiveeyes_web', src='10.10.10.105', event_time='2026-11-22T10:02:00+09:00', detail={}),
     ]})
     ml.fake.summary_counts = {'10.10.10.101': 4, '10.10.10.100': 1}
     body = ml.get('/api/ml/tickets/FE-20261122-001/source-summary', headers=AUTH).json()
@@ -260,6 +260,21 @@ def test_P10_ids_ticket_summary_uses_the_ticket_evidence_times(ml):
     assert body['spans'] == [dict(src='10.10.10.100', earliest=t0 + 60 - 60, latest=t0 + 60 + 61),
                              dict(src='10.10.10.101', earliest=t0 - 60, latest=t0 + 300 + 61)]
     assert ml.get('/api/ml/tickets/FE-20261122-999/source-summary', headers=AUTH).status_code == 404
+
+
+def test_P10_with_a_real_ticket_store(ml, tmp_path):
+    """가짜가 아닌 TicketStore.get() 모양 그대로(event_index → index, detail은 JSON에서 읽은 dict)."""
+    store = TicketStore(tmp_path)
+    store.migrate()
+    row = {'_time': 1795309200, 'index': 'fiveeyes_ids', 'sourcetype': 'suricata', '_raw': 'r1', 'engine': 'suricata', 'n_src': '10.10.10.101',
+           'n_dst': '192.168.20.10', 'signature': 's'}
+    web = dict(row, index='fiveeyes_web', sourcetype='web', _raw='w1', n_src='10.10.10.105', engine=None)
+    events = [snapshot_event(make_event_key(r['index'], r['_time'], r['_raw']), r) for r in (row, web)]
+    ticket_id = store.create(dict(title='t', severity='low'), events, 'analyst')['ticket']['id']
+    ml.state.tickets = store
+    ml.fake.summary_counts = {'10.10.10.101': 2}
+    body = ml.get(f'/api/ml/tickets/{ticket_id}/source-summary', headers=AUTH).json()
+    assert body['counts'] == {'10.10.10.101': 2} and body['spans'] == [dict(src='10.10.10.101', earliest=1795309200 - 60, latest=1795309200 + 61)]
 
 
 def test_ticket_without_ids_evidence_needs_no_search(ml):
