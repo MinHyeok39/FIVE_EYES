@@ -1213,7 +1213,7 @@ def test_migration_fills_times_from_history(tmp_path):
     conn.commit()
     conn.close()
     new = TicketStore(data)
-    assert new.migrate() == 3
+    assert new.migrate() == 4
     conn = sqlite3.connect(new.path)
     assert conn.execute("SELECT escalated_at, cert_reply_at, cert_ack_at, updated_at FROM tickets WHERE id='FE-1'").fetchone() == ('E2', 'R1', None, 'u')
     assert conn.execute("SELECT escalated_at, cert_reply_at FROM tickets WHERE id='FE-2'").fetchone() == (None, None)
@@ -1355,7 +1355,7 @@ def test_id_format_and_daily_numbers(api):
     assert re.fullmatch(r'FE-\d{8}-001', ids[0]) and ids[1].endswith('-002')
     conn = sqlite3.connect(api.db)
     assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 3
+    assert conn.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 4
     conn.close()
 
 

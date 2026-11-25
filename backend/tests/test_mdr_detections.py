@@ -263,7 +263,7 @@ def test_reconcile_endpoint_writes_nothing(api):
 
 
 def test_copy_db_counts_unchanged_and_no_new_migration(tmp_path):
-    """사본 DB로 새 코드 적용 전후 건수 확인. ticket_events 재사용이라 마이그레이션(0004) 없음 → schema_version 불변."""
+    """사본 DB로 새 코드 적용 전후 건수 확인. MDR은 ticket_events 재사용이라 MDR용 마이그레이션은 없다 → 사본에서도 schema_version 그대로."""
     import shutil
     from app.tickets import TicketStore
     d1 = tmp_path / 'orig'
@@ -287,7 +287,7 @@ def test_copy_db_counts_unchanged_and_no_new_migration(tmp_path):
     shutil.copytree(d1, d2)  # 사본(WAL 포함 전체 복사)
     s2 = TicketStore(str(d2))
     s2.migrate()
-    assert s2.schema_version() == version  # 0004 없음 → 그대로
+    assert s2.schema_version() == version  # 새 마이그레이션 없음 → 그대로
     assert counts(s2) == before            # 적용 전후 건수 동일
 
 
