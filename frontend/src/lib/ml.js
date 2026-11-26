@@ -112,9 +112,17 @@ export function aiTicketDefaults(item, meta) {
   };
 }
 
-// ② 요약 줄(IDS 티켓 상세·공격자 화면).
-export const sourceSummaryText = (count, meta) =>
-  `이 출발지의 AI ${m(meta).threshold}점 이상 요청 ${Number(count || 0)}건(요청 단위 대조 아님)`;
+// ② 요약 줄(IDS 티켓 상세·공격자 화면). 두 화면은 세는 기간이 달라 괄호에 기간을 적는다(11/26 8011 점검).
+// ticket: 출발지마다 첫 IDS 근거 −pair_seconds ~ 마지막 IDS 근거 +pair_seconds(서버 ticket_spans). range: 화면에서 고른 기간.
+export const sourceSummaryText = (count, meta, scope) => {
+  const span = scope === 'ticket' ? `IDS 근거 시각 ±${m(meta).pair_seconds}초, ` : scope === 'range' ? '선택 기간, ' : '';
+  return `이 출발지의 AI ${m(meta).threshold}점 이상 요청 ${Number(count || 0)}건(${span}요청 단위 대조 아님)`;
+};
+
+// AI 티켓 패널·AI 후보 표의 IDS 열(저장 때 확인한 같은 출발지 Suricata 경보 유무). 머리는 짧게, 뜻은 툴팁에.
+export const IDS_COLUMN = 'IDS 경보';
+export const idsColumnTip = meta =>
+  `같은 출발지 ±${m(meta).pair_seconds}초 Suricata 경보 유무(티켓에 넣을 때 확인). 출발지 단위 추정이며 요청 단위 대조가 아닙니다.`;
 
 // E5: AI 티켓의 차단 요청은 정탐 판정 뒤에만.
 export const AI_VERDICT_REQUIRED = 'AI 미탐 의심 티켓은 정탐 판정 뒤에 차단을 요청할 수 있습니다';

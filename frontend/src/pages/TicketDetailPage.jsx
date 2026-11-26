@@ -245,7 +245,7 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
           ? <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
           : <p className="empty small">{evidenceEmptyNotice(ticket)}</p>}
         {aiSummary.error ? <p className="ml-small muted">AI 위험도 요약을 읽지 못했습니다: {aiSummary.error}</p>
-          : <AiSourceSummary data={aiSummary.data} meta={meta} onOpen={setAiSource} />}
+          : <AiSourceSummary data={aiSummary.data} meta={meta} onOpen={setAiSource} scope="ticket" />}
       </Panel>
       <AiTicketPanel ticket={ticket} scores={data.ai_scores} meta={meta} onSameSource={meta ? setAiSource : null} />
       {aiSource && <AiSourceDialog src={aiSource} meta={meta} onClose={() => setAiSource('')} />}

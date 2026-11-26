@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {
-  AI_VERDICT_REQUIRED, CANDIDATE_NOTE, aiTicketDefaults, canCreateAiTicket, cleanText, columnNote, columnTip, evidenceText,
+  AI_VERDICT_REQUIRED, CANDIDATE_NOTE, IDS_COLUMN, aiTicketDefaults, idsColumnTip, canCreateAiTicket, cleanText, columnNote, columnTip, evidenceText,
   footnote, idsText, labelInfo, responseBlockedByAi, showAiColumn, sourceSummaryText, verdictNote, webKeys,
 } from '../src/lib/ml.js';
 
@@ -130,4 +130,14 @@ test('E4 verdict → candidate list notice', () => {
   assert.equal(verdictNote({origin: 'ai_suspect', verdict: 'pending'}), '');
   assert.equal(verdictNote({origin: null, verdict: 'true_positive'}), '');
   assert.match(CANDIDATE_NOTE, /학습에 자동으로 쓰지 않습니다/);
+});
+
+test('11/26 8011 점검: ② 요약 줄은 세는 기간을 괄호에 적고, IDS 열 머리는 기호 없이 뜻은 툴팁에', () => {
+  assert.equal(sourceSummaryText(1, null, 'ticket'), '이 출발지의 AI 38점 이상 요청 1건(IDS 근거 시각 ±60초, 요청 단위 대조 아님)');
+  assert.equal(sourceSummaryText(70, null, 'range'), '이 출발지의 AI 38점 이상 요청 70건(선택 기간, 요청 단위 대조 아님)');
+  assert.equal(sourceSummaryText(3, {pair_seconds: 90}, 'ticket'), '이 출발지의 AI 38점 이상 요청 3건(IDS 근거 시각 ±90초, 요청 단위 대조 아님)');
+  assert.equal(IDS_COLUMN, 'IDS 경보');
+  assert.doesNotMatch(IDS_COLUMN, /±/);
+  assert.match(idsColumnTip(), /같은 출발지 ±60초 Suricata 경보 유무/);
+  assert.match(idsColumnTip(), /요청 단위 대조가 아닙니다/);
 });

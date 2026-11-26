@@ -5,7 +5,7 @@ import Link from '../components/Link';
 import {apiDownload} from '../api';
 import {useConsole} from '../lib/console';
 import {useApi} from '../lib/useApi';
-import {CANDIDATE_KINDS, CANDIDATE_NOTE, cleanText} from '../lib/ml';
+import {CANDIDATE_KINDS, CANDIDATE_NOTE, IDS_COLUMN, cleanText, idsColumnTip} from '../lib/ml';
 import {num, stamp} from '../lib/format';
 
 // AI 후보 목록(E4): 사람이 판정한 AI 미탐 의심 티켓에서 자동으로 모인다. DB만 읽는다(Splunk 0회). 학습에 자동으로 쓰지 않는다.
@@ -18,7 +18,7 @@ export function CandidateTable({rows}) {
   return (
     <div className="table-wrap">
       <table className="event-table">
-        <thead><tr><th>티켓</th><th>상태</th><th>시각</th><th>출발지</th><th>요청(가린 값)</th><th>근거(참고용)</th><th>IDS ±초</th><th>담당</th></tr></thead>
+        <thead><tr><th>티켓</th><th>상태</th><th>시각</th><th>출발지</th><th>요청(가린 값)</th><th>근거(참고용)</th><th title={idsColumnTip()}>{IDS_COLUMN}</th><th>담당</th></tr></thead>
         <tbody>
           {rows.map(r => (
             <tr key={`${r.ticket_id}-${r.event_key}`}>

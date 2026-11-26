@@ -1,8 +1,8 @@
 import React from 'react';
 import Link from './Link';
 import {
-  AI_CANDIDATES_PATH, SCORE_LABEL_TEXT, canCreateAiTicket, candidateKind, cleanText, epochOf, evidenceText, footnote, idsText, labelInfo,
-  modelText, verdictNote,
+  AI_CANDIDATES_PATH, IDS_COLUMN, SCORE_LABEL_TEXT, canCreateAiTicket, candidateKind, cleanText, epochOf, evidenceText, footnote, idsColumnTip,
+  idsText, labelInfo, modelText, verdictNote,
 } from '../lib/ml';
 import {stamp} from '../lib/format';
 
@@ -55,7 +55,7 @@ export function AiTicketPanel({ticket, scores, meta, onSameSource}) {
       {note && <p className="form-note">{note}{kind && <> · <Link to={`${AI_CANDIDATES_PATH}?kind=${kind}`}>AI 후보 보기</Link></>}</p>}
       <div className="table-wrap">
         <table className="event-table">
-          <thead><tr><th>시각</th><th>요청</th><th>점수</th><th>구분</th><th>IDS ±초</th><th>근거(참고용)</th><th>모델</th></tr></thead>
+          <thead><tr><th>시각</th><th>요청</th><th>점수</th><th>구분</th><th title={idsColumnTip(meta)}>{IDS_COLUMN}</th><th>근거(참고용)</th><th>모델</th></tr></thead>
           <tbody>
             {(scores || []).map(s => (
               <tr key={s.event_key}>

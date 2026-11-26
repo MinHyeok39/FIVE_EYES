@@ -93,6 +93,10 @@ test('② summary line: zero is text, a count opens the record; nothing when off
   assert.match(markup, /<span class="muted">이 출발지의 AI 38점 이상 요청 0건/);
   assert.equal(html(Summary, {data: {mode: 'demo', counts: {}}, meta: null}), '');
   assert.equal(html(Summary, {data: null, meta: null}), '');
+  const ticket = html(Summary, {data: {mode: 'live', counts: {'10.10.10.100': 1}}, meta: null, onOpen: () => {}, scope: 'ticket'});
+  assert.match(ticket, /요청 1건\(IDS 근거 시각 ±60초, 요청 단위 대조 아님\)<\/button>/);
+  const range = html(Summary, {data: {mode: 'live', counts: {'10.10.10.100': 70}}, meta: null, onOpen: () => {}, scope: 'range'});
+  assert.match(range, /요청 70건\(선택 기간, 요청 단위 대조 아님\)<\/button>/);
 });
 
 test('X8 candidate rows show only the masked query', () => {
@@ -112,5 +116,14 @@ test('X5 no raw HTML injection anywhere in the frontend source', () => {
   assert.ok(files.length > 20);
   for (const path of files) {
     assert.doesNotMatch(readFileSync(path, 'utf8'), /dangerouslySetInnerHTML|\.innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML/, path);
+  }
+});
+
+test('11/26 8011 점검: AI 티켓 패널·AI 후보 표의 IDS 열 머리는 "IDS 경보"(± 기호 없음), 뜻은 툴팁', () => {
+  const panel = html(TicketPanel, {ticket: {origin: 'ai_suspect', verdict: 'pending'}, scores: [], meta: null});
+  const table = html(Candidates, {rows: [{ticket_id: 'FE-20261125-001', event_key: 'k', status: 'investigating', ids_state: 'none'}]});
+  for (const markup of [panel, table]) {
+    assert.match(markup, /<th title="같은 출발지 ±60초 Suricata 경보 유무\(티켓에 넣을 때 확인\)\. 출발지 단위 추정이며 요청 단위 대조가 아닙니다\.">IDS 경보<\/th>/);
+    assert.doesNotMatch(markup, /IDS ±초/);
   }
 });

@@ -7,7 +7,8 @@ import {useApi} from '../lib/useApi';
 
 // ② 요약 줄(IDS 티켓 상세·공격자 화면): "이 출발지의 AI 38점 이상 요청 N건(요청 단위 대조 아님)". N을 누르면 같은 출발지 AI 기록.
 // data는 /api/ml/source-summary 또는 /api/ml/tickets/{id}/source-summary 응답. 꺼짐·DEMO·실패면 아무것도 그리지 않는다.
-export default function AiSourceSummary({data, meta, onOpen}) {
+// scope: 'ticket'(IDS 티켓 상세) 또는 'range'(공격자 화면 선택 기간). 문구 괄호에 기간을 적는다.
+export default function AiSourceSummary({data, meta, onOpen, scope}) {
   if (!data || data.mode !== 'live' || !data.counts) return null;
   const entries = Object.entries(data.counts);
   if (!entries.length) return null;
@@ -17,8 +18,8 @@ export default function AiSourceSummary({data, meta, onOpen}) {
         <li key={src}>
           <span className="mono">{src}</span>{' · '}
           {count > 0 && onOpen
-            ? <button className="link-button" onClick={() => onOpen(src)}>{sourceSummaryText(count, meta)}</button>
-            : <span className="muted">{sourceSummaryText(count, meta)}</span>}
+            ? <button className="link-button" onClick={() => onOpen(src)}>{sourceSummaryText(count, meta, scope)}</button>
+            : <span className="muted">{sourceSummaryText(count, meta, scope)}</span>}
         </li>
       ))}
     </ul>
@@ -37,7 +38,7 @@ export function AttackerAiLine({ips, earliest, latest}) {
   if (!url) return null;
   return (
     <>
-      {state.error ? <p className="ml-small muted">AI 위험도 요약을 읽지 못했습니다: {state.error}</p> : <AiSourceSummary data={state.data} meta={meta} onOpen={setOpen} />}
+      {state.error ? <p className="ml-small muted">AI 위험도 요약을 읽지 못했습니다: {state.error}</p> : <AiSourceSummary data={state.data} meta={meta} onOpen={setOpen} scope="range" />}
       {open && <AiSourceDialog src={open} meta={meta} onClose={() => setOpen('')} />}
     </>
   );
