@@ -1,0 +1,15 @@
+/* Console motion (2026-11-30). Durations and curves are kept here, in one place; lib/motion.js MOTION holds the same
+   values and tests/motionMenu.test.mjs compares them. Only transform and opacity move. Colors, shapes and layout stay
+   as style.css draws them. */
+:root {
+  --motion-ease-out: cubic-bezier(.2, .8, .2, 1);
+  --motion-menu-lead: 350ms;
+  --motion-menu-trail: 550ms;
+}
+
+/* 1) Top menu selection mark: one bar for the whole menu, moved by lib/useMenuIndicator with transform only.
+   Before it has been measured (no data-indicator on the nav) each item keeps its own underline from style.css. */
+.topbar nav { position: relative; }
+.menu-indicator { position: absolute; top: -2px; left: 0; width: 1px; height: 2px; background: var(--accent); transform-origin: 0 0; visibility: hidden; pointer-events: none; }
+.topbar nav[data-indicator] .menu-indicator { visibility: visible; }
+.topbar nav[data-indicator] a[aria-current=page] { box-shadow: none; }

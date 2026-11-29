@@ -3,6 +3,7 @@ import {AlertBell} from './AlertCenter';
 import Link from './Link';
 import {num} from '../lib/format';
 import {CONSOLE_STATUS} from '../lib/status';
+import {useMenuIndicator} from '../lib/useMenuIndicator';
 
 const TICKETS_PATH = '/console/tickets';
 const ESCALATIONS_PATH = '/console/escalations';
@@ -21,8 +22,13 @@ export const MENU = [
 // AI 위험도 2단계: AI 후보 메뉴는 설정(ml.enabled)이 켜져 있을 때만 끝에 붙는다. 꺼져 있으면 메뉴는 그대로다.
 export const AI_MENU = ['/console/ai-candidates', 'AI 후보', 'AI 후보'];
 
+const isCurrent = (pathname, path) => pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
+/** The menu item a console address belongs to (a ticket's detail belongs to 티켓); null when it has none. */
+export const menuKey = (pathname, menu = MENU) => menu.find(([path]) => isCurrent(pathname, path))?.[0] ?? null;
+
 export default function TopBar({pathname, query, status, username, onLogout, openTickets, escalationsWaiting, aiMenu}) {
   const menu = aiMenu ? [...MENU, AI_MENU] : MENU;
+  const mark = useMenuIndicator(menuKey(pathname, menu), menu.length);
   const [label, tone] = CONSOLE_STATUS[status];
   const initials = username.slice(0, 2).toUpperCase();
   const badgeOf = path => {
@@ -33,9 +39,9 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
   return (
     <header className="topbar">
       <div className="brand"><span className="brand-mark"><Shield size={18} strokeWidth={1.5} /></span><b>FIVE_EYES</b></div>
-      <nav aria-label="관제 메뉴">
+      <nav aria-label="관제 메뉴" ref={mark.nav}>
         {menu.map(([path, label]) => {
-          const current = pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
+          const current = isCurrent(pathname, path);
           const badge = badgeOf(path);
           return (
             <Link key={path} to={path + query} aria-current={current ? 'page' : undefined}>
@@ -44,6 +50,7 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
             </Link>
           );
         })}
+        <span className="menu-indicator" ref={mark.bar} aria-hidden="true" />
       </nav>
       <div className="topbar-right">
         <Link className="world-link" to={'/intro' + query}><Globe size={15} strokeWidth={1.5} />World view</Link>
