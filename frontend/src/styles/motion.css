@@ -55,6 +55,33 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 @keyframes route-out { to { opacity: 0; } }
 @keyframes route-hold { from { opacity: 0; } }
 
+/* Loading skeleton (components/Panel Load): the same "조회 중…" between still bars. It does not pulse.
+   The plain block is exactly as tall as the paragraph it replaces (25px + text + 25px, with the paragraph's own 1em
+   margin moved to the block), so a screen without a shape moves no more than it did. */
+.skeleton { display: flex; flex-direction: column; justify-content: space-between; margin: 13px 0; padding: 8px 0; }
+.skeleton > .empty { margin: 0; padding: 9px 25px; }
+.skeleton-bar { display: block; flex: none; height: 8px; border-radius: var(--radius); background: color-mix(in srgb, var(--sep) 35%, transparent); }
+.skeleton-bar:nth-of-type(2) { width: 82%; }
+.skeleton-bar:nth-of-type(3) { width: 64%; }
+.skeleton-bar:nth-of-type(4) { width: 46%; }
+/* Dashboard only: room kept for a panel's content while it loads. These heights are calculated from style.css
+   (row heights, chart sizes) and have not been measured in a browser yet: adjust them here after the screen check.
+   A panel whose height follows the data (log rows, legend lines, attackers) keeps a usual height and may still grow. */
+.skeleton-room { margin: 0; min-height: var(--skeleton-room); }
+.skeleton-tickets { --skeleton-room: 48px; }
+.skeleton-verdicts { --skeleton-room: 157px; }
+.skeleton-attackers { --skeleton-room: 186px; }
+.skeleton-path { --skeleton-room: 535px; }
+.skeleton-trend { --skeleton-room: 238px; }
+.skeleton-types { --skeleton-room: 154px; }
+.skeleton-log { --skeleton-room: 745px; }
+.skeleton-blocks { --skeleton-room: 305px; }
+.skeleton-quality { --skeleton-room: 60px; }
+@media (min-width: 1600px) { .skeleton-path { --skeleton-room: 615px; } }
+@media (max-width: 1599px) { .skeleton-tickets { --skeleton-room: 65px; } }
+@media (max-width: 1379px) { .skeleton-verdicts { --skeleton-room: 257px; } .skeleton-path { --skeleton-room: 686px; } }
+@media (max-width: 1180px) { .skeleton-tickets { --skeleton-room: 110px; } }
+
 /* Reduced motion: nothing above is started from script (lib/motion reducedMotion); this switches the rules off as well. */
 @media (prefers-reduced-motion: reduce) {
   main[data-route-motion] .console-head h1, main[data-route-motion] > * { animation: none !important; }

@@ -46,7 +46,7 @@ function Kpis({state, excludeSystem}) {
 function Verdicts({state}) {
   return (
     <Panel title="IPS 판정 분포" subtitle="경보 기준">
-      <Load state={state}>{d => {
+      <Load state={state} shape="verdicts">{d => {
         const items = d.suricata_actions.map(a => ({...a, color: VERDICT_COLORS[a.action]}));
         return (
           <>
@@ -65,7 +65,7 @@ function Verdicts({state}) {
 function AttackerStatus({state, quality, search}) {
   return (
     <Panel title="공격자 현황" action={<Link className="panel-link" to={'/console/attackers' + search}>전체 보기</Link>}>
-      <Load state={state}>{d => (
+      <Load state={state} shape="attackers">{d => (
         <div className="attacker-list">
           {d.profiles.map((p, i) => (
             <div className="attacker-row" key={p.id}>
@@ -84,7 +84,7 @@ function Center({funnel, feed}) {
   const {eventsHref} = useConsole();
   return (
     <Panel title="공격 경로 맵" subtitle="공격자 → pfSense 방어 계층 → Victim · 선 색 = 공격 유형 묶음" className="center-panel">
-      <Load state={funnel}>{f => {
+      <Load state={funnel} shape="path">{f => {
         return (
           <>
             <div className="center-boxes">
@@ -138,7 +138,7 @@ function Right({threats, eventsHref}) {
   return (
     <>
       <Panel title="위협 추이" subtitle="유형별 · 빈 구간 0">
-        <Load state={threats}>{d => {
+        <Load state={threats} shape="trend">{d => {
           const series = d.trend.series.map(s => [s, s, typeColor(s)]);
           return series.length
             ? <><Legend items={series.map(([, label, color]) => [label, color])} /><TrendLines trend={d.trend} series={series} height={170} marks={options?.anomaly_periods} /></>
@@ -146,7 +146,7 @@ function Right({threats, eventsHref}) {
         }}</Load>
       </Panel>
       <Panel title="유형별 분포" subtitle="경보 기준">
-        <Load state={threats}>{d => (d.distribution.length ? <TypeDonut distribution={d.distribution} eventsHref={eventsHref} /> : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
+        <Load state={threats} shape="types">{d => (d.distribution.length ? <TypeDonut distribution={d.distribution} eventsHref={eventsHref} /> : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
       </Panel>
     </>
   );
@@ -173,7 +173,7 @@ function TypeDonut({distribution, eventsHref}) {
 
 export function DataQuality({state}) {
   return (
-    <Load state={state}>{d => (
+    <Load state={state} shape="quality">{d => (
       <div className="quality" title={d.note}>
         {d.sources.map(s => <span key={s.id}><b>{s.label}</b> {s.last_seen_label} <span className="mono">{stamp(s.last_seen)}</span> · 파싱 {pct(s.parse_rate)}</span>)}
         <span><b>출발지 불명(NAT)</b> Suricata의 {pct(d.nat_unknown.suricata_rate)}</span>
@@ -192,7 +192,7 @@ function TicketSummary() {
   const {ticketStats, search} = useConsole();
   return (
     <Panel title="티켓 처리 현황" subtitle="티켓 저장소 기준 · 기간 필터 무관" action={<Link className="panel-link" to={'/console/tickets' + search}>티켓 보기 →</Link>}>
-      <Load state={ticketStats}>{s => (
+      <Load state={ticketStats} shape="tickets">{s => (
         <div className="ticket-summary">
           {STAGES.map(key => {
             // CERT 이관·종결은 관제 종결 구분(soc_by_kind)으로 — 목록 탭과 같은 값. 접수·분석 중·대응 요청은 by_status.
@@ -229,10 +229,10 @@ export default function OverviewPage({onDetail}) {
       </div>
       <div className="bottom-row">
         <Panel title="실시간 로그" subtitle="공격 관련(공격자 출발·IDS·Drop) · 최근 20건" action={<Link className="panel-link" to={eventsHref({})}>이벤트 탐색에서 전체 보기 →</Link>}>
-          <Load state={events}>{d => (d.rows.length ? <EventTable compact rows={d.rows} onDetail={onDetail} /> : <p className="empty">선택 기간에 공격 관련 이벤트가 없습니다. 전체 이벤트는 이벤트 탐색에서 볼 수 있습니다.</p>)}</Load>
+          <Load state={events} shape="log">{d => (d.rows.length ? <EventTable compact rows={d.rows} onDetail={onDetail} /> : <p className="empty">선택 기간에 공격 관련 이벤트가 없습니다. 전체 이벤트는 이벤트 탐색에서 볼 수 있습니다.</p>)}</Load>
         </Panel>
         <Panel title="Top 차단 출발지" subtitle={filters.excludeSystem ? 'FW · 잡음 제외' : 'FW'}>
-          <Load state={firewall}>{d => <TopBlocks rows={d.top_block_sources} />}</Load>
+          <Load state={firewall} shape="blocks">{d => <TopBlocks rows={d.top_block_sources} />}</Load>
           <small className="footnote">사설 IP라 국가·도시 정보 없음</small>
         </Panel>
       </div>
