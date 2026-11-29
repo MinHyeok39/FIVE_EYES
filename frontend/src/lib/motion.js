@@ -12,6 +12,8 @@ export const MOTION = {
   routeItem: 160,
   routeStep: 40,
   routeShift: 6,
+  countFirst: 600,
+  countUpdate: 300,
 };
 
 /** '350ms' or '.35s' as milliseconds; null when it is neither. */
@@ -41,6 +43,8 @@ export const MOTION_VARS = {
   routeItem: ['--motion-route-item', parseMs],
   routeStep: ['--motion-route-step', parseMs],
   routeShift: ['--motion-route-shift', parsePx],
+  countFirst: ['--motion-count-first', parseMs],
+  countUpdate: ['--motion-count-update', parseMs],
 };
 
 /** CSS cubic-bezier(x1, y1, x2, y2) as a function of progress 0..1. */
@@ -125,6 +129,30 @@ export function routeMotion(prevKey, key, {first = false, reduced = false, hidde
 /** How long the entrance takes, title first and then the rows; after a leaving fade it starts once the fade is over. */
 export const enterDuration = (motion = MOTION, lead = false) => (lead ? motion.routeExit : 0) + motion.routeStep * ROUTE_ROWS + motion.routeItem;
 
+// ── 3) Count-up of the big numbers ────────────────────────────────────────────────────────────────────────────────
+
+const isNumber = v => typeof v === 'number' && Number.isFinite(v);
+const countCurve = bezier(MOTION.easeOut);
+
+/**
+ * How a big number gets to its value: {from, to, ms}, or null for "just show it".
+ * `shown` is the number on screen now (null when none has been shown here yet). The first showing counts from 0 in
+ * `first` ms; a new value counts from the shown one in `update` ms; the same value, a value that is not a number,
+ * reduced motion and a hidden tab do not move.
+ */
+export function countPlan(shown, value, {reduced = false, hidden = false, first = MOTION.countFirst, update = MOTION.countUpdate} = {}) {
+  if (!isNumber(value) || reduced || hidden) return null;
+  const from = isNumber(shown) ? shown : 0;
+  if (from === value) return null;
+  return {from, to: value, ms: isNumber(shown) ? update : first};
+}
+
+/** The whole number to show `elapsed` ms into a plan; exactly the value once the time is up. */
+export function countAt(plan, elapsed, curve = countCurve) {
+  if (elapsed >= plan.ms) return plan.to;
+  return Math.round(plan.from + (plan.to - plan.from) * curve(Math.max(0, elapsed) / plan.ms));
+}
+
 // ── Browser helpers ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -150,4 +178,50 @@ export function markBusy() {
     moving -= 1;
     if (moving === 0) document.documentElement.dataset.motion = 'idle';
   };
+}
+
+/**
+ * Plays a count plan on an element without touching its text: the text stays the final value (what a screen reader and
+ * a test read, and what holds the width) while data-shown carries the passing value that styles/motion.css draws over it.
+ * `painted(n)` reports the number on screen. Returns "stop now": a newer value stops it where it stands; the end of the
+ * plan or a tab that gets hidden ends it on the final value. data-counting is on the element only while it runs.
+ */
+export function runCount(el, plan, format, {curve = countCurve, painted = () => {}, env = {}} = {}) {
+  const now = env.now || (() => performance.now());
+  const raf = env.raf || (fn => requestAnimationFrame(fn)), caf = env.caf || (id => cancelAnimationFrame(id));
+  const doc = env.doc || document, release = (env.busy || markBusy)();
+  const started = now();
+  let frame = 0, over = false;
+  const stop = () => {
+    if (over) return;
+    over = true;
+    caf(frame);
+    doc.removeEventListener('visibilitychange', onHide);
+    el.removeAttribute('data-counting');
+    el.removeAttribute('data-shown');
+    release();
+  };
+  const finish = () => {
+    painted(plan.to);
+    stop();
+  };
+  function onHide() {
+    if (doc.hidden) finish();
+  }
+  const step = () => {
+    const elapsed = now() - started;
+    if (elapsed >= plan.ms) {
+      finish();
+      return;
+    }
+    const n = countAt(plan, elapsed, curve);
+    el.setAttribute('data-shown', format(n));
+    painted(n);
+    frame = raf(step);
+  };
+  el.setAttribute('data-counting', '');
+  el.setAttribute('data-shown', format(plan.from));
+  doc.addEventListener('visibilitychange', onHide);
+  frame = raf(step);
+  return stop;
 }

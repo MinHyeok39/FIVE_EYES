@@ -11,6 +11,8 @@
   --motion-route-item: 160ms;
   --motion-route-step: 40ms;
   --motion-route-shift: 6px;
+  --motion-count-first: 600ms;
+  --motion-count-update: 300ms;
 }
 
 /* 1) Top menu selection mark: one bar for the whole menu, moved by lib/useMenuIndicator with transform only.
@@ -82,8 +84,17 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 @media (max-width: 1379px) { .skeleton-verdicts { --skeleton-room: 257px; } .skeleton-path { --skeleton-room: 686px; } }
 @media (max-width: 1180px) { .skeleton-tickets { --skeleton-room: 110px; } }
 
+/* 3) Count-up of the big numbers (components/CountUp, lib/motion runCount). The element's own text is always the final
+   value: it is what a screen reader and a test read, and it holds the width. Only while it counts (data-counting) that
+   text is left unpainted and the passing value (data-shown) is drawn in its place, in the element's own color.
+   At rest a .countup element has no rule here, so it is laid out exactly as before. */
+.countup[data-counting] { display: inline-block; position: relative; -webkit-text-fill-color: transparent; }
+.countup[data-counting]::after { content: attr(data-shown); content: attr(data-shown) / ""; position: absolute; top: 0; left: 0; min-width: 100%; text-align: inherit; white-space: nowrap; -webkit-text-fill-color: currentColor; pointer-events: none; }
+
 /* Reduced motion: nothing above is started from script (lib/motion reducedMotion); this switches the rules off as well. */
 @media (prefers-reduced-motion: reduce) {
   main[data-route-motion] .console-head h1, main[data-route-motion] > * { animation: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .countup[data-counting] { -webkit-text-fill-color: currentColor; }
+  .countup[data-counting]::after { content: none; }
 }

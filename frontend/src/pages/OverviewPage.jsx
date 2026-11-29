@@ -1,6 +1,7 @@
 import {Activity, Crosshair, Network, Shield, ShieldAlert} from 'lucide-react';
 import {Donut, Legend, TrendLines} from '../components/Charts';
 import {EventFlags} from '../components/Badges';
+import CountUp from '../components/CountUp';
 import EventTable from '../components/EventTable';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
@@ -31,7 +32,7 @@ function Kpis({state, excludeSystem}) {
           <article className="kpi" key={key} title={cards?.[key]?.basis}>
             <span className="kpi-tile"><Icon size={22} strokeWidth={1.5} /></span>
             <div className="kpi-body">
-              <strong>{state.error ? '—' : cards ? num(cards[key].value) : '—'}</strong>
+              <CountUp as="strong" value={state.error || !cards ? null : Number(cards[key].value || 0)} format={num} />
               <span>{label}</span>
               <small>{sub}</small>
               {cards && <small className={'delta ' + delta.tone}>{delta.text}</small>}
@@ -197,10 +198,10 @@ function TicketSummary() {
           {STAGES.map(key => {
             // CERT 이관·종결은 관제 종결 구분(soc_by_kind)으로 — 목록 탭과 같은 값. 접수·분석 중·대응 요청은 by_status.
             const n = key === 'escalated' ? s.soc_by_kind.escalated : key === 'closed' ? s.soc_by_kind.closed : s.by_status[key];
-            return <div key={key}><small>{STATUSES[key].label}</small><b className="mono" style={{color: n ? STATUSES[key].color : undefined}}>{num(n)}</b></div>;
+            return <div key={key}><small>{STATUSES[key].label}</small><CountUp as="b" className="mono" style={{color: n ? STATUSES[key].color : undefined}} value={Number(n || 0)} format={num} /></div>;
           })}
-          <div><small>이관 회신 대기</small><b className="mono" style={{color: s.escalations_waiting ? STATUSES.escalated.color : undefined}}>{num(s.escalations_waiting)}</b></div>
-          <div><small>Critical·High 관제 미종결</small><b className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}}>{num(s.open_critical_high)}</b></div>
+          <div><small>이관 회신 대기</small><CountUp as="b" className="mono" style={{color: s.escalations_waiting ? STATUSES.escalated.color : undefined}} value={Number(s.escalations_waiting || 0)} format={num} /></div>
+          <div><small>Critical·High 관제 미종결</small><CountUp as="b" className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}} value={Number(s.open_critical_high || 0)} format={num} /></div>
           <div><small>평균 처리 시간(접수 → 관제 종결)</small><b className="mono">{s.avg_close_seconds == null ? '기록 없음' : socDuration(s.avg_close_seconds)}</b></div>
         </div>
       )}</Load>
