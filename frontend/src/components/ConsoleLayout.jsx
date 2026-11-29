@@ -5,7 +5,7 @@ import {AlertBoundary} from './AlertCenter';
 import DetailModal from './DetailModal';
 import ErrorBoundary from './ErrorBoundary';
 import FilterBar from './FilterBar';
-import TopBar, {MENU} from './TopBar';
+import TopBar, {AI_MENU, MENU, menuKey} from './TopBar';
 import {ConsoleContext} from '../lib/console';
 import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
@@ -16,6 +16,7 @@ import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
+import {useRouteMotion} from '../lib/useRouteMotion';
 
 const PAGES = {
   '/console': lazy(() => import('../pages/OverviewPage')),
@@ -38,10 +39,14 @@ const DASHBOARD_PATH = '/console';
 const ESCALATIONS_PATH = '/console/escalations';
 const TICKET_PATH = /^\/console\/tickets(?:\/([^/]+))?$/;
 const TOAST_MS = 7000;
+const ROUTE_MENU = [...MENU, AI_MENU];
 
 export default function ConsoleLayout({auth, username, pathname, search, onLogout}) {
   const [auto, setAuto] = useState(true), [tick, setTick] = useState(0), [reports, setReports] = useState({}), [detail, setDetail] = useState(null);
   const filters = useMemo(() => parseFilters(search), [search]);
+  // Entrance motion, keyed by the menu item: a ticket's detail, a 60 s refresh or a filter change never replays it.
+  const routeKey = menuKey(pathname, ROUTE_MENU) ?? pathname;
+  const routeMotion = useRouteMotion(routeKey);
   const eventParams = useMemo(() => {
     const p = new URLSearchParams(search);
     return {source: p.get('source') || 'all', q: p.get('q') || '', offset: Math.max(0, Number(p.get('offset')) || 0),
@@ -125,11 +130,11 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     <ConsoleContext.Provider value={context}>
       <div className="console">
         <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} />
-        <main>
+        <main data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
           <div className="console-head">
             <div className="title-row">
               <div>
-                <h1>{title}</h1>
+                <h1 key={routeKey}>{title}</h1>
                 <span className="subline">
                   FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>

@@ -4,8 +4,14 @@
 
 export const MOTION = {
   easeOut: [0.2, 0.8, 0.2, 1],
+  easeIn: [0.4, 0, 1, 1],
   menuLead: 350,
   menuTrail: 550,
+  routeLeave: 1,   // 0 turns the leaving fade off: screens then change at once and only the entrance plays
+  routeExit: 120,
+  routeItem: 160,
+  routeStep: 40,
+  routeShift: 6,
 };
 
 /** '350ms' or '.35s' as milliseconds; null when it is neither. */
@@ -21,11 +27,20 @@ export function parseBezier(text) {
   return points.length === 4 && points.every(Number.isFinite) ? points : null;
 }
 
+const parseNumber = text => (/^\s*-?\d*\.?\d+\s*$/.test(text || '') ? Number(text) : null);
+const parsePx = text => { const m = /^\s*(\d*\.?\d+)px\s*$/.exec(text || ''); return m ? Number(m[1]) : null; };
+
 /** MOTION key → [CSS variable, parser]. */
 export const MOTION_VARS = {
   easeOut: ['--motion-ease-out', parseBezier],
+  easeIn: ['--motion-ease-in', parseBezier],
   menuLead: ['--motion-menu-lead', parseMs],
   menuTrail: ['--motion-menu-trail', parseMs],
+  routeLeave: ['--motion-route-leave', parseNumber],
+  routeExit: ['--motion-route-exit', parseMs],
+  routeItem: ['--motion-route-item', parseMs],
+  routeStep: ['--motion-route-step', parseMs],
+  routeShift: ['--motion-route-shift', parsePx],
 };
 
 /** CSS cubic-bezier(x1, y1, x2, y2) as a function of progress 0..1. */
@@ -90,6 +105,25 @@ export function indicatorStep({prevKey, key, prevBox, box, reduced = false, hidd
   if (!moved || reduced || hidden || !indicatorKeyframes(prevBox, box)) return 'place';
   return 'slide';
 }
+
+// ── 2) Screen change ──────────────────────────────────────────────────────────────────────────────────────────────
+// The key is the menu item an address belongs to (TopBar menuKey), so a ticket and its list share one.
+
+/** Rows that get their own delay; the rows after them share the last one (styles/motion.css :nth-child(n+7)). */
+export const ROUTE_ROWS = 6;
+
+/**
+ * 'enter' when the screen's entrance plays, null when nothing moves. It plays when the console first mounts and when
+ * the menu item changes — by a menu click, a link inside a screen, or the browser's back and forward alike.
+ * A 60 s refresh, a filter or period change, a toast or a modal changes no key, so it never replays.
+ */
+export function routeMotion(prevKey, key, {first = false, reduced = false, hidden = false} = {}) {
+  if (reduced || hidden) return null;
+  return first || prevKey !== key ? 'enter' : null;
+}
+
+/** How long the entrance takes, title first and then the rows; after a leaving fade it starts once the fade is over. */
+export const enterDuration = (motion = MOTION, lead = false) => (lead ? motion.routeExit : 0) + motion.routeStep * ROUTE_ROWS + motion.routeItem;
 
 // ── Browser helpers ───────────────────────────────────────────────────────────────────────────────────────────────
 

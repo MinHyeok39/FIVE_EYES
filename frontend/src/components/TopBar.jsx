@@ -2,6 +2,8 @@ import {Globe, LogOut, Shield} from 'lucide-react';
 import {AlertBell} from './AlertCenter';
 import Link from './Link';
 import {num} from '../lib/format';
+import {leaveThen} from '../lib/routeLeave';
+import {navigate} from '../lib/router';
 import {CONSOLE_STATUS} from '../lib/status';
 import {useMenuIndicator} from '../lib/useMenuIndicator';
 
@@ -28,7 +30,14 @@ export const menuKey = (pathname, menu = MENU) => menu.find(([path]) => isCurren
 
 export default function TopBar({pathname, query, status, username, onLogout, openTickets, escalationsWaiting, aiMenu}) {
   const menu = aiMenu ? [...MENU, AI_MENU] : MENU;
-  const mark = useMenuIndicator(menuKey(pathname, menu), menu.length);
+  const currentKey = menuKey(pathname, menu);
+  const mark = useMenuIndicator(currentKey, menu.length);
+  // A plain click on another menu item fades the old screen out first (lib/routeLeave). Anything else is the Link's own.
+  const leave = (e, path) => {
+    if (path === currentKey || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    leaveThen(() => navigate(path + query));
+  };
   const [label, tone] = CONSOLE_STATUS[status];
   const initials = username.slice(0, 2).toUpperCase();
   const badgeOf = path => {
@@ -44,7 +53,7 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
           const current = isCurrent(pathname, path);
           const badge = badgeOf(path);
           return (
-            <Link key={path} to={path + query} aria-current={current ? 'page' : undefined}>
+            <Link key={path} to={path + query} aria-current={current ? 'page' : undefined} onClick={e => leave(e, path)}>
               {label}
               {badge && <span className="menu-count mono" title={badge.title}>{num(badge.n)}</span>}
             </Link>

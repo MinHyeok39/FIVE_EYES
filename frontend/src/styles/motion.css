@@ -3,8 +3,14 @@
    as style.css draws them. */
 :root {
   --motion-ease-out: cubic-bezier(.2, .8, .2, 1);
+  --motion-ease-in: cubic-bezier(.4, 0, 1, 1);
   --motion-menu-lead: 350ms;
   --motion-menu-trail: 550ms;
+  --motion-route-leave: 1;  /* 0 turns the leaving fade off: screens then change at once and only the entrance plays */
+  --motion-route-exit: 120ms;
+  --motion-route-item: 160ms;
+  --motion-route-step: 40ms;
+  --motion-route-shift: 6px;
 }
 
 /* 1) Top menu selection mark: one bar for the whole menu, moved by lib/useMenuIndicator with transform only.
@@ -13,3 +19,44 @@
 .menu-indicator { position: absolute; top: -2px; left: 0; width: 1px; height: 2px; background: var(--accent); transform-origin: 0 0; visibility: hidden; pointer-events: none; }
 .topbar nav[data-indicator] .menu-indicator { visibility: visible; }
 .topbar nav[data-indicator] a[aria-current=page] { box-shadow: none; }
+
+/* 2) Screen change, entrance. The layout sets data-route-motion="enter" on <main> only when the menu item changes or the
+   console first mounts, and takes it back when the entrance is over (lib/useRouteMotion), so a 60 s refresh, a filter
+   or period change, a toast or a modal never matches these rules. The title comes first, then the rows of the screen
+   from the top, one step apart; rows after the sixth share its delay, which keeps the whole within 0.4 s.
+   data-route-lead: a leaving fade runs first, so everything waits for it. */
+main[data-route-motion="enter"] { --route-lead: 0ms; }
+main[data-route-motion="enter"][data-route-lead] { --route-lead: var(--motion-route-exit); }
+main[data-route-motion="enter"] .console-head h1,
+main[data-route-motion="enter"] > :not(.console-head):not(footer) { animation: route-in var(--motion-route-item) var(--motion-ease-out) calc(var(--route-lead) + var(--route-row, 0) * var(--motion-route-step)) backwards; }
+main[data-route-motion="enter"] > :nth-child(2) { --route-row: 1; }
+main[data-route-motion="enter"] > :nth-child(3) { --route-row: 2; }
+main[data-route-motion="enter"] > :nth-child(4) { --route-row: 3; }
+main[data-route-motion="enter"] > :nth-child(5) { --route-row: 4; }
+main[data-route-motion="enter"] > :nth-child(6) { --route-row: 5; }
+main[data-route-motion="enter"] > :nth-child(n+7) { --route-row: 6; }
+@keyframes route-in { from { opacity: 0; transform: translateY(calc(-1 * var(--motion-route-shift))); } }
+
+/* Screen change, leaving fade (View Transitions API, lib/routeLeave). The names exist only while a fade runs.
+   Only <main> fades: the old screen's snapshot goes out and the new screen is held back until it has gone.
+   The page root takes no part. The top bar (with its selection mark and the bell menu) and the toasts get names of
+   their own so that they are drawn live above <main>, with no old copy: never blurred, never doubled. */
+html[data-route-leaving] { view-transition-name: none; }
+html[data-route-leaving] .console > main { view-transition-name: route-main; }
+html[data-route-leaving] .topbar { view-transition-name: route-topbar; }
+html[data-route-leaving] .console > .toast { view-transition-name: route-toast; }
+html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
+::view-transition { pointer-events: none; }
+::view-transition-group(route-main), ::view-transition-group(route-topbar), ::view-transition-group(route-toast), ::view-transition-group(route-alerts) { animation: none; }
+::view-transition-old(route-main) { animation: route-out var(--motion-route-exit) var(--motion-ease-in) both; mix-blend-mode: normal; }
+::view-transition-new(route-main) { animation: route-hold var(--motion-route-exit) step-end both; mix-blend-mode: normal; }
+::view-transition-old(route-topbar), ::view-transition-old(route-toast), ::view-transition-old(route-alerts) { display: none; }
+::view-transition-new(route-topbar), ::view-transition-new(route-toast), ::view-transition-new(route-alerts) { animation: none; mix-blend-mode: normal; }
+@keyframes route-out { to { opacity: 0; } }
+@keyframes route-hold { from { opacity: 0; } }
+
+/* Reduced motion: nothing above is started from script (lib/motion reducedMotion); this switches the rules off as well. */
+@media (prefers-reduced-motion: reduce) {
+  main[data-route-motion] .console-head h1, main[data-route-motion] > * { animation: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
