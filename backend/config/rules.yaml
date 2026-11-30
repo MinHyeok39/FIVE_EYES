@@ -171,9 +171,9 @@ world:
 # and the candidate lists stay. model_sha256 and coverage_start (the scorer's T0) come from the stage 1 install and are
 # required before enabled: true. Events before coverage_start show "채점 전" without a search. A change needs a restart.
 ml:
-  enabled: false
+  enabled: true
   schema: fe-ml-webrisk/1
-  model_sha256: null
+  model_sha256: "db7c89100ff29bb2cee9545553ef0f9cfd531d7fdafc8b112f774c17ace7bc20"  # H3: the stage 1 model file (expect.json files.model)
   threshold: 38
   reference_min: 30
   pairing: source

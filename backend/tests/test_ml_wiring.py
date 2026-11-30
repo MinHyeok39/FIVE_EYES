@@ -1,6 +1,6 @@
 """/api/ml/*를 운영 앱(main.app)에 연결한 뒤의 동작. 시험 기준 D5·D6, F8(끔이 기본).
 
-설정을 켠 경우는 main.RULES의 ml만 바꿔서 본다(rules.yaml 파일은 그대로).
+배포 설정(rules.yaml)은 C12부터 켜져 있다. 끈 경우와 켠 경우 모두 main.RULES의 ml만 바꿔서 본다(rules.yaml 파일은 그대로).
 """
 import base64
 import dataclasses
@@ -50,7 +50,12 @@ def enable(monkeypatch, **over):
     monkeypatch.setattr(main, 'RULES', dataclasses.replace(main.RULES, ml=ml))
 
 
-def test_off_by_default_and_reads_no_splunk(app):
+def disable(monkeypatch):
+    monkeypatch.setattr(main, 'RULES', dataclasses.replace(main.RULES, ml=dataclasses.replace(main.RULES.ml, enabled=False)))
+
+
+def test_off_by_default_and_reads_no_splunk(app, monkeypatch):
+    disable(monkeypatch)  # 배포 설정이 켜져 있어 끈 상태를 직접 만든다
     meta = app.get('/api/ml/meta', headers=AUTH).json()
     assert meta['enabled'] is False and meta['mode'] == 'live' and meta['pairing']['name'] == 'source'
     response = app.get('/api/ml/web-risk', params={'keys': KEY.format(int(main.time.time()) - 600)}, headers=AUTH)
