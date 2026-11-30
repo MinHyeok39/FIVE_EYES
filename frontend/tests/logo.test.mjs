@@ -1,6 +1,6 @@
-// Team logo (console UI stage 1, 2026-11-30): the brand mark of the top bar, the login card and the browser tab icon
-// show the team logo. The files are the original scaled down, nothing redrawn; the 1024px original is not in the source
-// tree, so it can never reach a build.
+// Team logo (console UI stage 1, 2026-11-30): the brand mark of the top bar and the browser tab icon show the team
+// logo, the original scaled down and nothing redrawn. The login screen has its own pictures since 2026-12-01
+// (tests/login.test.mjs). No original artwork is in the source tree, so none can reach a build.
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {readFileSync, readdirSync} from 'node:fs';
@@ -11,11 +11,10 @@ import {createServer} from 'vite';
 const url = path => new URL(path, import.meta.url);
 const read = path => readFileSync(url(path), 'utf8');
 
-let server, TopBar, Login, ConsoleContext;
+let server, TopBar, ConsoleContext;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
   TopBar = (await server.ssrLoadModule('/src/components/TopBar.jsx')).default;
-  Login = (await server.ssrLoadModule('/src/components/Login.jsx')).default;
   ConsoleContext = (await server.ssrLoadModule('/src/lib/console.js')).ConsoleContext;
 });
 after(() => server.close());
@@ -34,15 +33,13 @@ function sourceFiles(dir = '../src/', prefix = '') {
     entry.isDirectory() ? sourceFiles(`${dir}${entry.name}/`, `${prefix}${entry.name}/`) : [prefix + entry.name]);
 }
 
-test('the logo files are the two scaled-down sizes, 8-bit RGBA; no other image, and no original, is in the source tree', () => {
-  assert.deepEqual(readdirSync(url('../src/assets/')).sort(), ['fiveeyes-128.png', 'fiveeyes-64.png']);
-  for (const size of [64, 128]) {
-    const head = pngHead(`../src/assets/fiveeyes-${size}.png`);
-    assert.deepEqual([head.width, head.height, head.depth, head.colorType], [size, size, 8, 6], `${size}px: 8-bit colour with alpha`);
-    assert.ok(head.size < 16 * 1024, `${size}px stays small (${head.size} bytes)`);
-  }
+test('the images of the source tree are the 64px logo and the two pictures of the login screen; no other image, no original', () => {
+  assert.deepEqual(readdirSync(url('../src/assets/')).sort(), ['fiveeyes-1024.webp', 'fiveeyes-64.png', 'fiveeyes-wordmark.webp']);
+  const head = pngHead('../src/assets/fiveeyes-64.png');
+  assert.deepEqual([head.width, head.height, head.depth, head.colorType], [64, 64, 8, 6], '64px: 8-bit colour with alpha');
+  assert.ok(head.size < 16 * 1024, `64px stays small (${head.size} bytes)`);
   const images = sourceFiles().filter(file => /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(file));
-  assert.deepEqual(images.sort(), ['assets/fiveeyes-128.png', 'assets/fiveeyes-64.png']);
+  assert.deepEqual(images.sort(), ['assets/fiveeyes-1024.webp', 'assets/fiveeyes-64.png', 'assets/fiveeyes-wordmark.webp']);
 });
 
 test('the top bar shows the logo where the shield was, next to the name', () => {
@@ -54,19 +51,11 @@ test('the top bar shows the logo where the shield was, next to the name', () => 
   assert.ok(!brand.includes('<svg'), 'no icon is drawn in its place');
 });
 
-test('the login card shows the logo above the name', () => {
-  const card = renderToStaticMarkup(createElement(Login, {onSubmit: () => {}, error: ''}));
-  assert.match(card, /<form><img class="login-logo" src="[^"]*\/fiveeyes-128[^"/]*\.png" alt="" width="48" height="48"\/><h1>FIVE_EYES<span>보안 관제 콘솔<\/span><\/h1>/);
-  assert.equal(card.match(/<img /g).length, 1);
-  assert.ok(!/<svg[^>]*lucide-shield/.test(card), 'the shield is gone from the card');
-});
-
-test('the browser tab icon is the 64px logo; the sizes on screen are fixed in the stylesheet', () => {
+test('the browser tab icon is the 64px logo; the size in the top bar is fixed in the stylesheet', () => {
   assert.match(read('../index.html'), /<link rel="icon" type="image\/png" sizes="64x64" href="\/src\/assets\/fiveeyes-64\.png"\/>/);
   const css = read('../src/style.css');
   assert.match(css, /\.brand-mark \{ display: grid; place-items: center; width: 32px; height: 32px; \}/, 'the box keeps the 32px the old mark took');
   assert.match(css, /\.brand-mark img \{ display: block; width: 28px; height: 28px; \}/);
-  assert.match(css, /\.login-logo \{ display: block; width: 48px; height: 48px; \}/);
 });
 
 test('the logo\'s red and orange stay inside the image: no stylesheet or script uses them', () => {

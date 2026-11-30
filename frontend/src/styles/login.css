@@ -1,0 +1,31 @@
+/* Login screen (2026-12-01): two columns — the form on the left, the team logo as a large dark picture on the right.
+   Only this screen's rules are here. Nothing moves and nothing is blurred: the logo's brightness is plain opacity over
+   black, and the words are laid over it with a blend that lets black through. lib/loginView.js holds the same two
+   brightness values, and tests/login.test.mjs compares them. */
+.login { --login-form-col: clamp(420px, 38vw, 600px); display: grid; grid-template-columns: var(--login-form-col) minmax(0, 1fr); min-height: 100vh; background: #000; }
+
+/* Left: the form, in the middle of its column and as wide as the column allows. */
+.login-form-col { display: grid; place-items: center; min-width: 0; padding: 32px 48px; }
+.login form { width: min(100%, 480px); }
+.login h1 { margin: 0 0 28px; font-size: 36px; font-weight: 700; line-height: 1.2; }
+.login label { display: block; margin-top: 18px; color: var(--text-2); font-size: 13px; }
+.login input { width: 100%; min-height: 44px; margin-top: 8px; padding: 0 12px; font-size: 15px; }
+.login button { width: 100%; min-height: 44px; margin-top: 28px; font-size: 15px; }
+.login .error { margin-top: 16px; }
+
+/* Right: the logo, 1.5 times the window's height, pushed out past the top and the right edge so that its centre hole
+   sits whole in the upper right. It never grows past 1.38 times the picture area's width, which keeps it from reaching
+   under the form. The file is the 1024px original as it is (assets/), so the browser scales it. */
+.login-art { --login-aperture: min(150vh, 1.38 * (100vw - var(--login-form-col))); position: relative; min-width: 0; overflow: hidden; isolation: isolate; background: #000; }
+.login-aperture { position: absolute; top: calc(-0.24 * var(--login-aperture)); right: calc(-0.247 * var(--login-aperture)); width: var(--login-aperture); height: var(--login-aperture); background: url('../assets/fiveeyes-1024.webp') center / 100% 100% no-repeat; opacity: .33; }
+/* Preview key ?aperture=45 (lib/loginView): the brighter look, for comparing on the check server. */
+.login-art[data-aperture="45"] .login-aperture { opacity: .45; }
+/* "five eyes" and the slogan, cut from the original artwork on its black ground: screen lets the black through. */
+.login-wordmark { position: absolute; left: 56px; bottom: 56px; width: clamp(260px, 30%, 400px); height: auto; mix-blend-mode: screen; }
+@media (max-width: 1439px) { .login-wordmark { left: 40px; bottom: 40px; } }
+
+/* A narrow window: the form only; the picture is not laid out. */
+@media (max-width: 1023px) {
+  .login { grid-template-columns: minmax(0, 1fr); }
+  .login-art { display: none; }
+}

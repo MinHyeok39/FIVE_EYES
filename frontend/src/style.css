@@ -150,17 +150,7 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .modal h3 { font-size: 13px; }
 .detail-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; font-size: 12px; }
 
-/* Login and intro placeholder */
-.login { display: grid; min-height: 100vh; place-items: center; align-content: center; }
-.login form { width: 90%; max-width: 400px; padding: 32px; margin: 0 auto; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
-.login-logo { display: block; width: 48px; height: 48px; }
-.login h1 { margin-top: 16px; font-weight: 700; letter-spacing: .04em; }
-.login h1 span { display: block; margin: 6px 0 20px; color: var(--text-2); font-size: 13px; font-weight: 400; letter-spacing: 0; }
-.login label { display: block; margin-top: 14px; color: var(--text-2); font-size: 12px; }
-.login input { width: 100%; min-height: 36px; margin-top: 6px; }
-.login button { width: 100%; margin-top: 22px; }
-.login small { display: block; margin-top: 16px; color: var(--text-3); font-size: 11px; line-height: 1.7; }
-.login .error { margin-top: 14px; }
+/* The intro's console button. The login screen has its own file, styles/login.css. */
 .enter-button { display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: var(--radius); }
 
 .spin { animation: spin 1s linear infinite; }
