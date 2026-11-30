@@ -38,7 +38,7 @@ const VERDICTS_GHOST = (
 const FEED_GHOST = rows(FEED_ROWS, i => <div className="feed-row" key={i}><span className="feed-text"><span className="ellipsis">&nbsp;</span><span className="mono muted">&nbsp;</span></span></div>);
 const LAYERS_GHOST = LAYERS.map(([tag, label]) => <div className="layer-row" key={tag}><span className="mono muted">{tag}</span><span>{label}</span><b>0</b></div>);
 const TREND_GHOST = <><Legend items={[['\u00a0', 'transparent']]} /><div style={{height: TREND_HEIGHT}} /></>;
-// The type list has one row per type in the data (one to six), and below 1600px it sits under its donut, in the last
+// The type list has one row per type in the data (one to six), and below 1652px it sits under its donut, in the last
 // panel of the right column. Six placeholder rows made that column taller than the map there, so the whole row was too
 // tall while loading and dropped back when the data came. The ghost has the rows the list last showed, and one the
 // first time: the panel then stretches, like the last panel of the left column, to the height the map gives the row.

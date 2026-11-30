@@ -193,3 +193,30 @@ test('the pin is remembered in the browser where that is allowed, and works with
   assert.match(hook, /if \(e\.target\.matches\?\.\(':focus-visible'\)\) send\('focus-in'\);/, 'only focus the keyboard brought opens it');
   assert.match(hook, /if \(e\.pointerType !== 'touch'\) later\('hover-in', NAV_HOVER_OPEN_MS\);/);
 });
+
+test('the page beside the rail is 52px narrower, so the console\'s layout widths moved up by 52px; the intro keeps its own', () => {
+  const css = read('../src/style.css');
+  const intro = css.slice(css.indexOf('/* Intro (P7-1)'), css.indexOf('/* Tickets */'));
+  const consoleCss = css.replace(intro, '');
+  const widths = text => [...text.matchAll(/@media \((max|min)-width: (\d+)px\)/g)].map(m => `${m[1]} ${m[2]}`);
+  // 900, 1100 (twice), 1180, 1379, 1439, 1599 and 1600 before the sidebar: each plus 52
+  assert.deepEqual(widths(consoleCss), ['max 1152', 'max 1431', 'max 1152', 'max 952', 'max 1491', 'max 1232', 'min 1652', 'max 1651']);
+  assert.deepEqual(widths(shell), ['max 1152', `min ${NAV_PIN_MIN}`]);
+  const rail = 56 + 2 * 12, gutter = 28;
+  assert.equal(rail - gutter, 52, 'what the rail takes from the page: 80px on the left where the gutter was 28px');
+  // the intro block is not the console's: its three size steps are what they were
+  assert.deepEqual([...intro.matchAll(/@media ([^{]+) \{/g)].map(m => m[1]).filter(q => /width|height/.test(q)),
+    ['(max-width: 1500px) and (max-height: 860px), (max-width: 1340px)', '(min-width: 1800px) and (min-height: 1000px)', '(max-width: 1100px), (max-height: 679px)']);
+  // a pinned sidebar takes another 176px: it is allowed from the width at which the page beside it still has its widest layout
+  assert.equal(NAV_PIN_MIN, 1652 + (232 - 56));
+  // 공격 결과 is hidden up to 1491px: the ticket table then shows it at the page width it had at 1440px before the sidebar
+  assert.match(css, /@media \(max-width: 1491px\) \{ \.ticket-table \.col-attack \{ display: none; \} \}/);
+});
+
+test('five KPI cards stay in one row at a 1280px window with a scrollbar', () => {
+  const css = read('../src/style.css');
+  assert.match(css, /\.kpis \{ grid-template-columns: repeat\(auto-fit, minmax\(212px, 1fr\)\); \}/);
+  const page = 1280 - 15 - (56 + 2 * 12) - 28;   // window, scrollbar, rail with its edges, right gutter
+  assert.ok(5 * 212 + 4 * 14 <= page, `five cards and four gaps need ${5 * 212 + 4 * 14}px of ${page}px`);
+  assert.ok(5 * 220 + 4 * 14 > page - 2, 'at the old 220px they had 1px to spare');
+});

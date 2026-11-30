@@ -172,7 +172,8 @@ test('the counts in the ghosts are the ones the screen itself uses', () => {
   assert.equal(count(page, /size=\{DONUT\}/g), 2);
 });
 
-// Second screen check (11-30, 1440 wide): the map's ghost was right (the map box is 340px, 420px from 1600px, in style.css
+// Second screen check (11-30, 1440 wide): the map's ghost was right (the map box is 340px, 420px from 1600px — 1652px
+// since the sidebar of UI stage 2 took 52px of the page's width —, in style.css
 // for the ghost and the map alike), but below 1600px the type list sits under its donut and six placeholder rows made the
 // right column taller than the map, so the whole row was 64px too tall while loading.
 test('the type list ghost never makes its column taller than the map: one row the first time, then the rows last shown', () => {
@@ -190,7 +191,7 @@ test('the type list ghost never makes its column taller than the map: one row th
   // the map box: one class for the ghost and the map, its height only in style.css
   assert.match(page, /map=\{<div className="path-map" \/>\}/);
   assert.match(common, /\.path-map \{ position: relative; height: 340px;/);
-  assert.match(common, /@media \(min-width: 1600px\) \{[^}]*\}[^}]*\}\s*\.path-map \{ height: 420px; \}/);
+  assert.match(common, /@media \(min-width: 1652px\) \{[^}]*\}[^}]*\}\s*\.path-map \{ height: 420px; \}/);
   assert.ok(!/path-map/.test(rules), 'motion.css writes no height for the map');
 });
 

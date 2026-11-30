@@ -6,6 +6,10 @@
 .console { --nav-rail: 56px; --nav-open: 232px; --nav-edge: 12px; padding-left: calc(var(--nav-rail) + 2 * var(--nav-edge)); }
 .console[data-nav="pinned"] { padding-left: calc(var(--nav-open) + 2 * var(--nav-edge)); }
 .console > main { padding-left: 0; }
+/* The rail takes 52px of the page's width (80px on the left where the gutter was 28px). The window widths at which the
+   console's layouts change (style.css) moved up by those 52px, so every layout gets the page width it was made for:
+   900 → 952, 1100 → 1152, 1180 → 1232, 1379 → 1431, 1439 → 1491, 1599 → 1651, 1600 → 1652. The intro has no sidebar
+   and keeps its own. */
 
 /* The bar above the page. The header is the whole 64px band that stays at the top (the title row sticks right under
    it, style.css .console-head); the rounded bar is inside. */
@@ -15,7 +19,7 @@
 .crumbs i { color: var(--sep); font-style: normal; }
 .crumbs b { overflow: hidden; color: var(--text-1); font-weight: 500; text-overflow: ellipsis; }
 /* Narrow windows keep the smaller gutter of style.css (this file comes after it, so the bar's own rule is repeated here). */
-@media (max-width: 1100px) { .topbar { padding-right: 16px; } }
+@media (max-width: 1152px) { .topbar { padding-right: 16px; } }
 
 /* The sidebar. Its own box is the rail; ::before is the wide plate of the open and pinned states, drawn over the rail.
    The three children (logo, menu, pin) are as wide as the state that shows them, so in the rail the names are simply
