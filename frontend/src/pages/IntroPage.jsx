@@ -8,8 +8,9 @@ import Link from '../components/Link';
 import {PanelHead} from '../components/Panel';
 import {CHART, num} from '../lib/format';
 import {INTRO_MEDIA, NO_DATA, attackRows, attackerRows, introDelta, introLayout, introTotal, layerRows, splitTileLabel, targetRows} from '../lib/introView';
-import {TREND_RANGES, mapViewOf, perfOn, trendFix, trendLabel, trendRangeOf, withMapView, withTrendRange, withoutIntroKeys} from '../lib/mapQuery';
+import {TREND_RANGES, mapViewOf, perfOn, transitionOn, trendFix, trendLabel, trendRangeOf, withMapView, withTrendRange, withoutIntroKeys} from '../lib/mapQuery';
 import {navigate} from '../lib/router';
+import {beginTransition, originOf} from '../lib/transition';
 import {INTRO_STATUS, connectionStatus, modeOf} from '../lib/status';
 import {useApi} from '../lib/useApi';
 
@@ -327,6 +328,14 @@ export default function IntroPage({auth, search}) {
   const view = mapViewOf(search), perf = perfOn(search), trendRange = trendRangeOf(search);
   const setView = next => navigate('/intro' + withMapView(search, next), {replace: true});
   const setTrendRange = next => navigate('/intro' + withTrendRange(search, next), {replace: true});
+  const consoleTo = '/console' + withoutIntroKeys(search);
+  // Entry effect, preview only (?transition=1): a plain click or Enter moves at once and the cover opens from the button
+  // (lib/transition). Without the key, and for any other kind of click, the Link moves as it always did.
+  const enter = e => {
+    if (!transitionOn(search) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    beginTransition(originOf(e.currentTarget), () => navigate(consoleTo));
+  };
   // A wrong ?trend= shows 24h; the address then says 24h too, replacing the entry rather than adding one.
   useEffect(() => {
     const fixed = trendFix(search);
@@ -382,7 +391,7 @@ export default function IntroPage({auth, search}) {
       <Controls stage={stage} status={status} view={view} onView={setView} simOn={simOn} onSim={setSimOn} panelsHidden={panelsHidden}
                 onTogglePanels={() => setPanelsHidden(v => !v)} helpOpen={helpOpen} onToggleHelp={() => setHelpOpen(v => !v)} />
       {/* 10-11: on the clock row, left of the toolbar; outside the panels, so presenting keeps it small and faint. */}
-      <Link className="enter-button hud-enter" to={'/console' + withoutIntroKeys(search)}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
+      <Link className="enter-button hud-enter" to={consoleTo} onClick={enter}>관제 콘솔 진입 <span aria-hidden="true">→</span></Link>
       {helpOpen && <Help stage={stage} status={status} perf={perf} />}
       {!panelsHidden && (
         <div className="hud">

@@ -102,10 +102,14 @@ test('motion.css: entrance rules apply only while <main> says "enter"; title fir
 });
 
 test('motion.css: only transform and opacity move, and nothing is added to style.css', () => {
+  const exceptions = [];
   for (const [, name, body] of rules.matchAll(/@keyframes ([\w-]+) \{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)) {
     const props = [...body.matchAll(/([\w-]+):/g)].map(m => m[1]);
-    assert.ok(props.every(p => p === 'opacity' || p === 'transform'), `${name}: ${props.join(', ')}`);
+    if (props.every(p => p === 'opacity' || p === 'transform')) continue;
+    exceptions.push(`${name}: ${props.join(', ')}`);
   }
+  // decision D11: the one exception is the entry cover's radius, a registered number (tests/motionEnter.test.mjs)
+  assert.deepEqual(exceptions, ['enter-open: --enter-p']);
   assert.ok(!/transition\s*:/.test(rules), 'no CSS transition in motion.css');
   const common = read('../src/style.css');
   for (const word of ['route-motion', 'route-leaving', 'view-transition']) assert.ok(!common.includes(word), `style.css: ${word}`);

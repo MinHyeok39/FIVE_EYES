@@ -1,10 +1,12 @@
 // Console motion (2026-11-30). Durations and curves live in styles/motion.css; MOTION holds the same values for places
 // with no stylesheet to read (tests, server rendering), and tests/motionMenu.test.mjs keeps the two in step.
-// Pure functions first, the few browser helpers at the end. Only transform and opacity ever move.
+// Pure functions first, the few browser helpers at the end. Only transform and opacity ever move; the one exception is
+// the entry cover of lib/transition (a gradient radius, decision D11).
 
 export const MOTION = {
   easeOut: [0.2, 0.8, 0.2, 1],
   easeIn: [0.4, 0, 1, 1],
+  easeInOut: [0.4, 0, 0.2, 1],
   menuLead: 350,
   menuTrail: 550,
   routeLeave: 1,   // 0 turns the leaving fade off: screens then change at once and only the entrance plays
@@ -14,6 +16,7 @@ export const MOTION = {
   routeShift: 6,
   countFirst: 600,
   countUpdate: 300,
+  enter: 800,
 };
 
 /** '350ms' or '.35s' as milliseconds; null when it is neither. */
@@ -36,6 +39,7 @@ const parsePx = text => { const m = /^\s*(\d*\.?\d+)px\s*$/.exec(text || ''); re
 export const MOTION_VARS = {
   easeOut: ['--motion-ease-out', parseBezier],
   easeIn: ['--motion-ease-in', parseBezier],
+  easeInOut: ['--motion-ease-in-out', parseBezier],
   menuLead: ['--motion-menu-lead', parseMs],
   menuTrail: ['--motion-menu-trail', parseMs],
   routeLeave: ['--motion-route-leave', parseNumber],
@@ -45,6 +49,7 @@ export const MOTION_VARS = {
   routeShift: ['--motion-route-shift', parsePx],
   countFirst: ['--motion-count-first', parseMs],
   countUpdate: ['--motion-count-update', parseMs],
+  enter: ['--motion-enter', parseMs],
 };
 
 /** CSS cubic-bezier(x1, y1, x2, y2) as a function of progress 0..1. */
