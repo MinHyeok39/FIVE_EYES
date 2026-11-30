@@ -55,13 +55,13 @@ test('a failed sign-in is said in the form; without one the line is not there', 
   assert.match(form, /<\/label><p role="alert" class="error">인증에 실패했습니다<\/p><button class="primary">로그인<\/button>$/);
 });
 
-test('the picture: the big logo is decoration, the words are the original artwork with their text as the image\'s name; no small logo, no numbers', () => {
+test('the picture: the big logo is decoration, the words are the original artwork with their text as its name; no small logo, no numbers', () => {
   const markup = screen();
   assert.match(markup, /^<div class="login"><div class="login-form-col"><form>/);
   assert.equal(artOf(markup), '<span class="login-aperture" aria-hidden="true"></span>'
-    + '<img class="login-wordmark" src="/src/assets/fiveeyes-wordmark.webp" alt="five eyes — 시선을 모아, 안심을 넓히다" width="681" height="286" loading="lazy"/>');
-  assert.equal(markup.match(/<img/g).length, 1, 'the only image of the screen is the words');
-  assert.ok(!/<svg|<canvas|recharts/.test(markup), 'no icon and no chart');
+    + '<span class="login-wordmark" role="img" aria-label="five eyes — 시선을 모아, 안심을 넓히다"></span>');
+  // both pictures are backgrounds of login.css, so the markup holds no image element at all (and nothing to fetch when hidden)
+  assert.ok(!/<img|<picture|<svg|<canvas|recharts/.test(markup), 'no image element, no icon and no chart');
   assert.equal(artOf(markup).replace(/<[^>]*>/g, ''), '', 'no text or number is written into the picture');
 });
 
@@ -74,46 +74,93 @@ test('the two pictures are lossless copies of the artwork: the 1024px logo with 
   assert.ok(logo.size + words.size < 128 * 1024, `both stay small (${logo.size + words.size} bytes)`);
 });
 
-test('login.css: two columns; the logo 1.5 window heights, out past the top and the right, never under the form', () => {
+// The numbers of the logo artwork (measured on the 1024px original): the hole's centre, its radius and the outer radius, as shares of the image's side.
+const HOLE_AT = 0.496, HOLE_R = 0.187, OUTER_R = 0.467;
+
+test('login.css: two columns; the logo out past the top and the right with its hole whole, sized by three limits', () => {
   assert.match(rules, /\.login \{ --login-form-col: clamp\(420px, 38vw, 600px\); display: grid; grid-template-columns: var\(--login-form-col\) minmax\(0, 1fr\); min-height: 100vh; background: #000; \}/);
-  assert.match(rules, /\.login-art \{ --login-aperture: min\(150vh, 1\.38 \* \(100vw - var\(--login-form-col\)\)\); position: relative; min-width: 0; overflow: hidden; isolation: isolate; background: #000; \}/);
+  const art = /\.login-art \{([^}]*)\}/.exec(rules)[1];
+  assert.match(art, /--login-art-w: calc\(100vw - var\(--login-form-col\)\); --login-word-m: 40px; --login-word-w: clamp\(260px, 0\.3 \* var\(--login-art-w\), 400px\);/);
+  assert.match(art, /--login-aperture: min\(150vh, 1\.38 \* var\(--login-art-w\), 0\.87 \* \(var\(--login-art-w\) \+ 100vh - 2 \* var\(--login-word-m\) - 1\.42 \* var\(--login-word-w\)\)\);/);
+  assert.match(art, /position: relative; min-width: 0; overflow: hidden; isolation: isolate; background: #000;/);
+  assert.match(rules, /@media \(min-width: 1440px\) \{ \.login-art \{ --login-word-m: 56px; \} \}/);
   const logo = /\.login-aperture \{([^}]*)\}/.exec(rules)[1];
   assert.match(logo, /top: calc\(-0\.24 \* var\(--login-aperture\)\); right: calc\(-0\.247 \* var\(--login-aperture\)\); width: var\(--login-aperture\); height: var\(--login-aperture\);/);
-  assert.match(logo, /background: url\('\.\.\/assets\/fiveeyes-1024\.webp'\) center \/ 100% 100% no-repeat;/, 'a background, so a hidden picture needs no file');
-  // the hole (centre at 49.6% of the image, radius 18.7% of its side) is whole inside the window: 0.496 - 0.24 and 1 - 0.496 - 0.247 both exceed 0.187
-  assert.ok(0.496 - 0.24 > 0.187 && 1 - 0.496 - 0.247 > 0.187);
-  // the logo's outer edge (46.7% of the side from the centre) stays right of the form: (1 - 0.247 - 0.496 + 0.467) * 1.38 <= 1
-  assert.ok((1 - 0.247 - 0.496 + 0.467) * 1.38 <= 1);
+  assert.match(logo, /background: url\('\.\.\/assets\/fiveeyes-1024\.webp'\) center \/ 100% 100% no-repeat;/);
+  const words = /\.login-wordmark \{([^}]*)\}/.exec(rules)[1];
+  assert.match(words, /left: var\(--login-word-m\); bottom: var\(--login-word-m\); width: var\(--login-word-w\); aspect-ratio: 681 \/ 286; background: url\('\.\.\/assets\/fiveeyes-wordmark\.webp'\) center \/ 100% 100% no-repeat; mix-blend-mode: screen;/);
+  assert.ok(Math.abs(1.42 - (1 + 286 / 681)) < 0.001, '1.42 is the words\' width plus height, in widths');
+  // the hole is whole inside the window at any size: its centre is further from the top and from the right than its radius
+  assert.ok(HOLE_AT - 0.24 > HOLE_R && 1 - HOLE_AT - 0.247 > HOLE_R);
+  // the logo's outer edge stays right of the form at any size: (1 - 0.247 - 0.496 + 0.467) * 1.38 <= 1
+  assert.ok((1 - 0.247 - HOLE_AT + OUTER_R) * 1.38 <= 1);
   assert.match(rules, /\.login form \{ width: min\(100%, 480px\); \}/);
   assert.match(rules, /\.login h1 \{[^}]*font-size: 36px;/);
 });
 
-test('login.css: brightness is plain opacity, 33% and 45% with the preview key; the words are laid over with screen; nothing is blurred or moves', () => {
-  assert.deepEqual(APERTURE_LEVELS, {base: 33, preview: 45});
-  assert.match(/\.login-aperture \{([^}]*)\}/.exec(rules)[1], /opacity: \.33;\s*$/);
-  assert.match(rules, /\.login-art\[data-aperture="45"\] \.login-aperture \{ opacity: \.45; \}/);
-  assert.match(/\.login-wordmark \{([^}]*)\}/.exec(rules)[1], /left: 56px; bottom: 56px; width: clamp\(260px, 30%, 400px\); height: auto; mix-blend-mode: screen;/);
-  assert.ok(!/blur|backdrop-filter|filter\s*:/.test(rules), 'no blur and no filter');
-  assert.ok(!/animation|transition|@keyframes/.test(rules), 'nothing moves');
-  assert.equal(apertureLevel('?aperture=45'), '45');
-  for (const off of ['', '?aperture=33', '?aperture=44', '?aperture=450', '?aperture=', '?transition=1']) assert.equal(apertureLevel(off), undefined, off);
-  assert.ok(!screen().includes('data-aperture'), 'the base look carries no mark');
-  assert.match(screen({search: '?aperture=45'}), /<div class="login-art" data-aperture="45">/);
+// The layout of login.css in numbers, for a window of W x H CSS pixels (no scrollbar on this screen).
+function layout(W, H) {
+  const clamp = (lo, v, hi) => Math.max(lo, Math.min(v, hi));
+  const form = clamp(420, 0.38 * W, 600), art = W - form, margin = W >= 1440 ? 56 : 40;
+  const wordW = clamp(260, 0.3 * art, 400), wordH = wordW * 286 / 681;
+  const side = Math.min(1.5 * H, 1.38 * art, 0.87 * (art + H - 2 * margin - 1.42 * wordW));
+  const cx = W + 0.247 * side - side + HOLE_AT * side, cy = -0.24 * side + HOLE_AT * side;
+  const formRight = form / 2 + Math.min(form - 96, 480) / 2;
+  return {side, form, art, cx, cy, hole: HOLE_R * side, outer: OUTER_R * side,
+          words: {left: form + margin, right: form + margin + wordW, top: H - margin - wordH, bottom: H - margin}, gap: form + margin - formRight};
+}
+
+test('the words stay off the logo, the hole stays whole and the form keeps its distance at the check windows and in between', () => {
+  // second screen check (2026-12-01): at 1440 and 1280 wide about 30% of the words' pixels sat on a blade.
+  // ~/fe-notes/ref/logo/login_overlap.py counts those pixels from the two images: 0.0% at each of these windows, and at most
+  // 0.24% (a very tall 2432x1600 window) anywhere between 1024x480 and 2560x1600.
+  const windows = [[1024, 665], [1280, 665], [1366, 657], [1440, 780], [1680, 900], [1920, 945], [2560, 1185]];
+  const check = ([W, H]) => {
+    const l = layout(W, H), name = `${W}x${H}`;
+    // the words' box: its corner nearest the logo's centre is the upper right one
+    const corner = Math.hypot(l.words.right - l.cx, l.words.top - l.cy) - l.outer;
+    assert.ok(corner >= -42, `${name}: the box corner is ${corner.toFixed(0)}px from the outer edge (the words' ink starts further in)`);
+    for (const [x, y] of [[l.words.left, l.words.top], [l.words.left, l.words.bottom], [l.words.right, l.words.bottom]]) {
+      assert.ok(Math.hypot(x - l.cx, y - l.cy) > l.outer, `${name}: the other three corners are on black`);
+    }
+    assert.ok(l.cy - l.hole > 0 && W - l.cx - l.hole > 0 && l.cx - l.hole > l.form && H - l.cy - l.hole > 0, `${name}: the hole is whole`);
+    assert.ok(l.cx - l.outer >= l.form, `${name}: the logo does not reach under the form`);
+    assert.ok(l.gap >= 64, `${name}: ${l.gap.toFixed(0)}px between the form and the words`);
+    return l;
+  };
+  const sides = windows.map(w => Math.round(check(w).side));
+  assert.deepEqual(sides, [713, 878, 918, 1027, 1225, 1384, 1778], 'the logo\'s side at each check window');
+  for (let W = 1024; W <= 2560; W += 64) for (let H = 480; H <= 1600; H += 40) check([W, H]);
 });
 
-test('a narrow window (1023px and under) shows the form only', () => {
+test('login.css: brightness is plain opacity, 45% and the first version\'s 33% with the preview key; the words are laid over with screen; nothing is blurred or moves', () => {
+  assert.deepEqual(APERTURE_LEVELS, {base: 45, preview: 33});
+  assert.match(/\.login-aperture \{([^}]*)\}/.exec(rules)[1], /opacity: \.45;\s*$/);
+  assert.match(rules, /\.login-art\[data-aperture="33"\] \.login-aperture \{ opacity: \.33; \}/);
+  assert.ok(!/blur|backdrop-filter|filter\s*:/.test(rules), 'no blur and no filter');
+  assert.ok(!/animation|transition|@keyframes/.test(rules), 'nothing moves');
+  assert.equal(apertureLevel('?aperture=33'), '33');
+  for (const off of ['', '?aperture=45', '?aperture=34', '?aperture=330', '?aperture=', '?transition=1']) assert.equal(apertureLevel(off), undefined, off);
+  assert.ok(!screen().includes('data-aperture'), 'the base look carries no mark');
+  assert.match(screen({search: '?aperture=33'}), /<div class="login-art" data-aperture="33">/);
+});
+
+test('a narrow window (1023px and under) shows the form only, and neither picture is asked for', () => {
   const narrow = /@media \(max-width: 1023px\) \{([\s\S]*?)\n\}/.exec(rules)[1];
   assert.match(narrow, /\.login \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(narrow, /\.login-art \{ display: none; \}/);
-  assert.equal([...rules.matchAll(/@media \(max-width: (\d+)px\)/g)].map(m => Number(m[1])).sort().join(), '1023,1439');
+  assert.deepEqual([...rules.matchAll(/@media \(([a-z-]+): (\d+)px\)/g)].map(m => `${m[1]} ${m[2]}`), ['min-width 1440', 'max-width 1023']);
+  // both files are backgrounds of elements inside .login-art: nothing in the markup or in Login.jsx names a picture file
+  assert.deepEqual([...rules.matchAll(/([.\w-]+) \{[^}]*url\(([^)]*)\)/g)].map(m => `${m[1]} ${m[2]}`),
+    [".login-aperture '../assets/fiveeyes-1024.webp'", ".login-wordmark '../assets/fiveeyes-wordmark.webp'"]);
+  assert.ok(!/\.webp|\.png|<img|import .* from '\.\.\/assets/.test(read('../src/components/Login.jsx')));
 });
 
 test('the screen\'s rules live in login.css only, nothing comes from outside, and signing in is not touched', () => {
   assert.ok(!/\.login\b/.test(read('../src/style.css').replace(/\/\*[\s\S]*?\*\//g, '')), 'style.css has no login rule left');
-  assert.match(read('../src/main.jsx'), /import '\.\/styles\/mdr\.css';\nimport '\.\/styles\/login\.css';\nimport '\.\/styles\/motion\.css';/);
+  assert.match(read('../src/main.jsx'), /import '\.\/styles\/mdr\.css';\nimport '\.\/styles\/login\.css';\n/);
   const component = read('../src/components/Login.jsx');
   for (const [name, text] of [['login.css', css], ['Login.jsx', component]]) assert.ok(!/https?:|\/\/[a-z0-9]/i.test(text.replace(/\/\/ .*$/gm, '')), `${name}: no outside address`);
-  assert.deepEqual([...rules.matchAll(/url\(([^)]*)\)/g)].map(m => m[1]), ["'../assets/fiveeyes-1024.webp'"]);
   assert.ok(!/fetch\(|api\(|localStorage|sessionStorage|document\.cookie/.test(component), 'the screen only shows the form and hands the submit on');
   const app = read('../src/App.jsx');
   assert.match(app, /await api\('\/api\/health', credential\);\s*setUsername\(name\);\s*setAuth\(credential\);/, 'in only after the server has taken the credential');

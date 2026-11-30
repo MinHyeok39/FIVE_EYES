@@ -1,12 +1,12 @@
-import wordmark from '../assets/fiveeyes-wordmark.webp';
 import {apertureLevel} from '../lib/loginView';
 
 const currentSearch = () => (typeof window === 'undefined' ? '' : window.location.search);
 
 /**
  * Two columns: the form on the left, the team logo as a large dark picture on the right (styles/login.css draws it).
- * The words "five eyes" and the slogan are a piece of the original artwork, not typed again, so the image carries
- * them as its text. The big logo behind is decoration. A narrow window shows the form only.
+ * The words "five eyes" and the slogan are a piece of the original artwork, not typed again, so that piece carries
+ * them as its name. The big logo behind is decoration. Both are backgrounds: a narrow window shows the form only and
+ * then asks for neither file.
  * `search` picks the brightness preview (lib/loginView); nothing here touches how signing in works.
  */
 export default function Login({onSubmit, error, search = currentSearch()}) {
@@ -23,7 +23,7 @@ export default function Login({onSubmit, error, search = currentSearch()}) {
       </div>
       <div className="login-art" data-aperture={apertureLevel(search)}>
         <span className="login-aperture" aria-hidden="true" />
-        <img className="login-wordmark" src={wordmark} alt="five eyes — 시선을 모아, 안심을 넓히다" width="681" height="286" loading="lazy" />
+        <span className="login-wordmark" role="img" aria-label="five eyes — 시선을 모아, 안심을 넓히다" />
       </div>
     </div>
   );

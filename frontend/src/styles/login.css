@@ -13,16 +13,24 @@
 .login button { width: 100%; min-height: 44px; margin-top: 28px; font-size: 15px; }
 .login .error { margin-top: 16px; }
 
-/* Right: the logo, 1.5 times the window's height, pushed out past the top and the right edge so that its centre hole
-   sits whole in the upper right. It never grows past 1.38 times the picture area's width, which keeps it from reaching
-   under the form. The file is the 1024px original as it is (assets/), so the browser scales it. */
-.login-art { --login-aperture: min(150vh, 1.38 * (100vw - var(--login-form-col))); position: relative; min-width: 0; overflow: hidden; isolation: isolate; background: #000; }
-.login-aperture { position: absolute; top: calc(-0.24 * var(--login-aperture)); right: calc(-0.247 * var(--login-aperture)); width: var(--login-aperture); height: var(--login-aperture); background: url('../assets/fiveeyes-1024.webp') center / 100% 100% no-repeat; opacity: .33; }
-/* Preview key ?aperture=45 (lib/loginView): the brighter look, for comparing on the check server. */
-.login-art[data-aperture="45"] .login-aperture { opacity: .45; }
-/* "five eyes" and the slogan, cut from the original artwork on its black ground: screen lets the black through. */
-.login-wordmark { position: absolute; left: 56px; bottom: 56px; width: clamp(260px, 30%, 400px); height: auto; mix-blend-mode: screen; }
-@media (max-width: 1439px) { .login-wordmark { left: 40px; bottom: 40px; } }
+/* Right: the logo, pushed out past the top and the right edge so that its centre hole sits whole in the upper right,
+   and the words "five eyes" with the slogan at the lower left, on black.
+   The logo is as large as three limits allow: 1.5 times the window's height; 1.38 times the picture area's width, so
+   that it never reaches under the form; and 0.87 times the way from the words' upper right corner to the picture
+   area's right edge plus its top edge, which keeps the logo's blades off the words at every window size (second
+   screen check, 2026-12-01: at 1440 and 1280 wide the words sat on a blade).
+   The file is the 1024px original as it is (assets/), so the browser scales it. */
+.login-art { --login-art-w: calc(100vw - var(--login-form-col)); --login-word-m: 40px; --login-word-w: clamp(260px, 0.3 * var(--login-art-w), 400px);
+  --login-aperture: min(150vh, 1.38 * var(--login-art-w), 0.87 * (var(--login-art-w) + 100vh - 2 * var(--login-word-m) - 1.42 * var(--login-word-w)));
+  position: relative; min-width: 0; overflow: hidden; isolation: isolate; background: #000; }
+@media (min-width: 1440px) { .login-art { --login-word-m: 56px; } }
+.login-aperture { position: absolute; top: calc(-0.24 * var(--login-aperture)); right: calc(-0.247 * var(--login-aperture)); width: var(--login-aperture); height: var(--login-aperture); background: url('../assets/fiveeyes-1024.webp') center / 100% 100% no-repeat; opacity: .45; }
+/* Preview key ?aperture=33 (lib/loginView): the darker look of the first version, for comparing on the check server. */
+.login-art[data-aperture="33"] .login-aperture { opacity: .33; }
+/* "five eyes" and the slogan, cut from the original artwork on its black ground: screen lets the black through.
+   A background like the logo, so that a window too narrow for the picture asks for neither file. 1.42 above is this
+   box's width plus its height (286 / 681 of the width). */
+.login-wordmark { position: absolute; left: var(--login-word-m); bottom: var(--login-word-m); width: var(--login-word-w); aspect-ratio: 681 / 286; background: url('../assets/fiveeyes-wordmark.webp') center / 100% 100% no-repeat; mix-blend-mode: screen; }
 
 /* A narrow window: the form only; the picture is not laid out. */
 @media (max-width: 1023px) {
