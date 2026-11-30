@@ -19,7 +19,9 @@ input, select { min-height: 32px; padding: 0 8px; border: 1px solid var(--sep); 
 /* Top menu bar */
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 24px; min-height: 64px; padding: 0 var(--gutter); border-bottom: 1px solid var(--panel-border); background: #000; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; letter-spacing: .04em; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--panel-border); border-radius: var(--radius); color: var(--accent); }
+/* The team logo: the box keeps the 32px the old mark took, so the menu next to it stays where it was. */
+.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; }
+.brand-mark img { display: block; width: 28px; height: 28px; }
 .topbar nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .topbar nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; color: var(--text-2); }
 .topbar nav a:hover { color: var(--text-1); }
@@ -151,7 +153,7 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 /* Login and intro placeholder */
 .login { display: grid; min-height: 100vh; place-items: center; align-content: center; }
 .login form { width: 90%; max-width: 400px; padding: 32px; margin: 0 auto; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
-.login form > svg { color: var(--accent); }
+.login-logo { display: block; width: 48px; height: 48px; }
 .login h1 { margin-top: 16px; font-weight: 700; letter-spacing: .04em; }
 .login h1 span { display: block; margin: 6px 0 20px; color: var(--text-2); font-size: 13px; font-weight: 400; letter-spacing: 0; }
 .login label { display: block; margin-top: 14px; color: var(--text-2); font-size: 12px; }

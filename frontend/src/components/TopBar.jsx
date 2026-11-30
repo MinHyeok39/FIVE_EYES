@@ -1,4 +1,5 @@
-import {Globe, LogOut, Shield} from 'lucide-react';
+import {Globe, LogOut} from 'lucide-react';
+import logo from '../assets/fiveeyes-64.png';
 import {AlertBell} from './AlertCenter';
 import Link from './Link';
 import {num} from '../lib/format';
@@ -47,7 +48,8 @@ export default function TopBar({pathname, query, status, username, onLogout, ope
   };
   return (
     <header className="topbar">
-      <div className="brand"><span className="brand-mark"><Shield size={18} strokeWidth={1.5} /></span><b>FIVE_EYES</b></div>
+      {/* The team logo, scaled down from the original only (assets/). The name next to it is the text, so the image has none. */}
+      <div className="brand"><span className="brand-mark"><img src={logo} alt="" width="28" height="28" /></span><b>FIVE_EYES</b></div>
       <nav aria-label="관제 메뉴" ref={mark.nav}>
         {menu.map(([path, label]) => {
           const current = isCurrent(pathname, path);
