@@ -14,7 +14,7 @@ const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
 let server, menuKey, MENU, AI_MENU, leaveThen, takeLead, useRouteMotion;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
-  ({menuKey, MENU, AI_MENU} = await server.ssrLoadModule('/src/components/TopBar.jsx'));
+  ({menuKey, MENU, AI_MENU} = await server.ssrLoadModule('/src/lib/menu.js'));
   // through Vite like the app: routeLeave imports its neighbours without a file extension
   ({leaveThen, takeLead} = await server.ssrLoadModule('/src/lib/routeLeave.js'));
   ({useRouteMotion} = await server.ssrLoadModule('/src/lib/useRouteMotion.js'));
@@ -115,12 +115,13 @@ test('motion.css: only transform and opacity move, and nothing is added to style
   for (const word of ['route-motion', 'route-leaving', 'view-transition']) assert.ok(!common.includes(word), `style.css: ${word}`);
 });
 
-test('motion.css: the leaving fade takes <main> only; top bar and toasts are lifted out live, with no old copy', () => {
+test('motion.css: the leaving fade takes <main> only; top bar, sidebar and toasts are lifted out live, with no old copy', () => {
   const named = [...rules.matchAll(/([^{}]+)\{ view-transition-name: ([\w-]+); \}/g)].map(m => [m[1].trim(), m[2]]);
   assert.deepEqual(named, [
     ['html[data-route-leaving]', 'none'],
     ['html[data-route-leaving] .console > main', 'route-main'],
     ['html[data-route-leaving] .topbar', 'route-topbar'],
+    ['html[data-route-leaving] .sidebar', 'route-nav'],
     ['html[data-route-leaving] .console > .toast', 'route-toast'],
     ['html[data-route-leaving] .alert-toasts', 'route-alerts'],
   ]);
@@ -130,6 +131,8 @@ test('motion.css: the leaving fade takes <main> only; top bar and toasts are lif
   assert.match(rules, /::view-transition-new\(route-topbar\), ::view-transition-new\(route-toast\), ::view-transition-new\(route-alerts\) \{ animation: none;/);
   assert.match(rules, /::view-transition-group\(route-main\), [^{]*\{ animation: none; \}/);
   assert.match(rules, /::view-transition \{ pointer-events: none; \}/, 'the fade does not take clicks');
+  // the sidebar (UI stage 2): the same treatment in rules of its own
+  assert.match(rules, /::view-transition-group\(route-nav\) \{ animation: none; \}\s*::view-transition-old\(route-nav\) \{ display: none; \}\s*::view-transition-new\(route-nav\) \{ animation: none; mix-blend-mode: normal; \}/);
 });
 
 test('motion.css: reduced motion switches every rule off', () => {
@@ -229,8 +232,8 @@ test('a move that fails inside the transition leaves no mark behind and is not t
   assert.equal(log.released, 1);
 });
 
-test('the top menu fades only on a plain click to another item; Link, router and the page files are not changed for it', () => {
-  const bar = read('../src/components/TopBar.jsx');
+test('the menu fades only on a plain click to another item; Link, router and the page files are not changed for it', () => {
+  const bar = read('../src/components/Sidebar.jsx');
   assert.match(bar, /if \(path === currentKey \|\| e\.defaultPrevented \|\| e\.button !== 0 \|\| e\.metaKey \|\| e\.ctrlKey \|\| e\.shiftKey \|\| e\.altKey\) return;/);
   assert.match(bar, /leaveThen\(\(\) => navigate\(path \+ query\)\);/);
   assert.ok(!read('../src/components/Link.jsx').includes('leaveThen'));

@@ -7,6 +7,7 @@
   --motion-ease-in-out: cubic-bezier(.4, 0, .2, 1);
   --motion-menu-lead: 350ms;
   --motion-menu-trail: 550ms;
+  --motion-nav-open: 160ms;
   --motion-route-leave: 1;  /* 0 turns the leaving fade off: screens then change at once and only the entrance plays */
   --motion-route-exit: 120ms;
   --motion-route-item: 160ms;
@@ -17,15 +18,19 @@
   --motion-enter: 800ms;
 }
 
-/* 1) Top menu selection mark: one bar for the whole menu, moved by lib/useMenuIndicator with transform only.
-   Before it has been measured (no data-indicator on the nav) each item keeps its own underline from style.css.
-   The bar's own box is the nav's full width and scaleX() brings it down to the item (lib/motion indicatorBox). It must
-   not be a 1px box scaled up: at 75% zoom Chrome drew that bar 1/0.75 times too long, as if the 1px box became one
-   whole device pixel before it was scaled. */
-.topbar nav { position: relative; }
-.menu-indicator { position: absolute; top: -2px; left: 0; width: 100%; height: 2px; background: var(--accent); transform-origin: 0 0; visibility: hidden; pointer-events: none; }
-.topbar nav[data-indicator] .menu-indicator { visibility: visible; }
-.topbar nav[data-indicator] a[aria-current=page] { box-shadow: none; }
+/* 1) Sidebar selection mark: one bar for the whole menu, at its left edge, moved by lib/useMenuIndicator with
+   transform only. Before it has been measured (no data-indicator on the nav) each item keeps its own edge from
+   styles/shell.css. The bar's own box is the nav's full height and scaleY() brings it down to the item (lib/motion
+   indicatorBox). It must not be a 1px box scaled up: at 75% zoom Chrome drew such a bar 1/0.75 times too long, as if
+   the 1px box became one whole device pixel before it was scaled (seen on the old horizontal menu). */
+.menu-indicator { position: absolute; top: 0; left: 0; width: 3px; height: 100%; background: var(--accent); transform-origin: 0 0; visibility: hidden; pointer-events: none; }
+.sidebar nav[data-indicator] .menu-indicator { visibility: visible; }
+.sidebar nav[data-indicator] a[aria-current=page] { box-shadow: none; }
+
+/* Sidebar, opening: the wide plate and what only it shows (the names, the group titles, the counts) come up together,
+   a little from the left. Folding is at once. A pinned sidebar does not play it. */
+.sidebar[data-nav="open"]::before, .sidebar[data-nav="open"] .nav-more { animation: nav-in var(--motion-nav-open) var(--motion-ease-out); }
+@keyframes nav-in { from { opacity: 0; transform: translateX(-6px); } }
 
 /* 2) Screen change, entrance. The layout sets data-route-motion="enter" on <main> only when the menu item changes or the
    console first mounts, and takes it back when the entrance is over (lib/useRouteMotion), so a 60 s refresh, a filter
@@ -46,11 +51,12 @@ main[data-route-motion="enter"] > :nth-child(n+7) { --route-row: 6; }
 
 /* Screen change, leaving fade (View Transitions API, lib/routeLeave). The names exist only while a fade runs.
    Only <main> fades: the old screen's snapshot goes out and the new screen is held back until it has gone.
-   The page root takes no part. The top bar (with its selection mark and the bell menu) and the toasts get names of
-   their own so that they are drawn live above <main>, with no old copy: never blurred, never doubled. */
+   The page root takes no part. The top bar (with the bell menu), the sidebar (with its selection mark) and the toasts
+   get names of their own so that they are drawn live above <main>, with no old copy: never blurred, never doubled. */
 html[data-route-leaving] { view-transition-name: none; }
 html[data-route-leaving] .console > main { view-transition-name: route-main; }
 html[data-route-leaving] .topbar { view-transition-name: route-topbar; }
+html[data-route-leaving] .sidebar { view-transition-name: route-nav; }
 html[data-route-leaving] .console > .toast { view-transition-name: route-toast; }
 html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 ::view-transition { pointer-events: none; }
@@ -59,6 +65,9 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 ::view-transition-new(route-main) { animation: route-hold var(--motion-route-exit) step-end both; mix-blend-mode: normal; }
 ::view-transition-old(route-topbar), ::view-transition-old(route-toast), ::view-transition-old(route-alerts) { display: none; }
 ::view-transition-new(route-topbar), ::view-transition-new(route-toast), ::view-transition-new(route-alerts) { animation: none; mix-blend-mode: normal; }
+::view-transition-group(route-nav) { animation: none; }
+::view-transition-old(route-nav) { display: none; }
+::view-transition-new(route-nav) { animation: none; mix-blend-mode: normal; }
 @keyframes route-out { to { opacity: 0; } }
 @keyframes route-hold { from { opacity: 0; } }
 
@@ -112,4 +121,5 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
   .countup[data-counting] { -webkit-text-fill-color: currentColor; }
   .countup[data-counting]::after { content: none; }
   .enter-fx { display: none; }
+  .sidebar::before, .sidebar .nav-more { animation: none !important; }
 }

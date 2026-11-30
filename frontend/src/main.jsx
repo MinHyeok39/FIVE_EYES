@@ -8,6 +8,7 @@ import './styles/tokens.css';
 import './style.css';
 import './styles/mdr.css';
 import './styles/login.css';
+import './styles/shell.css';
 import './styles/motion.css';
 import App from './App';
 

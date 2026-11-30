@@ -1,20 +1,20 @@
-// AI 후보 메뉴(2단계 P4 패치). 꺼져 있으면 메뉴가 11/19 main과 같다.
+// AI 후보 메뉴(2단계 P4 패치). 꺼져 있으면 메뉴가 11/19 main과 같다. 메뉴는 사이드바에 있다(UI 개편 2단계, 2026-12-01).
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
 
-let server, TopBar, ConsoleContext;
+let server, Sidebar, ConsoleContext;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
-  TopBar = (await server.ssrLoadModule('/src/components/TopBar.jsx')).default;
+  Sidebar = (await server.ssrLoadModule('/src/components/Sidebar.jsx')).default;
   ConsoleContext = (await server.ssrLoadModule('/src/lib/console.js')).ConsoleContext;
 });
 after(() => server.close());
 
 const bar = aiMenu => renderToStaticMarkup(createElement(ConsoleContext.Provider, {value: {auth: 'x', search: ''}},
-  createElement(TopBar, {pathname: '/console', query: '', status: 'live', username: 'analyst', onLogout: () => {}, aiMenu})));
+  createElement(Sidebar, {pathname: '/console', query: '', aiMenu})));
 const links = markup => [...markup.matchAll(/<nav[^>]*>(.*?)<\/nav>/gs)][0][1].match(/href="[^"]*"/g);
 
 test('off: the menu is the menu it was', () => {

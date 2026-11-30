@@ -52,7 +52,7 @@ test('tickets list: 접수/종결/소요 columns, no 갱신 column, soc_kind tab
 });
 
 test('CERT 이관 is its own console menu item', () => {
-  const s = read('../src/components/TopBar.jsx');
+  const s = read('../src/lib/menu.js');
   assert.ok(s.includes("ESCALATIONS_PATH = '/console/escalations'") && s.includes("'CERT 이관'"));
 });
 

@@ -5,17 +5,20 @@ import {AlertBoundary} from './AlertCenter';
 import DetailModal from './DetailModal';
 import ErrorBoundary from './ErrorBoundary';
 import FilterBar from './FilterBar';
-import TopBar, {AI_MENU, MENU, menuKey} from './TopBar';
+import Sidebar from './Sidebar';
+import TopBar from './TopBar';
 import {ConsoleContext} from '../lib/console';
 import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
 import {date, sidTerm} from '../lib/format';
+import {AI_MENU, MENU, menuKey} from '../lib/menu';
 import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
+import {useNavPin} from '../lib/useNav';
 import {useRouteMotion} from '../lib/useRouteMotion';
 
 const PAGES = {
@@ -47,6 +50,8 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   // Entrance motion, keyed by the menu item: a ticket's detail, a 60 s refresh or a filter change never replays it.
   const routeKey = menuKey(pathname, ROUTE_MENU) ?? pathname;
   const routeMotion = useRouteMotion(routeKey);
+  // The sidebar's pin: the page makes room only for a pinned sidebar, so only that is the layout's to know (lib/useNav).
+  const navPin = useNavPin();
   const eventParams = useMemo(() => {
     const p = new URLSearchParams(search);
     return {source: p.get('source') || 'all', q: p.get('q') || '', offset: Math.max(0, Number(p.get('offset')) || 0),
@@ -128,8 +133,9 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
 
   return (
     <ConsoleContext.Provider value={context}>
-      <div className="console">
-        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} />
+      <div className="console" data-nav={navPin.pinned && navPin.canPin ? 'pinned' : undefined}>
+        <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} />
+        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} />
         <main data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
           <div className="console-head">
             <div className="title-row">

@@ -3,7 +3,7 @@ import {cssMotion, markBusy, reducedMotion, tabHidden} from './motion';
 
 // The leaving fade of a menu move. The old screen is a snapshot that fades for --motion-route-exit while the new one is
 // already mounted and loading (View Transitions API). Only <main> takes part: styles/motion.css names it, and lifts the
-// top bar with its selection mark and the toasts out of the fade, only while <html data-route-leaving> is set.
+// sidebar with its selection mark, the top bar and the toasts out of the fade, only while <html data-route-leaving> is set.
 // The move happens at once, with the entrance only, when --motion-route-leave is 0, when the browser has no
 // startViewTransition, with reduced motion, in a hidden tab, or while a modal is open. The move itself always happens.
 

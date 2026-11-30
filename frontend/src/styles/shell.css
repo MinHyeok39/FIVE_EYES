@@ -1,0 +1,64 @@
+/* Console shell (UI stage 2, 2026-12-01): the menu as a sidebar at the left edge, and the bar above the page.
+   Folded, the sidebar is a 56px rail of icons. Opened (pointer, keyboard focus or the logo) a wider plate comes up
+   over the page; pinned, it stays open and the page makes room (lib/menu navMode, lib/useNav).
+   Colors are the tokens the console already has. Nothing is blurred. What moves is in styles/motion.css: the selection
+   mark and the plate's coming up, transform and opacity only. Widths change in one step, not as an animation. */
+.console { --nav-rail: 56px; --nav-open: 232px; --nav-edge: 12px; padding-left: calc(var(--nav-rail) + 2 * var(--nav-edge)); }
+.console[data-nav="pinned"] { padding-left: calc(var(--nav-open) + 2 * var(--nav-edge)); }
+.console > main { padding-left: 0; }
+
+/* The bar above the page. The header is the whole 64px band that stays at the top (the title row sticks right under
+   it, style.css .console-head); the rounded bar is inside. */
+.topbar { position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var(--gutter) 8px 0; background: #000; }
+.topbar-bar { display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 10px 0 16px; border: 1px solid var(--panel-border); border-radius: 12px; background: var(--panel-bg); }
+.crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 auto 0 0; color: var(--text-2); font-size: 13px; white-space: nowrap; }
+.crumbs i { color: var(--sep); font-style: normal; }
+.crumbs b { overflow: hidden; color: var(--text-1); font-weight: 500; text-overflow: ellipsis; }
+/* Narrow windows keep the smaller gutter of style.css (this file comes after it, so the bar's own rule is repeated here). */
+@media (max-width: 1100px) { .topbar { padding-right: 16px; } }
+
+/* The sidebar. Its own box is the rail; ::before is the wide plate of the open and pinned states, drawn over the rail.
+   The three children (logo, menu, pin) are as wide as the state that shows them, so in the rail the names are simply
+   outside the menu's box, and they are in the page for a screen reader either way. */
+.sidebar { position: fixed; top: var(--nav-edge); bottom: var(--nav-edge); left: var(--nav-edge); z-index: 6; display: flex; flex-direction: column; width: var(--nav-rail); padding: 4px 0 8px; border: 1px solid var(--panel-border); border-radius: 12px; background: #03070b; }
+.sidebar::before { content: ''; position: absolute; top: -1px; bottom: -1px; left: -1px; z-index: -1; box-sizing: border-box; width: var(--nav-open); border: 1px solid var(--panel-border); border-radius: 12px; background: #03070b; box-shadow: 8px 0 24px #000c; opacity: 0; pointer-events: none; }
+.sidebar[data-nav="open"]::before, .sidebar[data-nav="pinned"]::before { opacity: 1; pointer-events: auto; }
+.sidebar[data-nav="pinned"]::before { box-shadow: none; }
+.sidebar > * { flex: none; width: calc(var(--nav-rail) - 2px); }
+.sidebar[data-nav="open"] > *, .sidebar[data-nav="pinned"] > * { width: calc(var(--nav-open) - 2px); }
+
+/* The logo: also the button that opens and folds the menu. */
+.sidebar-brand { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 48px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-1); font-size: 16px; letter-spacing: .04em; white-space: nowrap; outline-offset: -2px; }
+.sidebar-brand img { flex: none; width: 28px; height: 28px; margin: 0 13px; }
+
+/* The menu. It scrolls inside itself in a window too low for all of it; the selection mark is laid out in it. */
+.sidebar nav { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+/* A group's title row: a short rule under the icons in the rail, the title and a rule when the names show. It has its
+   16px in both states, so opening never moves an icon. */
+.nav-group-title { display: flex; align-items: center; height: 16px; margin: 0 16px 0 18px; overflow: hidden; color: var(--text-2); font-size: 11px; letter-spacing: .06em; white-space: nowrap; }
+.nav-group-title::after { content: ''; flex: 1 1 auto; height: 1px; background: color-mix(in srgb, var(--sep) 55%, transparent); }
+.nav-group-title .nav-more { flex: none; margin-right: 8px; }
+.sidebar[data-nav="rail"] .nav-group-title .nav-more { display: none; }
+/* An item is as wide as the menu, so its left edge is the menu's; the rounded ground is drawn inside it. */
+.nav-item { position: relative; z-index: 0; display: flex; align-items: center; height: 36px; margin: 2px 0; color: var(--text-2); font-size: 13px; white-space: nowrap; outline-offset: -2px; }
+.nav-item::before { content: ''; position: absolute; inset: 0 7px; z-index: -1; border-radius: 8px; }
+.nav-item > svg { flex: none; margin: 0 18px; }
+.nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nav-item .menu-count { flex: none; margin: 0 16px 0 6px; }
+.nav-item:hover { color: var(--text-1); }
+.nav-item:hover::before, .nav-item[aria-current=page]::before { background: var(--btn-bg); }
+/* The chosen item: until the moving mark has been measured (styles/motion.css) the item carries its own edge. */
+.nav-item[aria-current=page] { color: var(--text-1); font-weight: 500; box-shadow: inset 3px 0 0 var(--accent); }
+/* A count is a dot on the icon in the rail and the number when the names show. */
+.nav-dot { position: absolute; top: 7px; left: 32px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.sidebar[data-nav="open"] .nav-dot, .sidebar[data-nav="pinned"] .nav-dot { display: none; }
+
+/* The pin: only where the window is wide enough for the page beside an open sidebar (lib/menu NAV_PIN_MIN), and only
+   when the sidebar is open. */
+.nav-pin { display: none; }
+@media (min-width: 1828px) {
+  .nav-pin { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 36px; min-height: 0; margin-top: 4px; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; outline-offset: -2px; }
+  .nav-pin > svg { flex: none; margin: 0 19px; }
+  .nav-pin:hover:not(:disabled), .nav-pin[aria-pressed=true] { color: var(--text-1); }
+  .sidebar[data-nav="rail"] .nav-pin { visibility: hidden; }
+}

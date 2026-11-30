@@ -1,5 +1,5 @@
-// Team logo (console UI stage 1, 2026-11-30): the brand mark of the top bar and the browser tab icon show the team
-// logo, the original scaled down and nothing redrawn. The login screen has its own pictures since 2026-12-01
+// Team logo (console UI stage 1, 2026-11-30): the top of the sidebar (the top bar's brand mark until UI stage 2) and
+// the browser tab icon show the team logo, the original scaled down and nothing redrawn. The login screen has its own pictures since 2026-12-01
 // (tests/login.test.mjs). No original artwork is in the source tree, so none can reach a build.
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
@@ -11,11 +11,10 @@ import {createServer} from 'vite';
 const url = path => new URL(path, import.meta.url);
 const read = path => readFileSync(url(path), 'utf8');
 
-let server, TopBar, ConsoleContext;
+let server, Sidebar;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
-  TopBar = (await server.ssrLoadModule('/src/components/TopBar.jsx')).default;
-  ConsoleContext = (await server.ssrLoadModule('/src/lib/console.js')).ConsoleContext;
+  Sidebar = (await server.ssrLoadModule('/src/components/Sidebar.jsx')).default;
 });
 after(() => server.close());
 
@@ -42,20 +41,19 @@ test('the images of the source tree are the 64px logo and the two pictures of th
   assert.deepEqual(images.sort(), ['assets/fiveeyes-1024.webp', 'assets/fiveeyes-64.png', 'assets/fiveeyes-wordmark.webp']);
 });
 
-test('the top bar shows the logo where the shield was, next to the name', () => {
-  const bar = renderToStaticMarkup(createElement(ConsoleContext.Provider, {value: {auth: 'x', search: ''}},
-    createElement(TopBar, {pathname: '/console', query: '', status: 'live', username: 'analyst', onLogout: () => {}})));
-  const brand = /<div class="brand">(.*?)<\/div>/s.exec(bar)[1];
-  // the name is the text next to it, so the image itself has no text; width and height hold its place while it loads
-  assert.match(brand, /^<span class="brand-mark"><img src="[^"]*\/fiveeyes-64[^"/]*\.png" alt="" width="28" height="28"\/><\/span><b>FIVE_EYES<\/b>$/);
+test('the sidebar shows the logo at its top, where the shield of the old top bar was, with the name next to it', () => {
+  const bar = renderToStaticMarkup(createElement(Sidebar, {pathname: '/console', query: ''}));
+  const brand = /<button[^>]*class="sidebar-brand"[^>]*>(.*?)<\/button>/s.exec(bar)[1];
+  // the name is the text next to it (shown when the sidebar is open), so the image itself has no text; width and height hold its place while it loads
+  assert.match(brand, /^<img src="[^"]*\/fiveeyes-64[^"/]*\.png" alt="" width="28" height="28"\/><b class="nav-more" aria-hidden="true">FIVE_EYES<\/b>$/);
   assert.ok(!brand.includes('<svg'), 'no icon is drawn in its place');
+  assert.equal(bar.match(/<img /g).length, 1, 'the logo is the sidebar\'s only image');
 });
 
-test('the browser tab icon is the 64px logo; the size in the top bar is fixed in the stylesheet', () => {
+test('the browser tab icon is the 64px logo; the size in the sidebar is fixed in the stylesheet', () => {
   assert.match(read('../index.html'), /<link rel="icon" type="image\/png" sizes="64x64" href="\/src\/assets\/fiveeyes-64\.png"\/>/);
-  const css = read('../src/style.css');
-  assert.match(css, /\.brand-mark \{ display: grid; place-items: center; width: 32px; height: 32px; \}/, 'the box keeps the 32px the old mark took');
-  assert.match(css, /\.brand-mark img \{ display: block; width: 28px; height: 28px; \}/);
+  assert.match(read('../src/styles/shell.css'), /\.sidebar-brand img \{ flex: none; width: 28px; height: 28px; margin: 0 13px; \}/, '28px, in the middle of the 56px rail');
+  assert.ok(!/brand-mark/.test(read('../src/style.css')), 'the old top bar\'s mark is gone');
 });
 
 test('the logo\'s red and orange stay inside the image: no stylesheet or script uses them', () => {

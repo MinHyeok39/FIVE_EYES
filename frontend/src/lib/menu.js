@@ -1,0 +1,80 @@
+// The console's menu (UI stage 2, 2026-12-01): the items, the groups the sidebar shows them in, and the words of the
+// top bar's path. Pure data and functions; the icons are picked in components/Sidebar.jsx.
+
+export const TICKETS_PATH = '/console/tickets';
+export const ESCALATIONS_PATH = '/console/escalations';
+
+// [address, name in the menu, title of the screen]
+export const MENU = [
+  ['/console', 'Dashboard', '위협 관제 대시보드'],
+  ['/console/attackers', '공격자', '공격자'],
+  ['/console/detections', '탐지', '탐지'],
+  ['/console/firewall', '방화벽', '방화벽'],
+  ['/console/web', '웹', '웹'],
+  ['/console/events', '이벤트', '이벤트 탐색'],
+  ['/console/mdr', '단말 탐지(MDR)', '단말 탐지(MDR)'],
+  [TICKETS_PATH, '티켓', '관제 티켓'],
+  [ESCALATIONS_PATH, 'CERT 이관', 'CERT 이관 현황'],  // P6-8: 티켓 화면에서 분리한 별도 메뉴
+];
+// AI 위험도 2단계: AI 후보 메뉴는 설정(ml.enabled)이 켜져 있을 때만 끝에 붙는다. 꺼져 있으면 메뉴는 그대로다.
+export const AI_MENU = ['/console/ai-candidates', 'AI 후보', 'AI 후보'];
+
+export const isCurrent = (pathname, path) => pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
+/** The menu item a console address belongs to (a ticket's detail belongs to 티켓); null when it has none. */
+export const menuKey = (pathname, menu = MENU) => menu.find(([path]) => isCurrent(pathname, path))?.[0] ?? null;
+
+// The sidebar's groups, in menu order: [group name, addresses].
+export const MENU_GROUPS = [
+  ['현황', ['/console']],
+  ['분석', ['/console/attackers', '/console/detections', '/console/firewall', '/console/web', '/console/events']],
+  ['단말', ['/console/mdr']],
+  ['대응', [TICKETS_PATH, ESCALATIONS_PATH]],
+  ['AI', [AI_MENU[0]]],
+];
+
+/** The menu as groups: [{title, items}] with the items of `menu` in their order; a group with no item in the menu is left out. */
+export function menuGroups(menu = MENU) {
+  return MENU_GROUPS.map(([title, paths]) => ({title, items: menu.filter(([path]) => paths.includes(path))})).filter(group => group.items.length);
+}
+
+/** The top bar's path for an address: {group, label} of its menu item, or null when the address has none. */
+export function crumbsOf(pathname, menu = MENU) {
+  const key = menuKey(pathname, menu);
+  if (!key) return null;
+  return {group: MENU_GROUPS.find(([, paths]) => paths.includes(key))?.[0] ?? '', label: menu.find(([path]) => path === key)[1]};
+}
+
+// ── Sidebar: folded to icons, opened over the page, or pinned open beside it ───────────────────────────────────────
+// `open` is the temporary opening: by the pointer resting on it, by keyboard focus, or by a press on the logo.
+// A pinned sidebar stays open and the page makes room; that is allowed only in a window wide enough (NAV_PIN_MIN).
+
+/** From this window width (CSS px) the sidebar may be pinned: the page beside it is then still as wide as its widest layout expects. */
+export const NAV_PIN_MIN = 1828;
+export const NAV_HOVER_OPEN_MS = 120;
+export const NAV_HOVER_CLOSE_MS = 200;
+export const NAV_CLOSED = {open: false, by: null};
+
+/**
+ * The next opening state after an event.
+ * 'hover-in' / 'hover-out': the pointer has rested on the sidebar / has left it (the caller waits the two times above).
+ * 'focus-in' / 'focus-out': keyboard focus came in / went out. 'toggle': the logo was pressed.
+ * 'escape', 'outside': closes. 'navigate': the address changed; only an opening by the logo closes, since the pointer
+ * or the focus that opened the other kinds is still there.
+ * An opening keeps what opened it, so the pointer leaving does not close what the keyboard or a press opened.
+ */
+export function navStep(state, event) {
+  switch (event) {
+    case 'hover-in': return state.open ? state : {open: true, by: 'hover'};
+    case 'hover-out': return state.open && state.by === 'hover' ? NAV_CLOSED : state;
+    case 'focus-in': return state.open ? state : {open: true, by: 'focus'};
+    case 'focus-out': return state.open && state.by === 'focus' ? NAV_CLOSED : state;
+    case 'toggle': return state.open ? NAV_CLOSED : {open: true, by: 'press'};
+    case 'navigate': return state.open && state.by === 'press' ? NAV_CLOSED : state;
+    case 'escape':
+    case 'outside': return state.open ? NAV_CLOSED : state;
+    default: return state;
+  }
+}
+
+/** What the sidebar shows: 'pinned' (only where the window allows it), 'open' or 'rail'. */
+export const navMode = ({pinned = false, canPin = false, open = false}) => (pinned && canPin ? 'pinned' : open ? 'open' : 'rail');

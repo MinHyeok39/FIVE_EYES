@@ -9,6 +9,7 @@ export const MOTION = {
   easeInOut: [0.4, 0, 0.2, 1],
   menuLead: 350,
   menuTrail: 550,
+  navOpen: 160,
   routeLeave: 1,   // 0 turns the leaving fade off: screens then change at once and only the entrance plays
   routeExit: 120,
   routeItem: 160,
@@ -42,6 +43,7 @@ export const MOTION_VARS = {
   easeInOut: ['--motion-ease-in-out', parseBezier],
   menuLead: ['--motion-menu-lead', parseMs],
   menuTrail: ['--motion-menu-trail', parseMs],
+  navOpen: ['--motion-nav-open', parseMs],
   routeLeave: ['--motion-route-leave', parseNumber],
   routeExit: ['--motion-route-exit', parseMs],
   routeItem: ['--motion-route-item', parseMs],
@@ -67,56 +69,57 @@ export function bezier([x1, y1, x2, y2]) {
   };
 }
 
-// ── 1) Top menu selection mark ────────────────────────────────────────────────────────────────────────────────────
-// One mark for the whole menu. Its box is as wide as the nav (styles/motion.css: left 0, width 100%), so translate() is
-// its left edge and scaleX() the share of the nav's width it covers. The base has to be wide: with a 1px base Chrome at
-// 75% zoom drew the bar 1/0.75 times too long (seen 2026-11-30), as if the 1px box became one whole device pixel and
-// was scaled from there. With the nav as the base such a fitting is off by less than a pixel at any zoom.
+// ── 1) Sidebar selection mark ─────────────────────────────────────────────────────────────────────────────────────
+// One mark for the whole menu, a bar at the menu's left edge. Its box is as tall as the nav (styles/motion.css: top 0,
+// height 100%), so translate() is its upper end and scaleY() the share of the nav's height it covers. The base has to
+// be large: with a 1px base Chrome at 75% zoom drew the bar 1/0.75 times too long (seen 2026-11-30 on the old
+// horizontal menu), as if the 1px box became one whole device pixel and was scaled from there. With the nav as the
+// base such a fitting is off by less than a pixel at any zoom.
 
 /**
- * Where the mark sits inside the menu, in CSS pixels as measured (nothing is rounded): x and w are the chosen item's
- * whole box, padding included, y its bottom edge, base the nav's width that the scale is a share of.
- * Null while the nav has no width.
+ * Where the mark sits inside the menu, in CSS pixels as measured (nothing is rounded): y and h are the chosen item's
+ * whole box from its upper to its lower edge, x its left edge, base the nav's height that the scale is a share of.
+ * Null while the nav has no height.
  */
 export function indicatorBox(nav, link) {
-  if (!(nav.width > 0)) return null;
-  return {x: link.left - nav.left, w: Math.max(0, link.right - link.left), y: link.bottom - nav.top, base: nav.width};
+  if (!(nav.height > 0)) return null;
+  return {x: link.left - nav.left, y: link.top - nav.top, h: Math.max(0, link.bottom - link.top), base: nav.height};
 }
 
-/** The share of the base a width covers: the scaleX() of the mark. */
-export const indicatorScale = (w, base) => w / base;
+/** The share of the base a length covers: the scaleY() of the mark. */
+export const indicatorScale = (h, base) => h / base;
 
 const px = n => Number(n.toFixed(3));
-export const indicatorTransform = box => `translate(${px(box.x)}px, ${px(box.y)}px) scaleX(${Number(indicatorScale(box.w, box.base).toFixed(6))})`;
+export const indicatorTransform = box => `translate(${px(box.x)}px, ${px(box.y)}px) scaleY(${Number(indicatorScale(box.h, box.base).toFixed(6))})`;
 
 const near = (a, b) => Math.abs(a - b) < 0.001;
-const sameBox = (a, b) => (!a && !b) || Boolean(a && b && near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.base, b.base));
+const sameBox = (a, b) => (!a && !b) || Boolean(a && b && near(a.x, b.x) && near(a.y, b.y) && near(a.h, b.h) && near(a.base, b.base));
 
 /**
- * The slide from one item to another as sampled keyframes of one transform. The edge facing the target takes `lead` ms
- * and the other edge `trail` ms on the same curve, so the mark stretches and then settles.
+ * The slide from one item to another as sampled keyframes of one transform. The end facing the target takes `lead` ms
+ * and the other end `trail` ms on the same curve, so the mark stretches and then settles.
  * Every frame is a share of the nav as it is now (to.base); `from` only gives the place to start from.
- * Null means "do not slide": nothing to slide from, the same place, or an item on another row of a wrapped menu.
+ * Null means "do not slide": nothing to slide from, the same place, or an item that is not in the same column.
  */
 export function indicatorKeyframes(from, to, {lead = MOTION.menuLead, trail = MOTION.menuTrail, ease = MOTION.easeOut, samples = 22} = {}) {
-  if (!from || !to || sameBox(from, to) || Math.abs(from.y - to.y) > 1) return null;
+  if (!from || !to || sameBox(from, to) || Math.abs(from.x - to.x) > 1) return null;
   const curve = bezier(ease), duration = Math.max(lead, trail);
-  const forward = to.x + to.w / 2 >= from.x + from.w / 2;
+  const down = to.y + to.h / 2 >= from.y + from.h / 2;
   const edge = (start, end, ms, t) => start + (end - start) * curve(Math.min(1, t / ms));
   const frames = [];
   for (let i = 0; i <= samples; i += 1) {
     const t = (duration * i) / samples;
-    const left = edge(from.x, to.x, forward ? trail : lead, t);
-    const right = edge(from.x + from.w, to.x + to.w, forward ? lead : trail, t);
-    frames.push({offset: i / samples, transform: indicatorTransform({x: left, w: Math.max(1, right - left), y: to.y, base: to.base})});
+    const upper = edge(from.y, to.y, down ? trail : lead, t);
+    const lower = edge(from.y + from.h, to.y + to.h, down ? lead : trail, t);
+    frames.push({offset: i / samples, transform: indicatorTransform({x: to.x, y: upper, h: Math.max(1, lower - upper), base: to.base})});
   }
   return {frames, duration};
 }
 
 /**
  * What the mark does after a render or a resize.
- * 'keep': nothing changed. 'hide': the address has no menu item. 'place': straight there (first paint, resize, a new
- * badge width, another number of items, another row, reduced motion, hidden tab). 'slide': the chosen item changed.
+ * 'keep': nothing changed. 'hide': the address has no menu item. 'place': straight there (first paint, resize, another
+ * number of items, another column, reduced motion, hidden tab). 'slide': the chosen item changed.
  * prevKey is undefined before the first placement, so a reload or a direct address never slides.
  */
 export function indicatorStep({prevKey, key, prevBox, box, reduced = false, hidden = false}) {
@@ -128,7 +131,7 @@ export function indicatorStep({prevKey, key, prevBox, box, reduced = false, hidd
 }
 
 // ── 2) Screen change ──────────────────────────────────────────────────────────────────────────────────────────────
-// The key is the menu item an address belongs to (TopBar menuKey), so a ticket and its list share one.
+// The key is the menu item an address belongs to (lib/menu menuKey), so a ticket and its list share one.
 
 /** Rows that get their own delay; the rows after them share the last one (styles/motion.css :nth-child(n+7)). */
 export const ROUTE_ROWS = 6;
