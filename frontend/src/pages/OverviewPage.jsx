@@ -15,11 +15,11 @@ import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, 
 const short = (type) => type.split(' / ')[0];
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
-// data loads, so the panel already has its height at any width. Only these counts are fixed, each the most the panel shows.
+// data loads, so the panel already has its height at any width. Only these counts are fixed, each the most the panel shows
+// (the type list is the exception: see typeRows).
 const DONUT = 130;
 const TREND_HEIGHT = 170;
 const FEED_ROWS = 4;     // the feed box shows the four latest alerts
-const TYPE_ROWS = 6;     // lib/consoleCharts typeSlices draws six slices at most
 const LOG_ROWS = 20;     // the live log asks for 20 rows, and a busy console shows them all
 const BLOCK_ROWS = 10;   // the API lists ten sources at most (backend analytics TOP)
 const rows = (count, row) => Array.from({length: count}, (_, i) => row(i));
@@ -38,7 +38,12 @@ const VERDICTS_GHOST = (
 const FEED_GHOST = rows(FEED_ROWS, i => <div className="feed-row" key={i}><span className="feed-text"><span className="ellipsis">&nbsp;</span><span className="mono muted">&nbsp;</span></span></div>);
 const LAYERS_GHOST = LAYERS.map(([tag, label]) => <div className="layer-row" key={tag}><span className="mono muted">{tag}</span><span>{label}</span><b>0</b></div>);
 const TREND_GHOST = <><Legend items={[['\u00a0', 'transparent']]} /><div style={{height: TREND_HEIGHT}} /></>;
-const TYPES_GHOST = <div className="type-donut"><div className="donut" style={{width: DONUT, height: DONUT}} /><div className="type-list">{rows(TYPE_ROWS, i => <div key={i}>&nbsp;</div>)}</div></div>;
+// The type list has one row per type in the data (one to six), and below 1600px it sits under its donut, in the last
+// panel of the right column. Six placeholder rows made that column taller than the map there, so the whole row was too
+// tall while loading and dropped back when the data came. The ghost has the rows the list last showed, and one the
+// first time: the panel then stretches, like the last panel of the left column, to the height the map gives the row.
+let typeRows = 1;
+const typesGhost = count => <div className="type-donut"><div className="donut" style={{width: DONUT, height: DONUT}} /><div className="type-list">{rows(count, i => <div key={i}>&nbsp;</div>)}</div></div>;
 const QUALITY_GHOST = <div className="quality"><span>&nbsp;</span></div>;
 // The attackers come from the settings (the filter options), so their names and labels are known before the numbers are.
 const ghostProfiles = attackers => (attackers?.length ? attackers : rows(2, i => ({id: i}))).map(a => (
@@ -197,7 +202,7 @@ function Right({threats, eventsHref}) {
         }}</Load>
       </Panel>
       <Panel title="유형별 분포" subtitle="경보 기준">
-        <Load state={threats} ghost={TYPES_GHOST}>{d => (d.distribution.length ? <TypeDonut distribution={d.distribution} eventsHref={eventsHref} /> : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
+        <Load state={threats} ghost={typesGhost(typeRows)}>{d => (d.distribution.length ? <TypeDonut distribution={d.distribution} eventsHref={eventsHref} /> : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
       </Panel>
     </>
   );
@@ -207,6 +212,7 @@ function Right({threats, eventsHref}) {
 function TypeDonut({distribution, eventsHref}) {
   const slices = typeSlices(distribution).map(s => ({...s, label: s.label || short(s.type), color: s.type ? typeColor(s.type) : REST_COLOR}));
   const total = slices.reduce((a, s) => a + s.count, 0);
+  useEffect(() => { typeRows = slices.length; });
   return (
     <div className="type-donut">
       <Donut items={slices} size={DONUT} />

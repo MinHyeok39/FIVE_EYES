@@ -1,5 +1,6 @@
 // Console motion, step 2: the loading skeleton in Load (plan 2026-11-30, sections 4-2, 6-2; decisions D4, D5),
-// and after the first screen check (11-30): no role on the skeleton, KPI cards and Dashboard panels keep their height.
+// and after the first screen check (11-30): no role on the skeleton, KPI cards and Dashboard panels keep their height;
+// after the second: the type list ghost no longer makes its column taller than the map.
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {after, before, test} from 'node:test';
@@ -115,7 +116,7 @@ test('Dashboard, loading: every panel is a held skeleton with the words once eac
   for (const ghost of ghosts(page)) assert.ok(ghost.startsWith('<div class="skeleton-ghost" aria-hidden="true" inert="">'), 'hidden from assistive tech and from the keyboard');
 });
 
-test('Dashboard, loading: each ghost is the panel\'s own structure with the most rows the panel shows', () => {
+test('Dashboard, loading: each ghost is the panel\'s own structure with the rows the panel shows', () => {
   const page = dashboard();
   const tickets = ghostWith(page, 'class="ticket-summary"');
   for (const label of ['접수', '분석 중', 'CERT 이관', '종결', '이관 회신 대기', 'Critical·High 관제 미종결', '평균 처리 시간(접수 → 관제 종결)', '기록 없음']) assert.ok(tickets.includes(label), label);
@@ -142,7 +143,8 @@ test('Dashboard, loading: each ghost is the panel\'s own structure with the most
   assert.equal(count(trend, /<div class="legend">/g), 1);
 
   const types = ghostWith(page, 'class="type-list"');
-  assert.equal(count(types, /<div> <\/div>/g), 6);
+  assert.match(types, /<div class="donut" style="width:130px;height:130px"><\/div>/);
+  assert.equal(count(types, /<div> <\/div>/g), 1, 'one row the first time: see the test below');
 
   const log = ghostWith(page, 'class="event-table"');
   assert.equal(count(log, /<tr>/g), 21, 'the header and 20 rows');
@@ -166,10 +168,30 @@ test('the counts in the ghosts are the ones the screen itself uses', () => {
   assert.match(page, /d\.rows\.slice\(0, FEED_ROWS\)/);
   assert.match(page, /const BLOCK_ROWS = 10;/);
   assert.match(read('../../backend/app/analytics.py'), /^TOP = 10$/m, 'the API lists ten block sources at most');
-  assert.match(page, /const TYPE_ROWS = 6;/);
-  assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 6\)/);
   assert.match(page, /height=\{TREND_HEIGHT\}/);
   assert.equal(count(page, /size=\{DONUT\}/g), 2);
+});
+
+// Second screen check (11-30, 1440 wide): the map's ghost was right (the map box is 340px, 420px from 1600px, in style.css
+// for the ghost and the map alike), but below 1600px the type list sits under its donut and six placeholder rows made the
+// right column taller than the map, so the whole row was 64px too tall while loading.
+test('the type list ghost never makes its column taller than the map: one row the first time, then the rows last shown', () => {
+  const page = read('../src/pages/OverviewPage.jsx'), common = read('../src/style.css');
+  assert.match(page, /let typeRows = 1;/);
+  assert.match(page, /<Load state=\{threats\} ghost=\{typesGhost\(typeRows\)\}>/);
+  assert.match(page, /const slices = typeSlices\(distribution\)[^\n]*\n[^\n]*\n  useEffect\(\(\) => \{ typeRows = slices\.length; \}\);/, 'the list remembers how many rows it showed');
+  assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 6\)/, 'one to six rows, by the data');
+  assert.ok(!/TYPE_ROWS/.test(page));
+  // the panel is the last of the right column, and the last panel of a column stretches to the row's height
+  const right = page.slice(page.indexOf('function Right('), page.indexOf('function TypeDonut('));
+  assert.match(right, /<Panel title="유형별 분포"[^\n]*\n[^\n]*\n\s*<\/Panel>\n\s*<\/>/);
+  assert.match(page, /<div className="col"><Right threats=\{threats\} eventsHref=\{eventsHref\} \/><\/div>\n\s*<\/div>/);
+  assert.match(common, /\.col > \.panel:last-child \{ flex: 1; \}/);
+  // the map box: one class for the ghost and the map, its height only in style.css
+  assert.match(page, /map=\{<div className="path-map" \/>\}/);
+  assert.match(common, /\.path-map \{ position: relative; height: 340px;/);
+  assert.match(common, /@media \(min-width: 1600px\) \{[^}]*\}[^}]*\}\s*\.path-map \{ height: 420px; \}/);
+  assert.ok(!/path-map/.test(rules), 'motion.css writes no height for the map');
 });
 
 // ── KPI cards: the same lines before and after the numbers ────────────────────────────────────────────────────────
