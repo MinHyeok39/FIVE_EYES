@@ -1,8 +1,11 @@
 import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
-import {Download} from 'lucide-react';
+import {Download, FilePen, FileText} from 'lucide-react';
 import {apiDownload} from '../api';
 import {useConsole} from '../lib/console';
 import {REPORT_FORMATS, menuKey, reportName, reportUrl} from '../lib/tickets';
+
+// One line icon per format, from the icon set the rest of the console uses (no emoji).
+const FORMAT_ICONS = {md: FilePen, pdf: FileText};
 
 /** Stays open while the file is made, so "생성 중…" and a failure have somewhere to appear. Closes on success.
  * With ticketId it downloads that ticket's escalation report; any other report passes download(formatId) and its names. */
@@ -78,13 +81,16 @@ export default function ReportMenu({ticketId, download, onDownloaded, label = '�
       </button>
       {open && (
         <ul ref={list} id={id} role="menu" aria-label={menuName} className={'report-menu-list' + (up ? ' up' : '')} style={place || undefined}>
-          {REPORT_FORMATS.map(format => (
-            <li key={format.id} role="none">
-              <button role="menuitem" tabIndex={-1} disabled={Boolean(busy) && busy !== format.id} aria-busy={busy === format.id} onClick={() => choose(format)}>
-                <span aria-hidden="true">{format.icon}</span> {busy === format.id ? '생성 중…' : format.label}
-              </button>
-            </li>
-          ))}
+          {REPORT_FORMATS.map(format => {
+            const Icon = FORMAT_ICONS[format.id];
+            return (
+              <li key={format.id} role="none">
+                <button role="menuitem" tabIndex={-1} disabled={Boolean(busy) && busy !== format.id} aria-busy={busy === format.id} onClick={() => choose(format)}>
+                  <Icon size={14} strokeWidth={1.5} aria-hidden="true" />{busy === format.id ? '생성 중…' : format.label}
+                </button>
+              </li>
+            );
+          })}
           {error && <li role="none"><p className="report-menu-error" role="alert">{error}</p></li>}
         </ul>
       )}

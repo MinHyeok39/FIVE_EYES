@@ -8,7 +8,6 @@ import {createHash} from 'node:crypto';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {APERTURE_LEVELS, apertureLevel} from '../src/lib/loginView.js';
 
 const url = path => new URL(path, import.meta.url);
 const read = path => readFileSync(url(path), 'utf8');
@@ -22,7 +21,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const screen = (props = {}) => renderToStaticMarkup(createElement(Login, {onSubmit: () => {}, error: '', search: '', ...props}));
+const screen = (props = {}) => renderToStaticMarkup(createElement(Login, {onSubmit: () => {}, error: '', ...props}));
 const formOf = markup => /<form>(.*?)<\/form>/s.exec(markup)[1];
 const artOf = markup => /<div class="login-art"[^>]*>(.*?)<\/div><\/div>$/s.exec(markup)[1];
 
@@ -133,16 +132,17 @@ test('the words stay off the logo, the hole stays whole and the form keeps its d
   for (let W = 1024; W <= 2560; W += 64) for (let H = 480; H <= 1600; H += 40) check([W, H]);
 });
 
-test('login.css: brightness is plain opacity, 45% and the first version\'s 33% with the preview key; the words are laid over with screen; nothing is blurred or moves', () => {
-  assert.deepEqual(APERTURE_LEVELS, {base: 45, preview: 33});
+test('login.css: brightness is plain opacity, 45% and no other; nothing is blurred or moves; the preview key of the screen check is gone', () => {
   assert.match(/\.login-aperture \{([^}]*)\}/.exec(rules)[1], /opacity: \.45;\s*$/);
-  assert.match(rules, /\.login-art\[data-aperture="33"\] \.login-aperture \{ opacity: \.33; \}/);
+  assert.equal(rules.match(/opacity:/g).length, 1, 'one brightness');
   assert.ok(!/blur|backdrop-filter|filter\s*:/.test(rules), 'no blur and no filter');
   assert.ok(!/animation|transition|@keyframes/.test(rules), 'nothing moves');
-  assert.equal(apertureLevel('?aperture=33'), '33');
-  for (const off of ['', '?aperture=45', '?aperture=34', '?aperture=330', '?aperture=', '?transition=1']) assert.equal(apertureLevel(off), undefined, off);
-  assert.ok(!screen().includes('data-aperture'), 'the base look carries no mark');
-  assert.match(screen({search: '?aperture=33'}), /<div class="login-art" data-aperture="33">/);
+  // 45% was settled at the screen check (2026-12-01), so ?aperture=33 went away: the screen does not read the address at all.
+  const source = read('../src/components/Login.jsx');
+  assert.ok(!/location|search|aperture=|loginView/.test(source), 'the screen does not read the address');
+  assert.ok(!/data-aperture/.test(css + source + screen()), 'no preview mark');
+  assert.match(screen(), /<div class="login-art"><span class="login-aperture"/);
+  assert.throws(() => read('../src/lib/loginView.js'), {code: 'ENOENT'});
 });
 
 test('a narrow window (1023px and under) shows the form only, and neither picture is asked for', () => {

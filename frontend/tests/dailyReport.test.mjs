@@ -1,6 +1,7 @@
 // Daily report window: date rules, request body, menu keys, and the rendered markup (vite reads the JSX, react-dom renders it).
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
+import {readFileSync, readdirSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
@@ -74,6 +75,20 @@ test('escalation report menu keeps its names and failure texts', () => {
   assert.ok(html(createElement(ReportMenu, {ticketId: 'FE-1', label: '보고서', floating: true})).includes('보고서 ▾'));
   assert.deepEqual(REPORT_FORMATS.map(f => [f.id, f.label, f.failure]), [
     ['md', 'Markdown (.md)', 'Markdown 생성 실패 — 다시 시도해 주세요'], ['pdf', 'PDF (.pdf)', 'PDF 생성 실패 — Markdown으로 받아 주세요']]);
+});
+
+test('report menu: each format has a line icon of the console\'s icon set, and no source file carries an emoji', () => {
+  const src = new URL('../src/', import.meta.url);
+  const menu = readFileSync(new URL('components/ReportMenu.jsx', src), 'utf8');
+  assert.match(menu, /import \{Download, FilePen, FileText\} from 'lucide-react';/);
+  const icons = [.../(\w+): (\w+)/g[Symbol.matchAll](/const FORMAT_ICONS = \{([^}]*)\};/.exec(menu)[1])].map(m => [m[1], m[2]]);
+  assert.deepEqual(icons, [['md', 'FilePen'], ['pdf', 'FileText']]);
+  assert.deepEqual(icons.map(([id]) => id), REPORT_FORMATS.map(f => f.id), 'an icon for every format');
+  assert.match(menu, /<Icon size=\{14\} strokeWidth=\{1\.5\} aria-hidden="true" \/>/);
+  assert.deepEqual(REPORT_FORMATS.map(f => Object.keys(f)), [['id', 'label', 'failure'], ['id', 'label', 'failure']], 'the list holds no picture of its own');
+  const files = readdirSync(src, {recursive: true}).filter(name => /\.(jsx?|css)$/.test(name));
+  assert.ok(files.length > 60, `${files.length} source files read`);
+  for (const name of files) assert.ok(!/[\u{1F000}-\u{1FAFF}]/u.test(readFileSync(new URL(name, src), 'utf8')), `${name}: an emoji`);
 });
 
 test('the daily report menu has its own names and waits for the preview', () => {
