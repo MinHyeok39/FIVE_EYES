@@ -1,11 +1,11 @@
 import {useLayoutEffect, useRef} from 'react';
 import {cssMotion, indicatorBox, indicatorKeyframes, indicatorStep, indicatorTransform, markBusy, reducedMotion, tabHidden} from './motion';
 
-/** Where the mark is drawn right now, read back from its transform (mid-slide it is between two items). */
-function drawnBox(bar) {
+/** Where the mark is drawn right now, read back from its transform (mid-slide it is between two items). `base` is the nav's width now. */
+function drawnBox(bar, base) {
   try {
     const m = new DOMMatrixReadOnly(getComputedStyle(bar).transform);
-    return {x: m.e, y: m.f, w: m.a};
+    return {x: m.e, y: m.f, w: m.a * base, base};
   } catch {
     return null;
   }
@@ -34,11 +34,12 @@ export function useMenuIndicator(key, count) {
     const n = nav.current, b = bar.current, was = last.current;
     if (!n || !b) return;
     const link = n.querySelector('a[aria-current="page"]');
-    const box = link ? indicatorBox(n.getBoundingClientRect(), link.getBoundingClientRect()) : null;
+    const navBox = n.getBoundingClientRect();
+    const box = link ? indicatorBox(navBox, link.getBoundingClientRect()) : null;
     const step = indicatorStep({prevKey: was.key, key, prevBox: was.box, box, reduced: reducedMotion(), hidden: tabHidden()});
     was.key = key;
     if (step === 'keep') return;
-    const from = (was.slide && drawnBox(b)) || was.box;
+    const from = (was.slide && drawnBox(b, navBox.width)) || was.box;
     stop();
     was.box = box;
     if (step === 'hide') {

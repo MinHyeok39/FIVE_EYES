@@ -68,22 +68,34 @@ export function bezier([x1, y1, x2, y2]) {
 }
 
 // ── 1) Top menu selection mark ────────────────────────────────────────────────────────────────────────────────────
-// One mark for the whole menu. It is a 1px-wide bar, so translate() is its left edge and scaleX() its width in pixels.
+// One mark for the whole menu. Its box is as wide as the nav (styles/motion.css: left 0, width 100%), so translate() is
+// its left edge and scaleX() the share of the nav's width it covers. The base has to be wide: with a 1px base Chrome at
+// 75% zoom drew the bar 1/0.75 times too long (seen 2026-11-30), as if the 1px box became one whole device pixel and
+// was scaled from there. With the nav as the base such a fitting is off by less than a pixel at any zoom.
 
-/** Where the mark sits inside the menu: along the bottom edge of the chosen item, in whole pixels (y is that bottom edge). */
+/**
+ * Where the mark sits inside the menu, in CSS pixels as measured (nothing is rounded): x and w are the chosen item's
+ * whole box, padding included, y its bottom edge, base the nav's width that the scale is a share of.
+ * Null while the nav has no width.
+ */
 export function indicatorBox(nav, link) {
-  const left = Math.round(link.left - nav.left), right = Math.round(link.right - nav.left);
-  return {x: left, w: Math.max(1, right - left), y: Math.round(link.bottom - nav.top)};
+  if (!(nav.width > 0)) return null;
+  return {x: link.left - nav.left, w: Math.max(0, link.right - link.left), y: link.bottom - nav.top, base: nav.width};
 }
 
-const px = n => Number(n.toFixed(2));
-export const indicatorTransform = box => `translate(${px(box.x)}px, ${px(box.y)}px) scaleX(${px(box.w)})`;
+/** The share of the base a width covers: the scaleX() of the mark. */
+export const indicatorScale = (w, base) => w / base;
 
-const sameBox = (a, b) => (!a && !b) || Boolean(a && b && a.x === b.x && a.y === b.y && a.w === b.w);
+const px = n => Number(n.toFixed(3));
+export const indicatorTransform = box => `translate(${px(box.x)}px, ${px(box.y)}px) scaleX(${Number(indicatorScale(box.w, box.base).toFixed(6))})`;
+
+const near = (a, b) => Math.abs(a - b) < 0.001;
+const sameBox = (a, b) => (!a && !b) || Boolean(a && b && near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.base, b.base));
 
 /**
  * The slide from one item to another as sampled keyframes of one transform. The edge facing the target takes `lead` ms
  * and the other edge `trail` ms on the same curve, so the mark stretches and then settles.
+ * Every frame is a share of the nav as it is now (to.base); `from` only gives the place to start from.
  * Null means "do not slide": nothing to slide from, the same place, or an item on another row of a wrapped menu.
  */
 export function indicatorKeyframes(from, to, {lead = MOTION.menuLead, trail = MOTION.menuTrail, ease = MOTION.easeOut, samples = 22} = {}) {
@@ -96,7 +108,7 @@ export function indicatorKeyframes(from, to, {lead = MOTION.menuLead, trail = MO
     const t = (duration * i) / samples;
     const left = edge(from.x, to.x, forward ? trail : lead, t);
     const right = edge(from.x + from.w, to.x + to.w, forward ? lead : trail, t);
-    frames.push({offset: i / samples, transform: indicatorTransform({x: left, w: Math.max(1, right - left), y: to.y})});
+    frames.push({offset: i / samples, transform: indicatorTransform({x: left, w: Math.max(1, right - left), y: to.y, base: to.base})});
   }
   return {frames, duration};
 }

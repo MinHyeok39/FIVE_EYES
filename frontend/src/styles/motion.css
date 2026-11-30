@@ -18,9 +18,12 @@
 }
 
 /* 1) Top menu selection mark: one bar for the whole menu, moved by lib/useMenuIndicator with transform only.
-   Before it has been measured (no data-indicator on the nav) each item keeps its own underline from style.css. */
+   Before it has been measured (no data-indicator on the nav) each item keeps its own underline from style.css.
+   The bar's own box is the nav's full width and scaleX() brings it down to the item (lib/motion indicatorBox). It must
+   not be a 1px box scaled up: at 75% zoom Chrome drew that bar 1/0.75 times too long, as if the 1px box became one
+   whole device pixel before it was scaled. */
 .topbar nav { position: relative; }
-.menu-indicator { position: absolute; top: -2px; left: 0; width: 1px; height: 2px; background: var(--accent); transform-origin: 0 0; visibility: hidden; pointer-events: none; }
+.menu-indicator { position: absolute; top: -2px; left: 0; width: 100%; height: 2px; background: var(--accent); transform-origin: 0 0; visibility: hidden; pointer-events: none; }
 .topbar nav[data-indicator] .menu-indicator { visibility: visible; }
 .topbar nav[data-indicator] a[aria-current=page] { box-shadow: none; }
 
