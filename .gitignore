@@ -1,0 +1,101 @@
+# FIVE_EYES AI 위험도 모델 저장소(SSLC-FiveEyes/AI_Model)
+# 이 폴더(~/fe-ml)에는 학습 데이터, 시험 결과, 요청줄 원문이 함께 있다.
+# 그래서 기본은 전부 막고, 아래 "허용 목록"에 적은 코드·문서·운영 모델 하나만 올린다.
+# 3)의 막을 목록은 허용 목록보다 뒤에 있으므로 허용 폴더 안에서도 우선한다.
+
+# 1) 기본: 전부 막음
+/*
+
+# 2) 허용 목록
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/requirements-extract.txt
+
+!/scripts/
+/scripts/*
+!/scripts/j[2-7]_*.py
+
+!/scorer/
+!/j4_final/
+!/verdict/
+!/artex2/
+!/artex3/
+
+# rt/(채점기 원본 작업 폴더)는 잠긴 원본이라 올리지 않는다. 시험·도구·관찰 코드는 scorer/ 아래 사본으로 올린다.
+# models/는 올리지 않는다. 운영 모델 m3_final.joblib에는 학습 데이터에서 배운 문자 묶음 목록이 들어 있어 sha256만 README에 적는다.
+
+# 3) 허용 폴더 안에서도 막을 것
+## 넣지 않기로 한 코드(팀장 결정 12/2: 원본 sha256만 README에)
+/artex3/ssrf_v2_check.py
+
+## 자격 증명 파일(.env, 토큰·비밀번호·키 파일)
+.env
+.env.*
+*.env
+*token*
+*secret*
+*password*
+*passwd*
+*credential*
+*.key
+*_key
+*_key.*
+*.pem
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+*.lock
+
+## 데이터·임시·결과 폴더
+data/
+tmp/
+reports/
+archive/
+replay/
+dist/
+wheelhouse/
+results/
+out/
+selftest/
+*_result*/
+*_input*/
+
+## Artex 결과, 요청줄 원문이 든 파일(내보낸 로그·표·채점 결과)
+*artex*_result*
+out_*.json
+lines_flags*
+*.csv
+*.tsv
+*.json
+*.jsonl
+*.ndjson
+eve*
+*.spl
+
+## 로그
+*.log
+*.log.*
+logs/
+
+## 가상환경·캐시
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+
+## 모델·큰 파일(운영 모델·후보 모델 모두 넣지 않음)
+*.joblib
+*.pkl
+*.pickle
+*.npy
+*.npz
+*.h5
+*.whl
+*.parquet
+*.zip
+*.tar
+*.tar.*
+*.gz

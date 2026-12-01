@@ -1,0 +1,4 @@
+# Splunk에서 웹 접속 로그를 내려받는 스크립트만 쓰는 패키지다.
+# 대상: scripts/j4_extract.py, j4_final/j4_confirm_extract.py, artex3/extract3_web.py
+# 이 스크립트들은 시스템 Python(/usr/bin/python3, 3.14.4)으로 실행한다. 학습 환경(.venv-ml)에는 requests가 없다.
+requests==2.32.5
