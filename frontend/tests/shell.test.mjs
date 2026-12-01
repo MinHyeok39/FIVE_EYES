@@ -66,7 +66,8 @@ test('opening and folding: the pointer, the keyboard and the logo each open it; 
   assert.deepEqual(run('focus-in', 'navigate'), {open: true, by: 'focus'});
   for (const how of ['hover-in', 'focus-in', 'toggle']) for (const end of ['escape', 'outside']) assert.deepEqual(run(how, end), NAV_CLOSED, `${how} then ${end}`);
   assert.equal(run('hover-out', 'focus-out', 'escape', 'outside', 'navigate', 'something else'), NAV_CLOSED, 'nothing to do while folded');
-  assert.deepEqual([NAV_HOVER_OPEN_MS, NAV_HOVER_CLOSE_MS], [120, 200]);
+  // the page makes room for an open sidebar, so the pointer has to rest on it for 0.15 s; folding waits as it did
+  assert.deepEqual([NAV_HOVER_OPEN_MS, NAV_HOVER_CLOSE_MS], [150, 200]);
 });
 
 test('what the sidebar shows: pinned only where the window allows it, else open or the rail', () => {
@@ -145,9 +146,12 @@ test('the layout: sidebar, top bar and the page, in that order; the page says "p
   assert.match(layout, /const navPin = useNavPin\(\);/);
 });
 
-test('shell.css: the rail, the open plate and the room a pinned sidebar takes; the top band keeps its 64px', () => {
+test('shell.css: the rail, the open plate and the room an open or pinned sidebar takes; the top band keeps its 64px', () => {
   assert.match(rules, /\.console \{ --nav-rail: 56px; --nav-open: 232px; --nav-edge: 12px; padding-left: calc\(var\(--nav-rail\) \+ 2 \* var\(--nav-edge\)\); \}/);
-  assert.match(rules, /\.console\[data-nav="pinned"\] \{ padding-left: calc\(var\(--nav-open\) \+ 2 \* var\(--nav-edge\)\); \}/);
+  // open pushes the page as pinned does (2026-12-01): the same padding, read from the sidebar's own state
+  assert.match(rules, /\.console\[data-nav="pinned"\], \.console:has\(> \.sidebar\[data-nav="open"\]\) \{ padding-left: calc\(var\(--nav-open\) \+ 2 \* var\(--nav-edge\)\); \}/);
+  assert.equal(rules.match(/padding-left: calc\(var\(--nav-open\)/g).length, 1, 'one rule, so the two states cannot differ');
+  assert.ok(!/data-nav="rail"\]\)? \{[^}]*padding-left/.test(rules), 'folded, the page keeps the rail\'s padding');
   assert.match(rules, /\.console > main \{ padding-left: 0; \}/);
   const top = /\.topbar \{([^}]*)\}/.exec(rules)[1];
   assert.match(top, /position: sticky; top: 0; z-index: 5; height: 64px;/);
@@ -156,6 +160,7 @@ test('shell.css: the rail, the open plate and the room a pinned sidebar takes; t
   assert.match(plate, /position: fixed; top: var\(--nav-edge\); bottom: var\(--nav-edge\); left: var\(--nav-edge\); z-index: 6;/);
   assert.match(plate, /width: var\(--nav-rail\);/);
   assert.match(/\.sidebar::before \{([^}]*)\}/.exec(rules)[1], /width: var\(--nav-open\);[^}]*opacity: 0; pointer-events: none;/);
+  assert.ok(!/box-shadow/.test(rules.replace(/\.nav-item\[aria-current=page\] \{[^}]*\}/, '')), 'the plate lies beside the page now, not over it: no shadow, open or pinned');
   assert.match(rules, /\.sidebar\[data-nav="open"\]::before, \.sidebar\[data-nav="pinned"\]::before \{ opacity: 1; pointer-events: auto; \}/);
   assert.match(rules, /\.sidebar\[data-nav="open"\] > \*, \.sidebar\[data-nav="pinned"\] > \* \{ width: calc\(var\(--nav-open\) - 2px\); \}/);
   // above the top band and the title row, below every modal, toast and the entry cover
@@ -170,9 +175,19 @@ test('shell.css: the colors the console already has, no blur, and nothing animat
   assert.ok(!/blur|backdrop-filter|filter\s*:/.test(rules));
   assert.ok(!/animation|transition|@keyframes/.test(rules), 'what moves is in motion.css');
   const colours = new Set(rules.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi));
-  assert.deepEqual([...colours].sort(), ['#000c'], 'only the shadow is a plain value; the grounds are tokens since 2026-12-01');
+  assert.deepEqual([...colours].sort(), [], 'no plain value: the grounds are tokens since 2026-12-01 and the plate\'s shadow is gone');
   for (const token of ['--accent', '--btn-bg', '--panel-border', '--panel-bg', '--text-1', '--text-2', '--sep', '--console-ground', '--surface']) assert.ok(rules.includes(`var(${token})`), token);
   assert.ok(!/font-family|@font-face|@import/.test(rules), 'no new font');
+});
+
+test('motion.css: the page\'s left edge moves over in 0.18 s when the sidebar opens or folds; not at all with reduced motion', () => {
+  assert.equal(MOTION.navPush, 180);
+  assert.match(motion, /--motion-nav-push: 180ms;/);
+  assert.match(motion, /\n\.console \{ transition: padding-left var\(--motion-nav-push\) var\(--motion-ease-out\); \}/);
+  const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*)\}\s*$/.exec(motion)[1];
+  assert.match(reduced, /\.console \{ transition: none; \}/);
+  // the layout's own attribute is still only the pin: opening and folding the sidebar renders nothing of the page again
+  assert.match(read('../src/components/ConsoleLayout.jsx'), /<div className="console" data-nav=\{navPin\.pinned && navPin\.canPin \? 'pinned' : undefined\}>/);
 });
 
 test('motion.css: the open plate and the names come up with opacity and a 6px slide, once; a pinned sidebar and reduced motion do not play it', () => {
@@ -192,6 +207,13 @@ test('the pin is remembered in the browser where that is allowed, and works with
   assert.match(hook, /window\.matchMedia\(`\(min-width: \$\{NAV_PIN_MIN\}px\)`\)/);
   assert.match(hook, /if \(e\.target\.matches\?\.\(':focus-visible'\)\) send\('focus-in'\);/, 'only focus the keyboard brought opens it');
   assert.match(hook, /if \(e\.pointerType !== 'touch'\) later\('hover-in', NAV_HOVER_OPEN_MS\);/);
+  // one timer for both: the pointer leaving before the wait is over takes the pending opening away
+  assert.match(hook, /const later = \(event, ms\) => \{\n    clearTimeout\(timer\.current\);\n    timer\.current = setTimeout\(\(\) => send\(event\), ms\);\n  \};/);
+  assert.match(hook, /if \(e\.pointerType !== 'touch'\) later\('hover-out', NAV_HOVER_CLOSE_MS\);/);
+  assert.equal(hook.match(/setTimeout/g).length, 1);
+  // the keyboard and the logo do not wait
+  assert.match(hook, /send\('focus-in'\);/);
+  assert.match(hook, /const toggle = \(\) => \{\n    clearTimeout\(timer\.current\);\n    send\('toggle'\);\n  \};/);
 });
 
 test('the page beside the rail is 52px narrower, so the console\'s layout widths moved up by 52px; the intro keeps its own', () => {

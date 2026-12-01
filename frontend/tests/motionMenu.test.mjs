@@ -235,7 +235,9 @@ test('the mark is a bar at the menu\'s left edge and moves by transform only', (
   assert.match(shell, /\.sidebar nav \{ position: relative;/, 'the bar is laid out in the nav');
   assert.match(rule, /background: var\(--accent\)/);
   assert.ok(!/transition|animation/.test(rule), 'no CSS transition on the mark: the slide is one transform animation');
-  assert.ok(!/transition[^;]*\b(left|right|top|width|height)\b/.test(css), 'no layout property is animated');
+  // nothing that is laid out is animated, but for the page's left edge beside the sidebar (2026-12-01, tests/shell.test.mjs)
+  const transitions = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/transition\s*:\s*([^;]+);/g)].map(m => m[1]);
+  assert.deepEqual(transitions, ['padding-left var(--motion-nav-push) var(--motion-ease-out)', 'none'], 'no other layout property, and none on the mark');
   // the per-item edge is switched off only once the mark has been measured
   assert.match(css, /\.sidebar nav\[data-indicator\] a\[aria-current=page\] \{ box-shadow: none; \}/);
   assert.match(shell, /\.nav-item\[aria-current=page\] \{[^}]*box-shadow: inset 3px 0 0 var\(--accent\)/);

@@ -1,6 +1,7 @@
 // Console motion (2026-11-30). Durations and curves live in styles/motion.css; MOTION holds the same values for places
 // with no stylesheet to read (tests, server rendering), and tests/motionMenu.test.mjs keeps the two in step.
-// Pure functions first, the few browser helpers at the end. Only transform and opacity ever move.
+// Pure functions first, the few browser helpers at the end. Only transform and opacity ever move, but for the page's
+// left edge beside the sidebar (navPush).
 
 export const MOTION = {
   easeOut: [0.2, 0.8, 0.2, 1],
@@ -9,6 +10,7 @@ export const MOTION = {
   menuLead: 350,
   menuTrail: 550,
   navOpen: 160,
+  navPush: 180,
   routeLeave: 1,   // 0 turns the leaving fade off: screens then change at once and only the entrance plays
   routeExit: 90,
   titleLetter: 180,
@@ -49,6 +51,7 @@ export const MOTION_VARS = {
   menuLead: ['--motion-menu-lead', parseMs],
   menuTrail: ['--motion-menu-trail', parseMs],
   navOpen: ['--motion-nav-open', parseMs],
+  navPush: ['--motion-nav-push', parseMs],
   routeLeave: ['--motion-route-leave', parseNumber],
   routeExit: ['--motion-route-exit', parseMs],
   titleLetter: ['--motion-title-letter', parseMs],

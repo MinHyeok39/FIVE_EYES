@@ -23,8 +23,8 @@ const ICONS = {
 
 /**
  * The console's menu, at the left edge (UI stage 2). Folded it shows the icons in their groups; a count shows as a dot.
- * The pointer resting on it, keyboard focus or a press on the logo opens it over the page with the names, the group
- * titles and the counts; the pin (wide windows only) keeps it open and the page makes room (lib/menu, lib/useNav).
+ * The pointer resting on it, keyboard focus or a press on the logo opens it with the names, the group titles and the
+ * counts, and the page makes room; the pin (wide windows only) keeps it open (lib/menu, lib/useNav).
  * The names are in the page either way, so the links read the same folded or open.
  * `pin` is the layout's {pinned, canPin, toggle}.
  */

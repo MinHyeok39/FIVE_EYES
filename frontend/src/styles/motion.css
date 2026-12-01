@@ -1,6 +1,6 @@
 /* Console motion (2026-11-30). Durations and curves are kept here, in one place; lib/motion.js MOTION holds the same
-   values and tests/motionMenu.test.mjs compares them. Only transform and opacity move, with one exception: the entry
-   cover of section 4. Colors, shapes and layout stay as style.css draws them. */
+   values and tests/motionMenu.test.mjs compares them. Only transform and opacity move, with one exception: the page's
+   left edge when the sidebar opens or folds (section 1). Colors, shapes and layout stay as style.css draws them. */
 :root {
   --motion-ease-out: cubic-bezier(.2, .8, .2, 1);
   --motion-ease-in: cubic-bezier(.4, 0, 1, 1);
@@ -8,6 +8,7 @@
   --motion-menu-lead: 350ms;
   --motion-menu-trail: 550ms;
   --motion-nav-open: 160ms;
+  --motion-nav-push: 180ms;      /* the page's left edge, when the sidebar opens or folds */
   --motion-route-leave: 1;  /* 0 turns the leaving fade off: screens then change at once and only the entrance plays */
   --motion-route-exit: 90ms;     /* the screen being left is gone within 0.1 s */
   --motion-title-letter: 180ms;  /* one letter of the title; the letters start --motion-title-spread apart in all: 0.3 s */
@@ -37,6 +38,10 @@
    a little from the left. Folding is at once. A pinned sidebar does not play it. */
 .sidebar[data-nav="open"]::before, .sidebar[data-nav="open"] .nav-more { animation: nav-in var(--motion-nav-open) var(--motion-ease-out); }
 @keyframes nav-in { from { opacity: 0; transform: translateX(-6px); } }
+/* The page beside the sidebar: its left edge moves to its new place in 0.18 s when the sidebar opens, folds, or is
+   pinned or let go (styles/shell.css has the two paddings). The one thing here that is neither transform nor opacity:
+   the page is laid out at each width on the way, so charts and tables follow it. */
+.console { transition: padding-left var(--motion-nav-push) var(--motion-ease-out); }
 
 /* 2) Screen change, staged entrance (2026-12-01, after the reference stills). <main> carries data-route-motion="enter"
    from the render in which the menu item changed, or the console first mounted, until the entrance is over
@@ -134,4 +139,5 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
   .countup[data-counting] { -webkit-text-fill-color: currentColor; }
   .countup[data-counting]::after { content: none; }
   .sidebar::before, .sidebar .nav-more { animation: none !important; }
+  .console { transition: none; }
 }

@@ -51,7 +51,8 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   // Entrance motion, keyed by the menu item: a ticket's detail, a 60 s refresh or a filter change never replays it.
   const routeKey = menuKey(pathname, ROUTE_MENU) ?? pathname;
   const routeMotion = useRouteMotion(routeKey);
-  // The sidebar's pin: the page makes room only for a pinned sidebar, so only that is the layout's to know (lib/useNav).
+  // The sidebar's pin (lib/useNav). The page makes room for a sidebar that is merely open too, but that is a rule of
+  // styles/shell.css that reads the sidebar's own state: opening and folding it renders nothing of the page again.
   const navPin = useNavPin();
   const eventParams = useMemo(() => {
     const p = new URLSearchParams(search);

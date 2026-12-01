@@ -1,10 +1,12 @@
 /* Console shell (UI stage 2, 2026-12-01): the menu as a sidebar at the left edge, and the bar above the page.
    Folded, the sidebar is a 56px rail of icons. Opened (pointer, keyboard focus or the logo) a wider plate comes up
-   over the page; pinned, it stays open and the page makes room (lib/menu navMode, lib/useNav).
+   and the page makes room for it; pinned, it stays open (lib/menu navMode, lib/useNav).
    Colors are the tokens the console already has. Nothing is blurred. What moves is in styles/motion.css: the selection
-   mark and the plate's coming up, transform and opacity only. Widths change in one step, not as an animation. */
+   mark, the plate's coming up and the page's left edge moving over. */
 .console { --nav-rail: 56px; --nav-open: 232px; --nav-edge: 12px; padding-left: calc(var(--nav-rail) + 2 * var(--nav-edge)); }
-.console[data-nav="pinned"] { padding-left: calc(var(--nav-open) + 2 * var(--nav-edge)); }
+/* The page makes room whenever the names show: pinned (the layout says so), and since 2026-12-01 while the sidebar is
+   open too (the sidebar says so itself), so the plate never lies over the page and needs no shadow. */
+.console[data-nav="pinned"], .console:has(> .sidebar[data-nav="open"]) { padding-left: calc(var(--nav-open) + 2 * var(--nav-edge)); }
 .console > main { padding-left: 0; }
 /* The rail takes 52px of the page's width (80px on the left where the gutter was 28px). The window widths at which the
    console's layouts change (style.css) moved up by those 52px, so every layout gets the page width it was made for:
@@ -26,9 +28,8 @@
    outside the menu's box, and they are in the page for a screen reader either way.
    The rail lets the ground through like a panel (2026-12-01); the wide plate stays opaque. */
 .sidebar { position: fixed; top: var(--nav-edge); bottom: var(--nav-edge); left: var(--nav-edge); z-index: 6; display: flex; flex-direction: column; width: var(--nav-rail); padding: 4px 0 8px; border: 1px solid var(--panel-border); border-radius: 12px; background: var(--panel-bg); }
-.sidebar::before { content: ''; position: absolute; top: -1px; bottom: -1px; left: -1px; z-index: -1; box-sizing: border-box; width: var(--nav-open); border: 1px solid var(--panel-border); border-radius: 12px; background: var(--surface); box-shadow: 8px 0 24px #000c; opacity: 0; pointer-events: none; }
+.sidebar::before { content: ''; position: absolute; top: -1px; bottom: -1px; left: -1px; z-index: -1; box-sizing: border-box; width: var(--nav-open); border: 1px solid var(--panel-border); border-radius: 12px; background: var(--surface); opacity: 0; pointer-events: none; }
 .sidebar[data-nav="open"]::before, .sidebar[data-nav="pinned"]::before { opacity: 1; pointer-events: auto; }
-.sidebar[data-nav="pinned"]::before { box-shadow: none; }
 .sidebar > * { flex: none; width: calc(var(--nav-rail) - 2px); }
 .sidebar[data-nav="open"] > *, .sidebar[data-nav="pinned"] > * { width: calc(var(--nav-open) - 2px); }
 

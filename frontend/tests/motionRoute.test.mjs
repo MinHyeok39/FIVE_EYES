@@ -150,7 +150,10 @@ test('motion.css: only transform and opacity move, and nothing is added to style
   // the entry cover (a gradient radius, decision D11) was the one exception until it was taken out on 2026-12-01
   assert.deepEqual(exceptions, []);
   assert.ok(!/@property|enter-fx|--enter-/.test(css), 'nothing of the entry cover is left');
-  assert.ok(!/transition\s*:/.test(rules), 'no CSS transition in motion.css');
+  // one CSS transition, and it is the one property here that is neither transform nor opacity: the page's left edge
+  // beside the sidebar (2026-12-01). Reduced motion takes it away.
+  assert.deepEqual(rules.match(/[^{}]*\{[^{}]*transition\s*:[^{}]*\}/g).map(rule => rule.trim()),
+    ['.console { transition: padding-left var(--motion-nav-push) var(--motion-ease-out); }', '.console { transition: none; }']);
   const common = read('../src/style.css');
   for (const word of ['route-motion', 'route-leaving', 'view-transition']) assert.ok(!common.includes(word), `style.css: ${word}`);
 });

@@ -46,11 +46,13 @@ export function crumbsOf(pathname, menu = MENU) {
 
 // ── Sidebar: folded to icons, opened over the page, or pinned open beside it ───────────────────────────────────────
 // `open` is the temporary opening: by the pointer resting on it, by keyboard focus, or by a press on the logo.
-// A pinned sidebar stays open and the page makes room; that is allowed only in a window wide enough (NAV_PIN_MIN).
+// The page makes room for an open sidebar (styles/shell.css), so the pointer must rest on it for NAV_HOVER_OPEN_MS
+// first: passing over it on the way elsewhere moves nothing. The keyboard and the logo open it at once.
+// A pinned sidebar stays open; that is allowed only in a window wide enough (NAV_PIN_MIN).
 
 /** From this window width (CSS px) the sidebar may be pinned: the page beside it is then still as wide as its widest layout expects. */
 export const NAV_PIN_MIN = 1828;
-export const NAV_HOVER_OPEN_MS = 120;
+export const NAV_HOVER_OPEN_MS = 150;
 export const NAV_HOVER_CLOSE_MS = 200;
 export const NAV_CLOSED = {open: false, by: null};
 
