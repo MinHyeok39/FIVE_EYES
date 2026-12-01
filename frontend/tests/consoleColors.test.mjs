@@ -165,6 +165,32 @@ test('the faintest text color is raised on the console only: 4.5:1 or more over 
   // what it replaced: 4.27 on the old panel over black, 3.55 on the leftmost box now
   near(contrast(old, lay([3, 7, 11, 0xd9 / 255], [0, 0, 0])), 4.27);
   near(contrast(old, filled(80, 0.54 * 1080, 1920, 1080)), 3.55);
-  // charts' axis labels are a chart color (lib/format CHART.tick), not this token: untouched
-  assert.match(read('../src/lib/format.js'), /tick: '#64748B'/);
+});
+
+test('chart axis labels take the raised color on the console only; the series and meaning colors and the intro\'s own rule are untouched', () => {
+  assert.match(styleCss, /\n\.console \.recharts-cartesian-axis-tick-value \{ fill: var\(--text-3\); \}/);
+  assert.match(consoleRule, /--text-3: #8b9aab;/, 'so the labels are #8b9aab, one value in one place');
+  const all = styleCss + shellCss + bare(read('../src/styles/mdr.css')) + bare(read('../src/styles/tickets.css')) + bare(read('../src/styles/login.css'));
+  assert.deepEqual(all.match(/[^{}]*recharts[^{}]*\{[^{}]*\}/g).map(rule => rule.trim()),
+    ['.console .recharts-cartesian-axis-tick-value { fill: var(--text-3); }', '.intro .recharts-cartesian-axis-tick-value { fill: var(--hud-tick); }'], 'one rule for the console, the intro\'s as it was, none for the login screen');
+  // the charts are shared with the intro and write their colors as attributes: those values are what they were
+  const format = read('../src/lib/format.js');
+  assert.match(format, /CHART = \{snort: '#3FA7B5', suricata: '#E2A23B', apache: '#B5653A', pass: '#8B6FB0', block: '#E07B39', other: '#64748B', tick: '#64748B', grid: '#1E293B'\}/);
+  assert.match(format, /VERDICT_COLORS = \{Drop: '#F43F5E', wDrop: '#E2A23B', alert: '#64748B'\}/);
+  assert.match(format, /SEVERITY_COLORS = \{Critical: '#F43F5E', High: '#E07B39', Medium: '#FACC15', Low: '#64748B'\}/);
+  assert.match(read('../src/components/Charts.jsx'), /const tick = \{fill: CHART\.tick, fontSize: 11\};/);
+  // 11px labels are small text: 4.5:1. Over the left glow, on the leftmost box (1920 by 1080): 5.89 at its edge, 5.92
+  // where its content begins; 3.55 and 3.58 with the attribute's own color. In a window up to 3840px wide, 5.8 or more.
+  const label = hex(/--text-3: (#[0-9a-f]{6});/.exec(consoleRule)[1]), was = hex('#64748b');
+  const near = (value, expected) => assert.ok(Math.abs(value - expected) < 0.006, `${value.toFixed(3)} is not ${expected}`);
+  const box = (x, w) => filled(x, 0.54 * w * 9 / 16, w, w * 9 / 16);
+  near(contrast(label, box(80, 1920)), 5.89);
+  near(contrast(label, box(101, 1920)), 5.92);
+  near(contrast(label, box(960, 1920)), 6.95);
+  near(contrast(was, box(80, 1920)), 3.55);
+  near(contrast(was, box(101, 1920)), 3.58);
+  near(contrast(was, box(960, 1920)), 4.20);
+  for (const w of [1280, 1415, 1920, 2560, 3840]) for (const x of [80, 101, 256]) assert.ok(contrast(label, box(x, w)) >= 5.8, `${x}px in a ${w}px window: ${contrast(label, box(x, w)).toFixed(2)}`);
+  // inside a modal the charts stand on the opaque plate: far above the line
+  assert.ok(contrast(label, hex(tokens['--surface'])) >= 6.9);
 });

@@ -100,6 +100,10 @@ main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0
 .two-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; }
 .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 15px; font-size: 12px; color: var(--text-2); }
 .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; }
+/* Chart axis labels on the console (2026-12-01): the raised faint text color, like the other small grey text over the
+   ground. recharts writes the fill as an attribute (lib/format CHART.tick, the charts are the intro's too), which a
+   CSS rule outranks; the intro has its own rule. Series and meaning colors are not touched. */
+.console .recharts-cartesian-axis-tick-value { fill: var(--text-3); }
 .action-counts { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 10px; margin: 5px 0 17px; font-size: 12px; color: var(--text-2); }
 .action-counts b { display: block; margin-top: 4px; color: var(--text-1); font-family: var(--font-mono); font-size: 20px; font-weight: 500; }
 .empty { padding: 25px; color: var(--text-2); font-size: 13px; text-align: center; }
