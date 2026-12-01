@@ -1,7 +1,6 @@
 /**
  * The intro's URL keys: ?map=globe|flat keeps the attack map view (like the console filters), ?trend=1h|24h|7d the period
- * of the two trend charts (10-7), ?perf=1 shows the load test, ?transition=1 previews the entry effect of the console
- * button (lib/transition; the key goes away once the effect is settled). None of them goes to the console.
+ * of the two trend charts (10-7), ?perf=1 shows the load test. None of them goes to the console.
  */
 export const MAP_VIEWS = ['globe', 'flat'];
 // The trend charts' periods: the console's /api/timeseries ranges, so the buckets follow the console's rule.
@@ -48,7 +47,7 @@ export function trendFix(search) {
 /** The intro-only keys leave when going to the console. */
 export function withoutIntroKeys(search) {
   const p = new URLSearchParams(search);
-  for (const key of ['map', 'perf', 'trend', 'transition']) p.delete(key);
+  for (const key of ['map', 'perf', 'trend']) p.delete(key);
   const rest = p.toString();
   return rest ? '?' + rest : '';
 }
@@ -57,7 +56,3 @@ export function perfOn(search) {
   return new URLSearchParams(search).get('perf') === '1';
 }
 
-/** The entry effect preview: on only with transition=1. */
-export function transitionOn(search) {
-  return new URLSearchParams(search).get('transition') === '1';
-}

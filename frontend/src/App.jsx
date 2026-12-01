@@ -4,7 +4,6 @@ import AlertCenter from './components/AlertCenter';
 import ConsoleLayout from './components/ConsoleLayout';
 import ErrorBoundary from './components/ErrorBoundary';
 import Login from './components/Login';
-import TransitionOverlay from './components/TransitionOverlay';
 import {navigate, useLocation} from './lib/router';
 
 const IntroPage = lazy(() => import('./pages/IntroPage'));
@@ -38,14 +37,10 @@ export default function App() {
   if (pathname === '/') return null;
   // Real-time alerts on every signed-in screen (stage 4): one list and one poll shared by the intro and the console.
   return (
-    <>
-      <AlertCenter auth={auth} pathname={pathname}>
-        {pathname === '/intro'
-          ? <ErrorBoundary><Suspense fallback={null}><IntroPage auth={auth} search={search} /></Suspense></ErrorBoundary>
-          : <ConsoleLayout auth={auth} username={username} pathname={pathname} search={search} onLogout={() => setAuth('')} />}
-      </AlertCenter>
-      {/* The intro → console entry cover: outside the route outlet, so it stays through the swap (lib/transition). */}
-      <TransitionOverlay />
-    </>
+    <AlertCenter auth={auth} pathname={pathname}>
+      {pathname === '/intro'
+        ? <ErrorBoundary><Suspense fallback={null}><IntroPage auth={auth} search={search} /></Suspense></ErrorBoundary>
+        : <ConsoleLayout auth={auth} username={username} pathname={pathname} search={search} onLogout={() => setAuth('')} />}
+    </AlertCenter>
   );
 }

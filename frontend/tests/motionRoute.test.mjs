@@ -108,8 +108,9 @@ test('motion.css: only transform and opacity move, and nothing is added to style
     if (props.every(p => p === 'opacity' || p === 'transform')) continue;
     exceptions.push(`${name}: ${props.join(', ')}`);
   }
-  // decision D11: the one exception is the entry cover's radius, a registered number (tests/motionEnter.test.mjs)
-  assert.deepEqual(exceptions, ['enter-open: --enter-p']);
+  // the entry cover (a gradient radius, decision D11) was the one exception until it was taken out on 2026-12-01
+  assert.deepEqual(exceptions, []);
+  assert.ok(!/@property|enter-fx|--enter-/.test(css), 'nothing of the entry cover is left');
   assert.ok(!/transition\s*:/.test(rules), 'no CSS transition in motion.css');
   const common = read('../src/style.css');
   for (const word of ['route-motion', 'route-leaving', 'view-transition']) assert.ok(!common.includes(word), `style.css: ${word}`);

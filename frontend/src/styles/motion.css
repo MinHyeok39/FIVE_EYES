@@ -15,7 +15,6 @@
   --motion-route-shift: 6px;
   --motion-count-first: 600ms;
   --motion-count-update: 300ms;
-  --motion-enter: 800ms;
 }
 
 /* 1) Sidebar selection mark: one bar for the whole menu, at its left edge, moved by lib/useMenuIndicator with
@@ -102,24 +101,11 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 .countup[data-counting] { display: inline-block; position: relative; -webkit-text-fill-color: transparent; }
 .countup[data-counting]::after { content: attr(data-shown); content: attr(data-shown) / ""; position: absolute; top: 0; left: 0; min-width: 100%; text-align: inherit; white-space: nowrap; -webkit-text-fill-color: currentColor; pointer-events: none; }
 
-/* 4) Intro → console entry (components/TransitionOverlay, lib/transition). The console is already mounted underneath.
-   A cover in the page color opens as a circle from the pressed button (--enter-x, --enter-y) to the far corner of the
-   window (--enter-end), with a 2px accent edge. This is the one exception to "only transform and opacity move"
-   (decision D11): the radius of a gradient grows through a registered number, which repaints the cover for
-   --motion-enter, once, and lays nothing out. Where a number cannot be registered the cover fades instead (data-fx="fade"). */
-@property --enter-p { syntax: '<number>'; inherits: false; initial-value: 0; }
-.enter-fx { position: fixed; inset: 0; z-index: 1000; }
-.enter-fx[data-fx="ring"] { background: radial-gradient(circle at var(--enter-x, 50%) var(--enter-y, 50%), transparent calc(var(--enter-p) * var(--enter-end, 150vmax) - 3px), var(--accent) calc(var(--enter-p) * var(--enter-end, 150vmax) - 2px), var(--accent) calc(var(--enter-p) * var(--enter-end, 150vmax)), var(--bg) calc(var(--enter-p) * var(--enter-end, 150vmax) + 1px)); animation: enter-open var(--motion-enter) var(--motion-ease-in-out) both; }
-.enter-fx[data-fx="fade"] { background: var(--bg); animation: enter-fade var(--motion-enter) var(--motion-ease-in) both; }
-@keyframes enter-open { to { --enter-p: 1; } }
-@keyframes enter-fade { to { opacity: 0; } }
-
 /* Reduced motion: nothing above is started from script (lib/motion reducedMotion); this switches the rules off as well. */
 @media (prefers-reduced-motion: reduce) {
   main[data-route-motion] .console-head h1, main[data-route-motion] > * { animation: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   .countup[data-counting] { -webkit-text-fill-color: currentColor; }
   .countup[data-counting]::after { content: none; }
-  .enter-fx { display: none; }
   .sidebar::before, .sidebar .nav-more { animation: none !important; }
 }

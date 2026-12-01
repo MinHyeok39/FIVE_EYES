@@ -1,7 +1,6 @@
 // Console motion (2026-11-30). Durations and curves live in styles/motion.css; MOTION holds the same values for places
 // with no stylesheet to read (tests, server rendering), and tests/motionMenu.test.mjs keeps the two in step.
-// Pure functions first, the few browser helpers at the end. Only transform and opacity ever move; the one exception is
-// the entry cover of lib/transition (a gradient radius, decision D11).
+// Pure functions first, the few browser helpers at the end. Only transform and opacity ever move.
 
 export const MOTION = {
   easeOut: [0.2, 0.8, 0.2, 1],
@@ -17,7 +16,6 @@ export const MOTION = {
   routeShift: 6,
   countFirst: 600,
   countUpdate: 300,
-  enter: 800,
 };
 
 /** '350ms' or '.35s' as milliseconds; null when it is neither. */
@@ -51,7 +49,6 @@ export const MOTION_VARS = {
   routeShift: ['--motion-route-shift', parsePx],
   countFirst: ['--motion-count-first', parseMs],
   countUpdate: ['--motion-count-update', parseMs],
-  enter: ['--motion-enter', parseMs],
 };
 
 /** CSS cubic-bezier(x1, y1, x2, y2) as a function of progress 0..1. */
