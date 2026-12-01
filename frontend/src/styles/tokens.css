@@ -5,6 +5,7 @@
   --panel-border: #1f5f73;
   --radius: 3px;
   --radius-panel: var(--radius);
+  --radius-card: var(--radius);
   --text-1: #f1f5f9;
   --text-2: #94a3b8;
   --text-3: #64748b;
@@ -21,7 +22,8 @@
      nothing looks different; a skin (styles/skin.css) can now change them in one place.
      surface: opaque plates over the page (modal, toast, menus, sidebar); surface-raised: alert toast and its error;
      well: grounds sunk into a panel (inputs, the path map); line: borders inside a panel; track: the empty part of a bar.
-     radius-panel is the corner of panel-sized boxes, radius the corner of controls: one value until a skin splits them. */
+     radius-panel is the corner of panel-sized boxes, radius-card of the boxes inside a panel, radius of controls: one
+     value until a skin splits them. */
   --surface: #03070b;
   --surface-raised: #05090f;
   --well: #000;
