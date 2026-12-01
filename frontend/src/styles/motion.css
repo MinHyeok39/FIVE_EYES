@@ -38,8 +38,9 @@
    a little from the left. Folding is at once. A pinned sidebar does not play it. */
 .sidebar[data-nav="open"]::before, .sidebar[data-nav="open"] .nav-more { animation: nav-in var(--motion-nav-open) var(--motion-ease-out); }
 @keyframes nav-in { from { opacity: 0; transform: translateX(-6px); } }
-/* The page beside the sidebar: its left edge moves to its new place in 0.18 s when the sidebar opens, folds, or is
-   pinned or let go (styles/shell.css has the two paddings). The one thing here that is neither transform nor opacity:
+/* The page beside the sidebar: its left edge moves to its new place in 0.18 s when the sidebar opens or folds (in a
+   window wide enough for the page to make room), or is pinned or let go (styles/shell.css has the paddings). The one
+   thing here that is neither transform nor opacity:
    the page is laid out at each width on the way, so charts and tables follow it. */
 .console { transition: padding-left var(--motion-nav-push) var(--motion-ease-out); }
 

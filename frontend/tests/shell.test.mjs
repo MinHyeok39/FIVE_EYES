@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {AI_MENU, MENU, MENU_GROUPS, NAV_CLOSED, NAV_HOVER_CLOSE_MS, NAV_HOVER_OPEN_MS, NAV_PIN_MIN, crumbsOf, menuGroups, navMode, navStep} from '../src/lib/menu.js';
+import {AI_MENU, MENU, MENU_GROUPS, NAV_CLOSED, NAV_HOVER_CLOSE_MS, NAV_HOVER_OPEN_MS, NAV_PIN_MIN, NAV_PUSH_MIN, crumbsOf, menuGroups, navMode, navStep} from '../src/lib/menu.js';
 import {MOTION} from '../src/lib/motion.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -148,9 +148,17 @@ test('the layout: sidebar, top bar and the page, in that order; the page says "p
 
 test('shell.css: the rail, the open plate and the room an open or pinned sidebar takes; the top band keeps its 64px', () => {
   assert.match(rules, /\.console \{ --nav-rail: 56px; --nav-open: 232px; --nav-edge: 12px; padding-left: calc\(var\(--nav-rail\) \+ 2 \* var\(--nav-edge\)\); \}/);
-  // open pushes the page as pinned does (2026-12-01): the same padding, read from the sidebar's own state
-  assert.match(rules, /\.console\[data-nav="pinned"\], \.console:has\(> \.sidebar\[data-nav="open"\]\) \{ padding-left: calc\(var\(--nav-open\) \+ 2 \* var\(--nav-edge\)\); \}/);
-  assert.equal(rules.match(/padding-left: calc\(var\(--nav-open\)/g).length, 1, 'one rule, so the two states cannot differ');
+  assert.match(rules, /\.console\[data-nav="pinned"\] \{ padding-left: calc\(var\(--nav-open\) \+ 2 \* var\(--nav-edge\)\); \}/);
+  // open pushes the page as pinned does (2026-12-01), read from the sidebar's own state, but only in a window where five
+  // KPI cards still fit in a row beside the open sidebar; narrower, the plate lies over the page as it did, with its shadow
+  assert.equal(NAV_PUSH_MIN, 1415);
+  assert.equal(NAV_PUSH_MIN, 5 * 212 + 4 * 14 + (232 + 2 * 12) + 28 + 15, 'five cards and four gaps, the open sidebar with its edges, the right gutter, a scrollbar');
+  const wide = new RegExp(`@media \\(min-width: ${NAV_PUSH_MIN}px\\) \\{\\s*\\.console:has\\(> \\.sidebar\\[data-nav="open"\\]\\) \\{ padding-left: calc\\(var\\(--nav-open\\) \\+ 2 \\* var\\(--nav-edge\\)\\); \\}\\s*\\.sidebar\\[data-nav="open"\\]::before \\{ box-shadow: none; \\}\\s*\\}`);
+  assert.match(rules, wide);
+  assert.equal(rules.match(/padding-left: calc\(var\(--nav-open\) \+ 2 \* var\(--nav-edge\)\);/g).length, 2, 'the same padding in both rules');
+  assert.equal(rules.match(/:has\(/g).length, 1, 'outside that width nothing moves the page for an open sidebar');
+  assert.ok(rules.indexOf('.sidebar[data-nav="open"]::before { box-shadow: 8px 0 24px #000c; }') > 0, 'over the page, the plate has the shadow it had');
+  assert.ok(rules.indexOf('.sidebar[data-nav="open"]::before { box-shadow: 8px 0 24px #000c; }') < rules.search(wide), 'and the wide window\'s rule comes after it');
   assert.ok(!/data-nav="rail"\]\)? \{[^}]*padding-left/.test(rules), 'folded, the page keeps the rail\'s padding');
   assert.match(rules, /\.console > main \{ padding-left: 0; \}/);
   const top = /\.topbar \{([^}]*)\}/.exec(rules)[1];
@@ -160,7 +168,9 @@ test('shell.css: the rail, the open plate and the room an open or pinned sidebar
   assert.match(plate, /position: fixed; top: var\(--nav-edge\); bottom: var\(--nav-edge\); left: var\(--nav-edge\); z-index: 6;/);
   assert.match(plate, /width: var\(--nav-rail\);/);
   assert.match(/\.sidebar::before \{([^}]*)\}/.exec(rules)[1], /width: var\(--nav-open\);[^}]*opacity: 0; pointer-events: none;/);
-  assert.ok(!/box-shadow/.test(rules.replace(/\.nav-item\[aria-current=page\] \{[^}]*\}/, '')), 'the plate lies beside the page now, not over it: no shadow, open or pinned');
+  assert.ok(!/box-shadow/.test(/\.sidebar::before \{([^}]*)\}/.exec(rules)[1]), 'a pinned plate lies beside the page: no shadow of its own');
+  assert.deepEqual(rules.match(/[^{}]*\{[^{}]*box-shadow[^{}]*\}/g).map(rule => rule.trim().replace(/ \{.*$/s, '')),
+    ['.sidebar[data-nav="open"]::before', '.sidebar[data-nav="open"]::before', '.nav-item[aria-current=page]']);
   assert.match(rules, /\.sidebar\[data-nav="open"\]::before, \.sidebar\[data-nav="pinned"\]::before \{ opacity: 1; pointer-events: auto; \}/);
   assert.match(rules, /\.sidebar\[data-nav="open"\] > \*, \.sidebar\[data-nav="pinned"\] > \* \{ width: calc\(var\(--nav-open\) - 2px\); \}/);
   // above the top band and the title row, below every modal, toast and the entry cover
@@ -175,7 +185,7 @@ test('shell.css: the colors the console already has, no blur, and nothing animat
   assert.ok(!/blur|backdrop-filter|filter\s*:/.test(rules));
   assert.ok(!/animation|transition|@keyframes/.test(rules), 'what moves is in motion.css');
   const colours = new Set(rules.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi));
-  assert.deepEqual([...colours].sort(), [], 'no plain value: the grounds are tokens since 2026-12-01 and the plate\'s shadow is gone');
+  assert.deepEqual([...colours].sort(), ['#000c'], 'only the shadow is a plain value; the grounds are tokens since 2026-12-01');
   for (const token of ['--accent', '--btn-bg', '--panel-border', '--panel-bg', '--text-1', '--text-2', '--sep', '--console-ground', '--surface']) assert.ok(rules.includes(`var(${token})`), token);
   assert.ok(!/font-family|@font-face|@import/.test(rules), 'no new font');
 });
@@ -223,7 +233,7 @@ test('the page beside the rail is 52px narrower, so the console\'s layout widths
   const widths = text => [...text.matchAll(/@media \((max|min)-width: (\d+)px\)/g)].map(m => `${m[1]} ${m[2]}`);
   // 900, 1100 (twice), 1180, 1379, 1439, 1599 and 1600 before the sidebar: each plus 52
   assert.deepEqual(widths(consoleCss), ['max 1152', 'max 1431', 'max 1152', 'max 952', 'max 1491', 'max 1232', 'min 1652', 'max 1651']);
-  assert.deepEqual(widths(shell), ['max 1152', `min ${NAV_PIN_MIN}`]);
+  assert.deepEqual(widths(shell), ['max 1152', `min ${NAV_PUSH_MIN}`, `min ${NAV_PIN_MIN}`]);
   const rail = 56 + 2 * 12, gutter = 28;
   assert.equal(rail - gutter, 52, 'what the rail takes from the page: 80px on the left where the gutter was 28px');
   // the intro block is not the console's: its three size steps are what they were

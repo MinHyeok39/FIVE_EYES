@@ -36,14 +36,18 @@ input, select { min-height: 32px; padding: 0 8px; border: 1px solid var(--sep); 
    them. It is the console's own: the intro and the login screen keep the plain black of the document. The two bands
    that stay at the top (.topbar in styles/shell.css, .console-head) carry the same ground, fixed the same way, so what
    scrolls under them is hidden and no seam shows. Panels let it through: --panel-bg is 62% here, and only here (the
-   login screen's error box uses the token too and keeps the value of styles/tokens.css). Nothing is blurred. */
+   login screen's error box uses the token too and keeps the value of styles/tokens.css). Nothing is blurred.
+   The left glow is 92% at its centre, not full: with that, Drop red stays at 4.5:1 or more on the folded sidebar and
+   on the leftmost box in a window up to 2560px wide. The faintest text color is raised here for the same ground
+   (5.7:1 or more where the old one fell to 3.5:1); the intro has its own and the login screen keeps the token's. */
 .console {
   --console-ground:
-    radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed,
+    radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185 / .92) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed,
     radial-gradient(ellipse 55vw 75vh at 100% 40%, rgb(8 58 112 / .95) 0%, rgb(6 54 98 / .5) 50%, rgb(6 54 98 / 0) 100%) fixed,
     radial-gradient(ellipse 30vw 22vh at 55% 100%, rgb(14 44 48 / .75) 0%, rgb(14 44 48 / 0) 100%) fixed,
     #000a14;
   --panel-bg: rgb(3 7 11 / .62);
+  --text-3: #8b9aab;
   min-height: 100vh; background: var(--console-ground);
 }
 main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0 var(--gutter) 40px; }

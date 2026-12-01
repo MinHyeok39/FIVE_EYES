@@ -59,7 +59,8 @@ const styleCss = bare(read('../src/style.css')), shellCss = bare(read('../src/st
 const consoleRule = /(?:^|\n)\.console \{([^}]*)\}/.exec(styleCss)[1];
 const groundText = /--console-ground:\s*([^;]+);/.exec(consoleRule)[1].replace(/\s+/g, ' ').trim();
 const LAYERS = [
-  'radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed',
+  // the left glow: 92% at its centre, lowered from full so that Drop red holds 4.5:1 on the folded sidebar (2026-12-01)
+  'radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185 / .92) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed',
   'radial-gradient(ellipse 55vw 75vh at 100% 40%, rgb(8 58 112 / .95) 0%, rgb(6 54 98 / .5) 50%, rgb(6 54 98 / 0) 100%) fixed',
   'radial-gradient(ellipse 30vw 22vh at 55% 100%, rgb(14 44 48 / .75) 0%, rgb(14 44 48 / 0) 100%) fixed',
   '#000a14',
@@ -116,31 +117,54 @@ const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort(
 const fill = colorOf(/--panel-bg: ([^;]+);/.exec(consoleRule)[1]);
 const filled = (x, y, w, h) => lay(fill, groundAt(x, y, w, h));
 
-test('Drop red over the ground (calculated, a 1920 by 1080 window): 4.51 to 5.44 on a box; 4.40 to 4.49 on the folded sidebar where the left glow is strongest', () => {
-  const red = hex(tokens['--danger']), w = 1920, h = 1080, row = 0.54 * h;   // the left glow is centred on the window's left edge at 54% of its height
-  assert.equal(tokens['--danger'], '#f43f5e');
+test('Drop red over the ground (calculated): 4.5:1 or more on the folded sidebar and on every box, in a window up to 2560px wide', () => {
+  const red = hex(tokens['--danger']);
+  assert.equal(tokens['--danger'], '#f43f5e', 'the meaning color is not what was changed: the left glow was');
   const near = (value, expected) => assert.ok(Math.abs(value - expected) < 0.006, `${value.toFixed(3)} is not ${expected}`);
-  // a box begins 80px in (the rail's 56px and 12px on each side of it): its left edge on that row is the brightest a box gets
-  const boxEdge = contrast(red, filled(80, row, w, h));
-  near(boxEdge, 4.51);
-  assert.ok(boxEdge >= 4.5);
-  near(contrast(red, filled(101, row, w, h)), 4.55);           // where a box's text begins (1px border, 20px padding)
-  near(contrast(red, filled(w / 2, row, w, h)), 5.44);         // the middle of the window: no glow under it
-  near(contrast(red, filled(w - 28, 0.4 * h, w, h)), 4.82);    // the right glow at its strongest
-  for (const width of [1280, 1440, 1920]) assert.ok(contrast(red, filled(80, 0.54 * width * 9 / 16, width, width * 9 / 16)) >= 4.5, `box edge at ${width}`);
-  // wider windows put the same 80px nearer the glow's centre: 4.48 at 2560, 4.45 at 3840, at the edge only
-  near(contrast(red, filled(80, 0.54 * 1440, 2560, 1440)), 4.48);
-  near(contrast(red, filled(80, 0.54 * 2160, 3840, 2160)), 4.45);
-  // the folded sidebar (12px to 68px): under 4.5 on that row. It shows no Drop red: its text is --text-1 and --text-2.
-  near(contrast(red, filled(12, row, w, h)), 4.40);
-  near(contrast(red, filled(68, row, w, h)), 4.49);
-  for (const name of ['--text-1', '--text-2', '--accent']) assert.ok(contrast(hex(tokens[name]), filled(12, row, w, h)) >= 4.5, `${name} on the sidebar`);
-  // the other colors on a box at its brightest: the oranges and every text color but the faintest hold 4.5
-  for (const [name, text] of Object.entries({'block orange': '#e07b39', 'warning orange': '#e2a23b', '--text-1': tokens['--text-1'], '--text-2': tokens['--text-2'], '--num': tokens['--num'], '--accent': tokens['--accent']})) {
-    assert.ok(contrast(hex(text), filled(80, row, w, h)) >= 4.5, `${name} on a box`);
+  // the left glow is centred on the window's left edge at 54% of its height: that row is the brightest
+  const on = (x, w, h = w * 9 / 16) => contrast(red, filled(x, 0.54 * h, w, h));
+  // the folded sidebar is 12px to 68px from the left edge; a box begins at 80px (the rail's 56px and 12px on each side)
+  for (const w of [1280, 1415, 1920, 2560]) {
+    for (const x of [12, 40, 68]) assert.ok(on(x, w) >= 4.5, `the sidebar at ${x}px in a ${w}px window: ${on(x, w).toFixed(3)}`);
+    assert.ok(on(80, w) >= 4.5, `the leftmost box's edge in a ${w}px window: ${on(80, w).toFixed(3)}`);
   }
-  // --text-3 was under 4.5 on the old panel too (4.27 on black); over the left glow it is 3.48, 4.20 in the middle
-  near(contrast(hex(tokens['--text-3']), lay([3, 7, 11, 0xd9 / 255], [0, 0, 0])), 4.27);
-  near(contrast(hex(tokens['--text-3']), filled(80, row, w, h)), 3.48);
-  near(contrast(hex(tokens['--text-3']), filled(w / 2, row, w, h)), 4.20);
+  // the reported values. 1920 by 1080:
+  near(on(12, 1920), 4.51);                                    // sidebar, left edge (4.40 with the glow at full)
+  near(on(68, 1920), 4.59);                                    // sidebar, right edge (4.49)
+  near(on(80, 1920), 4.61);                                    // the leftmost box's left edge (4.51)
+  near(on(960, 1920), 5.44);                                   // the middle of the window: no glow under it
+  near(contrast(red, filled(1920 - 28, 0.4 * 1080, 1920, 1080)), 4.82);   // the right glow at its strongest
+  // 2560 by 1440: the same pixels are nearer the glow's centre
+  near(on(12, 2560), 4.50);
+  near(on(80, 2560), 4.58);                                    // (4.48)
+  // wider still it is at the line: 4.50 on the sidebar's left edge and 4.55 on the box in a 3840px window
+  near(on(12, 3840), 4.50);
+  near(on(80, 3840), 4.55);
+  // the other colors where a box is brightest: the oranges and every text color hold 4.5
+  const edge = filled(80, 0.54 * 1080, 1920, 1080);
+  for (const [name, text] of Object.entries({'block orange': '#e07b39', 'warning orange': '#e2a23b', '--text-1': tokens['--text-1'], '--text-2': tokens['--text-2'], '--num': tokens['--num'], '--accent': tokens['--accent']})) {
+    assert.ok(contrast(hex(text), edge) >= 4.5, `${name} on a box`);
+  }
+  for (const name of ['--text-1', '--text-2', '--accent']) assert.ok(contrast(hex(tokens[name]), filled(12, 0.54 * 1080, 1920, 1080)) >= 4.5, `${name} on the sidebar`);
+});
+
+test('the faintest text color is raised on the console only: 4.5:1 or more over the left glow, where the token\'s value fell to 3.5', () => {
+  assert.match(consoleRule, /--text-3: #8b9aab;/);
+  assert.equal(tokens['--text-3'], '#64748b', 'the token keeps its value: the login screen and the document are as they were');
+  assert.equal((styleCss + shellCss + bare(read('../src/styles/mdr.css')) + bare(read('../src/styles/tickets.css')) + bare(read('../src/styles/login.css'))).match(/--text-3:/g).length, 2, 'set in two places only: the console and the intro (its own, as before)');
+  assert.match(style.slice(introStart, introEnd + 1).join('\n'), /--text-3: #8b9aab;/, 'the intro already used this value over its globe');
+  const raised = hex(/--text-3: (#[0-9a-f]{6});/.exec(consoleRule)[1]), old = hex(tokens['--text-3']);
+  const near = (value, expected) => assert.ok(Math.abs(value - expected) < 0.006, `${value.toFixed(3)} is not ${expected}`);
+  for (const w of [1280, 1920, 2560, 3840]) for (const x of [12, 80, 256, w / 2]) {
+    const ratio = contrast(raised, filled(x, 0.54 * w * 9 / 16, w, w * 9 / 16));
+    assert.ok(ratio >= 4.5, `${x}px in a ${w}px window: ${ratio.toFixed(2)}`);
+  }
+  near(contrast(raised, filled(80, 0.54 * 1080, 1920, 1080)), 5.89);   // the leftmost box's edge
+  near(contrast(raised, filled(12, 0.54 * 1080, 1920, 1080)), 5.76);   // the folded sidebar
+  near(contrast(raised, filled(960, 0.54 * 1080, 1920, 1080)), 6.95);  // the middle of the window
+  // what it replaced: 4.27 on the old panel over black, 3.55 on the leftmost box now
+  near(contrast(old, lay([3, 7, 11, 0xd9 / 255], [0, 0, 0])), 4.27);
+  near(contrast(old, filled(80, 0.54 * 1080, 1920, 1080)), 3.55);
+  // charts' axis labels are a chart color (lib/format CHART.tick), not this token: untouched
+  assert.match(read('../src/lib/format.js'), /tick: '#64748B'/);
 });
