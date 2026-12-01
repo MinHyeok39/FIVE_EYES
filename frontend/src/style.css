@@ -32,9 +32,22 @@ input, select { min-height: 32px; padding: 0 8px; border: 1px solid var(--sep); 
 .icon-button.square { width: 36px; min-height: 36px; }
 
 /* Console body */
-.console { min-height: 100vh; }
+/* The console's ground (2026-12-01): three still glows over a dark blue, fixed to the window so the page scrolls over
+   them. It is the console's own: the intro and the login screen keep the plain black of the document. The two bands
+   that stay at the top (.topbar in styles/shell.css, .console-head) carry the same ground, fixed the same way, so what
+   scrolls under them is hidden and no seam shows. Panels let it through: --panel-bg is 62% here, and only here (the
+   login screen's error box uses the token too and keeps the value of styles/tokens.css). Nothing is blurred. */
+.console {
+  --console-ground:
+    radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed,
+    radial-gradient(ellipse 55vw 75vh at 100% 40%, rgb(8 58 112 / .95) 0%, rgb(6 54 98 / .5) 50%, rgb(6 54 98 / 0) 100%) fixed,
+    radial-gradient(ellipse 30vw 22vh at 55% 100%, rgb(14 44 48 / .75) 0%, rgb(14 44 48 / 0) 100%) fixed,
+    #000a14;
+  --panel-bg: rgb(3 7 11 / .62);
+  min-height: 100vh; background: var(--console-ground);
+}
 main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0 var(--gutter) 40px; }
-.console-head { position: sticky; top: 64px; z-index: 4; padding: 18px 0 10px; background: var(--bg); }
+.console-head { position: sticky; top: 64px; z-index: 4; padding: 18px 0 10px; background: var(--console-ground); }
 .title-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .subline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .subline label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }

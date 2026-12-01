@@ -35,7 +35,7 @@ test('the console sheets hold no plain ground or line color any more: only shado
   }
   for (const token of ['--surface', '--surface-raised', '--well', '--line', '--track', '--radius-panel']) assert.ok(consoleCss.includes(`var(${token})`), token);
   assert.match(consoleCss, /\.panel \{[^}]*border: 1px solid var\(--panel-border\); border-radius: var\(--radius-panel\); background: var\(--panel-bg\);/);
-  assert.match(consoleCss, /\.console-head \{[^}]*background: var\(--bg\);/);
+  assert.match(consoleCss, /\.console-head \{[^}]*background: var\(--console-ground\);/);
   assert.ok(consoleCss.includes('#0a3340'), 'the main button\'s hover is of the accent family and stays a value');
   assert.ok(/#000c/.test(consoleCss), 'shadows stay as they are');
 });
@@ -52,4 +52,95 @@ test('the chart tooltip is a plate like the menus; the series colors are untouch
   const format = read('../src/lib/format.js');
   assert.match(format, /snort: '#3FA7B5', suricata: '#E2A23B', apache: '#B5653A', pass: '#8B6FB0', block: '#E07B39'/);
   assert.match(format, /VERDICT_COLORS = \{Drop: '#F43F5E', wDrop: '#E2A23B', alert: '#64748B'\}/);
+});
+
+// ── The console's ground, and what lets it through (2026-12-01) ─────────────────────────────────────────────────────
+const styleCss = bare(read('../src/style.css')), shellCss = bare(read('../src/styles/shell.css'));
+const consoleRule = /(?:^|\n)\.console \{([^}]*)\}/.exec(styleCss)[1];
+const groundText = /--console-ground:\s*([^;]+);/.exec(consoleRule)[1].replace(/\s+/g, ' ').trim();
+const LAYERS = [
+  'radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed',
+  'radial-gradient(ellipse 55vw 75vh at 100% 40%, rgb(8 58 112 / .95) 0%, rgb(6 54 98 / .5) 50%, rgb(6 54 98 / 0) 100%) fixed',
+  'radial-gradient(ellipse 30vw 22vh at 55% 100%, rgb(14 44 48 / .75) 0%, rgb(14 44 48 / 0) 100%) fixed',
+  '#000a14',
+];
+
+test('the console ground: the four layers as given, top to bottom, fixed to the window, with no address key; on the console only', () => {
+  assert.equal(groundText, LAYERS.join(', '));
+  assert.match(consoleRule, /min-height: 100vh; background: var\(--console-ground\);/);
+  // the two bands that stay at the top carry the same ground, fixed the same way: nothing shows through and no seam shows
+  assert.match(styleCss, /\.console-head \{ position: sticky; top: 64px; z-index: 4; padding: 18px 0 10px; background: var\(--console-ground\); \}/);
+  assert.match(shellCss, /\.topbar \{ position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var\(--gutter\) 8px 0; background: var\(--console-ground\); \}/);
+  assert.equal((styleCss + shellCss).match(/var\(--console-ground\)/g).length, 3, 'the console, its top band and its title row, and nothing else');
+  // not the document's: the intro and the login screen are on the plain black they had
+  assert.match(styleCss, /^:root \{[^}]*background: var\(--bg\);/);
+  assert.match(styleCss, /\nbody \{ margin: 0; background: var\(--bg\); \}/);
+  assert.equal(tokens['--bg'], '#000000');
+  assert.match(bare(read('../src/styles/login.css')), /\.login \{[^}]*min-height: 100vh; background: #000; \}/);
+  assert.ok(!/console-ground/.test(style.slice(introStart, introEnd + 1).join('\n')), 'the intro does not use it');
+  assert.ok(!/blur|backdrop-filter|filter\s*:/.test(consoleRule), 'nothing is blurred');
+  assert.ok(!/animation|transition/.test(consoleRule), 'the ground is still');
+});
+
+test('panels and the folded sidebar let the ground through at 62%; the open plate, the modal, the path map, borders and corners are what they were', () => {
+  assert.match(consoleRule, /--panel-bg: rgb\(3 7 11 \/ \.62\);/);
+  assert.equal(tokens['--panel-bg'], '#03070bd9', 'outside the console (the login screen\'s error box) the token keeps its value');
+  assert.match(shellCss, /\.sidebar \{[^}]*border: 1px solid var\(--panel-border\); border-radius: 12px; background: var\(--panel-bg\); \}/);
+  assert.match(shellCss, /\.sidebar::before \{[^}]*border: 1px solid var\(--panel-border\); border-radius: 12px; background: var\(--surface\);/);
+  assert.match(consoleCss, /\.modal \{[^}]*border: 1px solid var\(--panel-border\); border-radius: var\(--radius-panel\); background: var\(--surface\); \}/);
+  assert.match(consoleCss, /\.path-map \{[^}]*border: 1px solid var\(--line\); border-radius: var\(--radius\); background: var\(--well\); \}/);
+  assert.deepEqual([tokens['--panel-border'], tokens['--radius'], tokens['--radius-panel'], tokens['--surface'], tokens['--well'], tokens['--line']], ['#1f5f73', '3px', 'var(--radius)', '#03070b', '#000', '#1e293b']);
+});
+
+// WCAG contrast of text over the ground as a browser draws it: each layer is evaluated at a point of the window
+// (premultiplied interpolation between stops) and laid over the ones under it; then the 62% fill over that.
+const colorOf = text => { const m = /rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)/.exec(text); return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]]; };
+const glows = LAYERS.slice(0, 3).map(text => {
+  const m = /^radial-gradient\(ellipse ([\d.]+)vw ([\d.]+)vh at ([\d.]+)% ([\d.]+)%, (.*)\) fixed$/.exec(text);
+  return {rx: m[1] / 100, ry: m[2] / 100, cx: m[3] / 100, cy: m[4] / 100, stops: m[5].split(/, (?=rgb)/).map(s => { const k = /^(rgb\([^)]*\)) ([\d.]+)%$/.exec(s); return [k[2] / 100, colorOf(k[1])]; })};
+});
+const glowAt = ({rx, ry, cx, cy, stops}, x, y, w, h) => {
+  const t = Math.hypot((x - cx * w) / (rx * w), (y - cy * h) / (ry * h));
+  if (t >= stops.at(-1)[0]) return stops.at(-1)[1];
+  let i = 0;
+  while (t > stops[i + 1][0]) i += 1;
+  const f = (t - stops[i][0]) / (stops[i + 1][0] - stops[i][0]), a = stops[i][1], b = stops[i + 1][1], alpha = a[3] + (b[3] - a[3]) * f;
+  return alpha === 0 ? [0, 0, 0, 0] : [0, 1, 2].map(k => (a[k] * a[3] + (b[k] * b[3] - a[k] * a[3]) * f) / alpha).concat(alpha);
+};
+const lay = ([r, g, b, a], under) => [r, g, b].map((v, i) => a * v + (1 - a) * under[i]);
+const hex = text => [1, 3, 5].map(i => parseInt(text.slice(i, i + 2), 16));
+const groundAt = (x, y, w, h) => [...glows].reverse().reduce((under, glow) => lay(glowAt(glow, x, y, w, h), under), hex(LAYERS[3]));
+const channel = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const fill = colorOf(/--panel-bg: ([^;]+);/.exec(consoleRule)[1]);
+const filled = (x, y, w, h) => lay(fill, groundAt(x, y, w, h));
+
+test('Drop red over the ground (calculated, a 1920 by 1080 window): 4.51 to 5.44 on a box; 4.40 to 4.49 on the folded sidebar where the left glow is strongest', () => {
+  const red = hex(tokens['--danger']), w = 1920, h = 1080, row = 0.54 * h;   // the left glow is centred on the window's left edge at 54% of its height
+  assert.equal(tokens['--danger'], '#f43f5e');
+  const near = (value, expected) => assert.ok(Math.abs(value - expected) < 0.006, `${value.toFixed(3)} is not ${expected}`);
+  // a box begins 80px in (the rail's 56px and 12px on each side of it): its left edge on that row is the brightest a box gets
+  const boxEdge = contrast(red, filled(80, row, w, h));
+  near(boxEdge, 4.51);
+  assert.ok(boxEdge >= 4.5);
+  near(contrast(red, filled(101, row, w, h)), 4.55);           // where a box's text begins (1px border, 20px padding)
+  near(contrast(red, filled(w / 2, row, w, h)), 5.44);         // the middle of the window: no glow under it
+  near(contrast(red, filled(w - 28, 0.4 * h, w, h)), 4.82);    // the right glow at its strongest
+  for (const width of [1280, 1440, 1920]) assert.ok(contrast(red, filled(80, 0.54 * width * 9 / 16, width, width * 9 / 16)) >= 4.5, `box edge at ${width}`);
+  // wider windows put the same 80px nearer the glow's centre: 4.48 at 2560, 4.45 at 3840, at the edge only
+  near(contrast(red, filled(80, 0.54 * 1440, 2560, 1440)), 4.48);
+  near(contrast(red, filled(80, 0.54 * 2160, 3840, 2160)), 4.45);
+  // the folded sidebar (12px to 68px): under 4.5 on that row. It shows no Drop red: its text is --text-1 and --text-2.
+  near(contrast(red, filled(12, row, w, h)), 4.40);
+  near(contrast(red, filled(68, row, w, h)), 4.49);
+  for (const name of ['--text-1', '--text-2', '--accent']) assert.ok(contrast(hex(tokens[name]), filled(12, row, w, h)) >= 4.5, `${name} on the sidebar`);
+  // the other colors on a box at its brightest: the oranges and every text color but the faintest hold 4.5
+  for (const [name, text] of Object.entries({'block orange': '#e07b39', 'warning orange': '#e2a23b', '--text-1': tokens['--text-1'], '--text-2': tokens['--text-2'], '--num': tokens['--num'], '--accent': tokens['--accent']})) {
+    assert.ok(contrast(hex(text), filled(80, row, w, h)) >= 4.5, `${name} on a box`);
+  }
+  // --text-3 was under 4.5 on the old panel too (4.27 on black); over the left glow it is 3.48, 4.20 in the middle
+  near(contrast(hex(tokens['--text-3']), lay([3, 7, 11, 0xd9 / 255], [0, 0, 0])), 4.27);
+  near(contrast(hex(tokens['--text-3']), filled(80, row, w, h)), 3.48);
+  near(contrast(hex(tokens['--text-3']), filled(w / 2, row, w, h)), 4.20);
 });
