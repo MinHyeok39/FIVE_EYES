@@ -10,7 +10,7 @@
 .ticket-closed-banner {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
   margin-bottom: 14px; padding: 10px 14px;
-  border: 1px solid var(--panel-border); border-left: 3px solid var(--accent); border-radius: var(--radius);
+  border: 1px solid var(--panel-border); border-left: 3px solid var(--accent); border-radius: var(--radius-panel);
   background: var(--panel-bg); color: var(--text-1); font-size: 13px;
 }
 .ticket-closed-banner .closed-reason { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

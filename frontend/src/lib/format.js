@@ -7,7 +7,8 @@ export const TYPE_COLORS = {'SQL Injection': '#FB7185', 'Scan / Recon': '#60A5FA
 export const typeColor = type => TYPE_COLORS[type] || '#64748B';
 // Low saturation, label text only (design directive section 4). Assigned by position in the attacker list.
 export const ATTACKER_COLORS = ['#B7ABD9', '#8FBAD6', '#A9C2A4', '#D1B48C'];
-export const TOOLTIP_STYLE = {background: '#03070B', border: '1px solid #1F5F73', borderRadius: 3};
+// The chart tooltip is a plate like the menus: it follows the same tokens (the series colors above do not change).
+export const TOOLTIP_STYLE = {background: 'var(--surface)', border: '1px solid var(--panel-border)', borderRadius: 'var(--radius)'};
 export const names = {fiveeyes_fw: 'pfSense 방화벽', fiveeyes_ids: 'IDS/IPS', fiveeyes_web: 'Apache 웹'};
 export const pct = rate => (rate == null ? '—' : (rate * 100).toFixed(1) + '%');
 export const num = n => Number(n || 0).toLocaleString();

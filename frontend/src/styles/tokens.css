@@ -4,6 +4,7 @@
   --panel-bg: #03070bd9;
   --panel-border: #1f5f73;
   --radius: 3px;
+  --radius-panel: var(--radius);
   --text-1: #f1f5f9;
   --text-2: #94a3b8;
   --text-3: #64748b;
@@ -16,4 +17,14 @@
   --reading-width: 760px;
   --font-body: 'Noto Sans KR', system-ui, sans-serif;
   --font-mono: 'Roboto Mono', ui-monospace, monospace;
+  /* Grounds and lines that were plain values in the rules until 2026-12-01. Each holds the value it replaced, so
+     nothing looks different; a skin (styles/skin.css) can now change them in one place.
+     surface: opaque plates over the page (modal, toast, menus, sidebar); surface-raised: alert toast and its error;
+     well: grounds sunk into a panel (inputs, the path map); line: borders inside a panel; track: the empty part of a bar.
+     radius-panel is the corner of panel-sized boxes, radius the corner of controls: one value until a skin splits them. */
+  --surface: #03070b;
+  --surface-raised: #05090f;
+  --well: #000;
+  --line: #1e293b;
+  --track: #0f172a;
 }

@@ -170,8 +170,8 @@ test('shell.css: the colors the console already has, no blur, and nothing animat
   assert.ok(!/blur|backdrop-filter|filter\s*:/.test(rules));
   assert.ok(!/animation|transition|@keyframes/.test(rules), 'what moves is in motion.css');
   const colours = new Set(rules.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi));
-  assert.deepEqual([...colours].sort(), ['#000', '#000c', '#03070b'], 'only literals the console already used; the rest are tokens');
-  for (const token of ['--accent', '--btn-bg', '--panel-border', '--panel-bg', '--text-1', '--text-2', '--sep']) assert.ok(rules.includes(`var(${token})`), token);
+  assert.deepEqual([...colours].sort(), ['#000c'], 'only the shadow is a plain value; the grounds are tokens since 2026-12-01');
+  for (const token of ['--accent', '--btn-bg', '--panel-border', '--panel-bg', '--text-1', '--text-2', '--sep', '--bg', '--surface']) assert.ok(rules.includes(`var(${token})`), token);
   assert.ok(!/font-family|@font-face|@import/.test(rules), 'no new font');
 });
 
