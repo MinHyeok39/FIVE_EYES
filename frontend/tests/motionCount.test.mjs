@@ -6,7 +6,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
 import {num} from '../src/lib/format.js';
-import {MOTION, MOTION_VARS, countAt, countPlan, runCount} from '../src/lib/motion.js';
+import {MOTION, MOTION_VARS, ROUTE_IN, countAt, countPlan, enterDuration, entranceLeft, runCount} from '../src/lib/motion.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = read('../src/styles/motion.css');
@@ -138,6 +138,53 @@ test('a newer value stops the count where it stands; a tab that gets hidden ends
   assert.deepEqual(b.attrs, {});
   assert.equal(b.log.painted.at(-1), 1234);
   assert.equal(b.log.released, 1);
+});
+
+// ── a screen that is still coming in: the count waits for the number's row (2026-12-01) ─────────────────────────────
+test('held start: the start value is on screen at once, the plan\'s time begins after the hold and is not shortened', () => {
+  const s = stage(), plan = countPlan(null, 1234);
+  runCount(s.el, plan, num, {painted: n => s.log.painted.push(n), hold: 320, env: s.env});
+  assert.deepEqual(s.attrs, {'data-counting': '', 'data-shown': '0'});
+  s.tick(160);
+  s.tick(160);                                           // 320 ms: the row is in, the count's own clock is at 0
+  assert.deepEqual(s.attrs, {'data-counting': '', 'data-shown': '0'}, 'nothing has been counted while the row came in');
+  assert.ok(s.log.painted.every(n => n === 0));
+  s.tick(100);                                           // 100 ms into the plan: where a count without a hold is at 100 ms
+  assert.equal(s.attrs['data-shown'], num(countAt(plan, 100)));
+  s.tick(499);                                           // 599 ms into the plan: still counting
+  assert.equal(s.attrs['data-counting'], '');
+  s.tick(1);                                             // 600 ms: the plan's full time, after the hold
+  assert.deepEqual(s.attrs, {});
+  assert.equal(s.log.painted.at(-1), 1234);
+  const t = stage();
+  runCount(t.el, plan, num, {hold: 320, env: t.env});
+  t.doc.hidden = true;
+  t.listeners.visibilitychange();                        // a tab hidden during the hold ends on the final value too
+  assert.deepEqual(t.attrs, {});
+});
+
+test('entranceLeft: what is left of the row\'s own entrance; 0 when no entrance runs, the element is not in a row, or the browser cannot tell', () => {
+  const animation = (name, endTime, currentTime) => ({animationName: name, currentTime, effect: {getComputedTiming: () => ({endTime})}});
+  const tree = (animations, entering = true) => {
+    const main = {parentElement: null};
+    const row = {parentElement: main, getAnimations: () => animations};
+    const card = {parentElement: row}, number = {parentElement: card, closest: sel => (entering && sel === 'main[data-route-motion="enter"]' ? main : null)};
+    return number;
+  };
+  assert.equal(entranceLeft(tree([animation(ROUTE_IN, 320, 100)])), 220, 'delay and duration, less the time already run');
+  assert.equal(entranceLeft(tree([animation(ROUTE_IN, 320, null)])), 320, 'not started yet: all of it');
+  assert.equal(entranceLeft(tree([animation('other', 900, 0), animation(ROUTE_IN, 200, 50)])), 150, 'only the entrance counts');
+  assert.equal(entranceLeft(tree([])), 0, 'the row has finished');
+  assert.equal(entranceLeft(tree([animation(ROUTE_IN, 320, 100)], false)), 0, 'no entrance on this screen (a period change, a 60 s refresh)');
+  assert.equal(entranceLeft({closest: () => ({}), parentElement: null}), 0, 'not inside a row');
+  assert.equal(entranceLeft(null), 0);
+  // the longest wait there can be is the screen's whole entrance, and the keyframes are the ones motion.css names
+  assert.equal(enterDuration(MOTION, true), 520);
+  assert.match(rules, new RegExp(`animation: ${ROUTE_IN} var\\(--motion-route-item\\)`));
+  assert.match(rules, new RegExp(`@keyframes ${ROUTE_IN} \\{`));
+  const source = read('../src/components/CountUp.jsx');
+  assert.match(source, /hold: entranceLeft\(node\.current\)/, 'CountUp asks the row');
+  assert.deepEqual([MOTION.countFirst, MOTION.countUpdate, MOTION.easeOut], [600, 300, [0.2, 0.8, 0.2, 1]], 'the times and the curve are as decided');
 });
 
 test('Dashboard: the five KPI numbers and the seven ticket numbers count; the average time and every other screen do not', () => {

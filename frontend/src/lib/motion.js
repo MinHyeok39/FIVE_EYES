@@ -135,6 +135,8 @@ export function indicatorStep({prevKey, key, prevBox, box, reduced = false, hidd
 
 /** Rows that get their own delay; the rows after them share the last one (styles/motion.css :nth-child(n+7)). */
 export const ROUTE_ROWS = 6;
+/** The keyframes of a row's entrance in styles/motion.css. */
+export const ROUTE_IN = 'route-in';
 
 /**
  * 'enter' when the screen's entrance plays, null when nothing moves. It plays when the console first mounts and when
@@ -173,6 +175,28 @@ export function countAt(plan, elapsed, curve = countCurve) {
   return Math.round(plan.from + (plan.to - plan.from) * curve(Math.max(0, elapsed) / plan.ms));
 }
 
+/**
+ * How long, in ms, until the row an element sits in has fully come in; 0 when no entrance runs on it.
+ * A screen's rows enter one after another (styles/motion.css: main[data-route-motion="enter"] > *, keyframes route-in),
+ * and a number whose data is already there would otherwise count while its row is still unseen. The row is the
+ * element's ancestor that is a child of <main>; what is left of its entrance is read from the running animation itself
+ * (delay included), so the times are styles/motion.css's own.
+ */
+export function entranceLeft(el) {
+  const main = el?.closest?.('main[data-route-motion="enter"]');
+  if (!main) return 0;
+  let row = el;
+  while (row.parentElement && row.parentElement !== main) row = row.parentElement;
+  if (row.parentElement !== main || typeof row.getAnimations !== 'function') return 0;
+  let left = 0;
+  for (const animation of row.getAnimations()) {
+    if (animation.animationName !== ROUTE_IN) continue;
+    const end = Number(animation.effect?.getComputedTiming?.().endTime), at = Number(animation.currentTime ?? 0);
+    if (Number.isFinite(end) && Number.isFinite(at)) left = Math.max(left, end - at);
+  }
+  return left;
+}
+
 // ── Browser helpers ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -205,12 +229,14 @@ export function markBusy() {
  * a test read, and what holds the width) while data-shown carries the passing value that styles/motion.css draws over it.
  * `painted(n)` reports the number on screen. Returns "stop now": a newer value stops it where it stands; the end of the
  * plan or a tab that gets hidden ends it on the final value. data-counting is on the element only while it runs.
+ * `hold` ms come first: the start value is on screen at once and stays until then, and only then the plan's time runs
+ * (a row that is still coming in, entranceLeft). The plan's own time and curve are not changed by it.
  */
-export function runCount(el, plan, format, {curve = countCurve, painted = () => {}, env = {}} = {}) {
+export function runCount(el, plan, format, {curve = countCurve, painted = () => {}, hold = 0, env = {}} = {}) {
   const now = env.now || (() => performance.now());
   const raf = env.raf || (fn => requestAnimationFrame(fn)), caf = env.caf || (id => cancelAnimationFrame(id));
   const doc = env.doc || document, release = (env.busy || markBusy)();
-  const started = now();
+  const started = now() + Math.max(0, hold || 0);   // before it, elapsed is negative and countAt gives the start value
   let frame = 0, over = false;
   const stop = () => {
     if (over) return;
