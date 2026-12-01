@@ -1,4 +1,4 @@
-import {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {AlertTriangle, FileText} from 'lucide-react';
 import {api} from '../api';
 import {AlertBoundary} from './AlertCenter';
@@ -20,6 +20,7 @@ import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
 import {useNavPin} from '../lib/useNav';
 import {useRouteMotion} from '../lib/useRouteMotion';
+import {watchReveal} from '../lib/reveal';
 
 const PAGES = {
   '/console': lazy(() => import('../pages/OverviewPage')),
@@ -126,6 +127,12 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const mdrRoute = pathname === MDR_PATH;
   const status = storeRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
   const title = escalationRoute ? 'CERT 이관 현황' : aiCandidatesRoute ? 'AI 후보' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
+  // Staged entrance (styles/motion.css): while it runs the title is split into letters that rise one by one, and the
+  // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
+  // there is no window, the title is its plain text.
+  const titleLetters = routeMotion.phase === 'enter' && typeof window !== 'undefined' ? [...title] : null;
+  const mainEl = useRef(null);
+  useLayoutEffect(() => (routeMotion.phase === 'enter' && mainEl.current ? watchReveal(mainEl.current) : undefined), [routeMotion.run, routeMotion.phase]);
   const linkQuery = withQuery('', filterParams(filters));
   const Page = escalationRoute ? EscalationsPage : aiCandidatesRoute ? AiCandidatesPage : ticketRoute ? (ticketRoute[1] ? TicketDetailPage : TicketsPage) : PAGES[pathname];
 
@@ -136,11 +143,13 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
       <div className="console" data-nav={navPin.pinned && navPin.canPin ? 'pinned' : undefined}>
         <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} />
         <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} />
-        <main data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
+        <main ref={mainEl} data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
           <div className="console-head">
             <div className="title-row">
               <div>
-                <h1 key={routeKey}>{title}</h1>
+                <h1 key={routeKey} aria-label={titleLetters ? title : undefined} style={titleLetters ? {'--n': titleLetters.length} : undefined}>
+                  {titleLetters ? titleLetters.map((letter, i) => <span key={i} aria-hidden="true" style={{'--c': i}}>{letter}</span>) : title}
+                </h1>
                 <span className="subline">
                   FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>

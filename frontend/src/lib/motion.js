@@ -10,10 +10,17 @@ export const MOTION = {
   menuTrail: 550,
   navOpen: 160,
   routeLeave: 1,   // 0 turns the leaving fade off: screens then change at once and only the entrance plays
-  routeExit: 120,
-  routeItem: 160,
-  routeStep: 40,
-  routeShift: 6,
+  routeExit: 90,
+  titleLetter: 180,
+  titleSpread: 120,
+  headItem: 160,
+  boxStart: 50,
+  boxItem: 280,
+  boxStep: 50,
+  boxShift: 8,
+  contentLead: 110,
+  contentItem: 200,
+  contentStep: 30,
   countFirst: 600,
   countUpdate: 300,
 };
@@ -44,9 +51,16 @@ export const MOTION_VARS = {
   navOpen: ['--motion-nav-open', parseMs],
   routeLeave: ['--motion-route-leave', parseNumber],
   routeExit: ['--motion-route-exit', parseMs],
-  routeItem: ['--motion-route-item', parseMs],
-  routeStep: ['--motion-route-step', parseMs],
-  routeShift: ['--motion-route-shift', parsePx],
+  titleLetter: ['--motion-title-letter', parseMs],
+  titleSpread: ['--motion-title-spread', parseMs],
+  headItem: ['--motion-head-item', parseMs],
+  boxStart: ['--motion-box-start', parseMs],
+  boxItem: ['--motion-box-item', parseMs],
+  boxStep: ['--motion-box-step', parseMs],
+  boxShift: ['--motion-box-shift', parsePx],
+  contentLead: ['--motion-content-lead', parseMs],
+  contentItem: ['--motion-content-item', parseMs],
+  contentStep: ['--motion-content-step', parseMs],
   countFirst: ['--motion-count-first', parseMs],
   countUpdate: ['--motion-count-update', parseMs],
 };
@@ -131,9 +145,12 @@ export function indicatorStep({prevKey, key, prevBox, box, reduced = false, hidd
 // The key is the menu item an address belongs to (lib/menu menuKey), so a ticket and its list share one.
 
 /** Rows that get their own delay; the rows after them share the last one (styles/motion.css :nth-child(n+7)). */
-export const ROUTE_ROWS = 6;
-/** The keyframes of a row's entrance in styles/motion.css. */
-export const ROUTE_IN = 'route-in';
+/** The keyframes of the staged entrance in styles/motion.css. */
+export const REVEAL_NAMES = ['letter-in', 'head-in', 'box-in', 'content-in', 'row-in'];
+/** Boxes come in at most this far apart in all, and never closer than this; so only so many get a place of their own. */
+export const BOX_SPREAD = 360, BOX_STEP_MIN = 30, REVEAL_CAP = BOX_SPREAD / BOX_STEP_MIN;
+/** Inside a box the first parts come in one by one; from this one on they share a delay (styles/motion.css). */
+export const CONTENT_ROWS = 5;
 
 /**
  * 'enter' when the screen's entrance plays, null when nothing moves. It plays when the console first mounts and when
@@ -145,8 +162,32 @@ export function routeMotion(prevKey, key, {first = false, reduced = false, hidde
   return first || prevKey !== key ? 'enter' : null;
 }
 
-/** How long the entrance takes, title first and then the rows; after a leaving fade it starts once the fade is over. */
-export const enterDuration = (motion = MOTION, lead = false) => (lead ? motion.routeExit : 0) + motion.routeStep * ROUTE_ROWS + motion.routeItem;
+/**
+ * How long the staged entrance takes at most: the last box starts BOX_SPREAD after the first, and the last part inside
+ * it is in a little later. After a leaving fade everything starts once the fade is over. Under a second from the click.
+ */
+export const enterDuration = (motion = MOTION, lead = false) =>
+  (lead ? motion.routeExit : 0) + motion.boxStart + BOX_SPREAD + motion.contentLead + CONTENT_ROWS * motion.contentStep + motion.contentItem;
+
+/** The gap between two boxes for a screen of `count` boxes: the usual step, closer when there are many, never under the least. */
+export function revealStep(count, motion = MOTION) {
+  if (count <= 1) return 0;
+  return Math.round(Math.min(motion.boxStep, Math.max(BOX_STEP_MIN, BOX_SPREAD / (count - 1))));
+}
+
+/**
+ * The order boxes come in, left to right and then top to bottom: the indexes of `rects` ({top, left}) in that order.
+ * Boxes whose tops are within `tolerance` px of the row's first box are one row.
+ */
+export function revealOrder(rects, tolerance = 24) {
+  const byTop = rects.map((rect, index) => ({index, top: rect.top, left: rect.left})).sort((a, b) => a.top - b.top || a.left - b.left);
+  const rows = [];
+  for (const item of byTop) {
+    const row = rows.at(-1);
+    if (row && item.top - row[0].top <= tolerance) row.push(item); else rows.push([item]);
+  }
+  return rows.flatMap(row => row.sort((a, b) => a.left - b.left).map(item => item.index));
+}
 
 // ── 3) Count-up of the big numbers ────────────────────────────────────────────────────────────────────────────────
 
@@ -173,23 +214,22 @@ export function countAt(plan, elapsed, curve = countCurve) {
 }
 
 /**
- * How long, in ms, until the row an element sits in has fully come in; 0 when no entrance runs on it.
- * A screen's rows enter one after another (styles/motion.css: main[data-route-motion="enter"] > *, keyframes route-in),
- * and a number whose data is already there would otherwise count while its row is still unseen. The row is the
- * element's ancestor that is a child of <main>; what is left of its entrance is read from the running animation itself
- * (delay included), so the times are styles/motion.css's own.
+ * How long, in ms, until an element inside a screen that is coming in is fully shown; 0 when no entrance runs on it.
+ * The boxes of a screen and the parts inside them come in one after another (styles/motion.css, REVEAL_NAMES), and a
+ * number whose data is already there would otherwise count while it is still unseen. What is left is read from the
+ * running animations themselves (delay included), on the element and everything around it up to <main>.
  */
 export function entranceLeft(el) {
   const main = el?.closest?.('main[data-route-motion="enter"]');
   if (!main) return 0;
-  let row = el;
-  while (row.parentElement && row.parentElement !== main) row = row.parentElement;
-  if (row.parentElement !== main || typeof row.getAnimations !== 'function') return 0;
   let left = 0;
-  for (const animation of row.getAnimations()) {
-    if (animation.animationName !== ROUTE_IN) continue;
-    const end = Number(animation.effect?.getComputedTiming?.().endTime), at = Number(animation.currentTime ?? 0);
-    if (Number.isFinite(end) && Number.isFinite(at)) left = Math.max(left, end - at);
+  for (let node = el; node && node !== main; node = node.parentElement) {
+    if (typeof node.getAnimations !== 'function') continue;
+    for (const animation of node.getAnimations()) {
+      if (!REVEAL_NAMES.includes(animation.animationName)) continue;
+      const end = Number(animation.effect?.getComputedTiming?.().endTime), at = Number(animation.currentTime ?? 0);
+      if (Number.isFinite(end) && Number.isFinite(at)) left = Math.max(left, end - at);
+    }
   }
   return left;
 }

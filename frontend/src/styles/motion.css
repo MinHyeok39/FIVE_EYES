@@ -9,10 +9,17 @@
   --motion-menu-trail: 550ms;
   --motion-nav-open: 160ms;
   --motion-route-leave: 1;  /* 0 turns the leaving fade off: screens then change at once and only the entrance plays */
-  --motion-route-exit: 120ms;
-  --motion-route-item: 160ms;
-  --motion-route-step: 40ms;
-  --motion-route-shift: 6px;
+  --motion-route-exit: 90ms;     /* the screen being left is gone within 0.1 s */
+  --motion-title-letter: 180ms;  /* one letter of the title; the letters start --motion-title-spread apart in all: 0.3 s */
+  --motion-title-spread: 120ms;
+  --motion-head-item: 160ms;     /* what stands beside the title: the line under it, filters, buttons */
+  --motion-box-start: 50ms;      /* the first box, after the title has begun */
+  --motion-box-item: 280ms;      /* one box */
+  --motion-box-step: 50ms;       /* box to box at most; lib/motion revealStep brings them closer on a screen of many */
+  --motion-box-shift: 8px;
+  --motion-content-lead: 110ms;  /* the parts inside a box begin this long after their box */
+  --motion-content-item: 200ms;
+  --motion-content-step: 30ms;
   --motion-count-first: 600ms;
   --motion-count-update: 300ms;
 }
@@ -31,22 +38,41 @@
 .sidebar[data-nav="open"]::before, .sidebar[data-nav="open"] .nav-more { animation: nav-in var(--motion-nav-open) var(--motion-ease-out); }
 @keyframes nav-in { from { opacity: 0; transform: translateX(-6px); } }
 
-/* 2) Screen change, entrance. The layout sets data-route-motion="enter" on <main> only when the menu item changes or the
-   console first mounts, and takes it back when the entrance is over (lib/useRouteMotion), so a 60 s refresh, a filter
-   or period change, a toast or a modal never matches these rules. The title comes first, then the rows of the screen
-   from the top, one step apart; rows after the sixth share its delay, which keeps the whole within 0.4 s.
-   data-route-lead: a leaving fade runs first, so everything waits for it. */
+/* 2) Screen change, staged entrance (2026-12-01, after the reference stills). <main> carries data-route-motion="enter"
+   from the render in which the menu item changed, or the console first mounted, until the entrance is over
+   (lib/useRouteMotion), so a 60 s refresh, a filter or period change, a toast or a modal never matches these rules.
+   Order: the title's letters and what stands beside it; then the boxes left to right, top to bottom, a step apart
+   (lib/reveal.js numbers them: --reveal-i, --reveal-step); inside each box its parts from the top, and a table's first
+   six rows one by one. A box whose data is late comes in with its loading frame; the content fills it when it arrives.
+   The whole is over within a second of the click. data-route-lead: a leaving fade runs first, so everything waits for it. */
 main[data-route-motion="enter"] { --route-lead: 0ms; }
 main[data-route-motion="enter"][data-route-lead] { --route-lead: var(--motion-route-exit); }
-main[data-route-motion="enter"] .console-head h1,
-main[data-route-motion="enter"] > :not(.console-head):not(footer) { animation: route-in var(--motion-route-item) var(--motion-ease-out) calc(var(--route-lead) + var(--route-row, 0) * var(--motion-route-step)) backwards; }
-main[data-route-motion="enter"] > :nth-child(2) { --route-row: 1; }
-main[data-route-motion="enter"] > :nth-child(3) { --route-row: 2; }
-main[data-route-motion="enter"] > :nth-child(4) { --route-row: 3; }
-main[data-route-motion="enter"] > :nth-child(5) { --route-row: 4; }
-main[data-route-motion="enter"] > :nth-child(6) { --route-row: 5; }
-main[data-route-motion="enter"] > :nth-child(n+7) { --route-row: 6; }
-@keyframes route-in { from { opacity: 0; transform: translateY(calc(-1 * var(--motion-route-shift))); } }
+/* The title: its letters rise one after another from the left (the layout splits it into letters only while this runs). */
+main[data-route-motion="enter"] .console-head h1 > span { display: inline-block; white-space: pre; animation: letter-in var(--motion-title-letter) var(--motion-ease-out) calc(var(--route-lead) + var(--c, 0) / var(--n, 1) * var(--motion-title-spread)) backwards; }
+/* What stands beside the title comes with it. */
+main[data-route-motion="enter"] .console-head .subline,
+main[data-route-motion="enter"] .console-head .title-row > :not(:first-child),
+main[data-route-motion="enter"] .console-head > :not(.title-row) { animation: head-in var(--motion-head-item) var(--motion-ease-out) var(--route-lead) backwards; }
+/* The boxes, by the number lib/reveal.js gave them: left to right, top to bottom. */
+main[data-route-motion="enter"] [data-reveal] { --box-at: calc(var(--route-lead) + var(--motion-box-start) + var(--reveal-i, 0) * var(--reveal-step, 0ms)); animation: box-in var(--motion-box-item) var(--motion-ease-out) var(--box-at) backwards; }
+/* Inside a box: its parts from the top, once the box is on its way; a table's first rows one by one, the rest with them. */
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > * { animation: content-in var(--motion-content-item) var(--motion-ease-out) calc(var(--box-at) + var(--motion-content-lead) + var(--content-j, 0) * var(--motion-content-step)) backwards; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(2) { --content-j: 1; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(3) { --content-j: 2; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(4) { --content-j: 3; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(5) { --content-j: 4; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(n+6) { --content-j: 5; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(-n+6) { animation: row-in var(--motion-content-item) var(--motion-ease-out) calc(var(--box-at) + var(--motion-content-lead) + (var(--content-j, 0) + var(--row-k, 0)) * var(--motion-content-step)) backwards; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(2) { --row-k: 1; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(3) { --row-k: 2; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(4) { --row-k: 3; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(5) { --row-k: 4; }
+main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(6) { --row-k: 5; }
+@keyframes letter-in { from { opacity: 0; transform: translateY(.5em); } }
+@keyframes head-in { from { opacity: 0; } }
+@keyframes box-in { from { opacity: 0; transform: translateY(var(--motion-box-shift)); } }
+@keyframes content-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes row-in { from { opacity: 0; } }
 
 /* Screen change, leaving fade (View Transitions API, lib/routeLeave). The names exist only while a fade runs.
    Only <main> fades: the old screen's snapshot goes out and the new screen is held back until it has gone.
@@ -103,7 +129,7 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 
 /* Reduced motion: nothing above is started from script (lib/motion reducedMotion); this switches the rules off as well. */
 @media (prefers-reduced-motion: reduce) {
-  main[data-route-motion] .console-head h1, main[data-route-motion] > * { animation: none !important; }
+  main[data-route-motion] .console-head *, main[data-route-motion] [data-reveal], main[data-route-motion] [data-reveal] > *, main[data-route-motion] [data-reveal] tr { animation: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   .countup[data-counting] { -webkit-text-fill-color: currentColor; }
   .countup[data-counting]::after { content: none; }

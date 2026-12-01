@@ -6,7 +6,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
 import {num} from '../src/lib/format.js';
-import {MOTION, MOTION_VARS, ROUTE_IN, countAt, countPlan, enterDuration, entranceLeft, runCount} from '../src/lib/motion.js';
+import {MOTION, MOTION_VARS, REVEAL_NAMES, countAt, countPlan, enterDuration, entranceLeft, runCount} from '../src/lib/motion.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = read('../src/styles/motion.css');
@@ -163,27 +163,27 @@ test('held start: the start value is on screen at once, the plan\'s time begins 
   assert.deepEqual(t.attrs, {});
 });
 
-test('entranceLeft: what is left of the row\'s own entrance; 0 when no entrance runs, the element is not in a row, or the browser cannot tell', () => {
+test('entranceLeft: what is left of the entrance around a number — its box and the part it sits in; 0 when no entrance runs or the browser cannot tell', () => {
   const animation = (name, endTime, currentTime) => ({animationName: name, currentTime, effect: {getComputedTiming: () => ({endTime})}});
-  const tree = (animations, entering = true) => {
+  const tree = ({box = [], part = [], own = [], entering = true} = {}) => {
     const main = {parentElement: null};
-    const row = {parentElement: main, getAnimations: () => animations};
-    const card = {parentElement: row}, number = {parentElement: card, closest: sel => (entering && sel === 'main[data-route-motion="enter"]' ? main : null)};
-    return number;
+    const row = {parentElement: main, getAnimations: () => []};
+    const card = {parentElement: row, getAnimations: () => box};
+    const body = {parentElement: card, getAnimations: () => part};
+    return {parentElement: body, getAnimations: () => own, closest: sel => (entering && sel === 'main[data-route-motion="enter"]' ? main : null)};
   };
-  assert.equal(entranceLeft(tree([animation(ROUTE_IN, 320, 100)])), 220, 'delay and duration, less the time already run');
-  assert.equal(entranceLeft(tree([animation(ROUTE_IN, 320, null)])), 320, 'not started yet: all of it');
-  assert.equal(entranceLeft(tree([animation('other', 900, 0), animation(ROUTE_IN, 200, 50)])), 150, 'only the entrance counts');
-  assert.equal(entranceLeft(tree([])), 0, 'the row has finished');
-  assert.equal(entranceLeft(tree([animation(ROUTE_IN, 320, 100)], false)), 0, 'no entrance on this screen (a period change, a 60 s refresh)');
-  assert.equal(entranceLeft({closest: () => ({}), parentElement: null}), 0, 'not inside a row');
+  assert.equal(entranceLeft(tree({box: [animation('box-in', 430, 100)]})), 330, 'delay and duration, less the time already run');
+  assert.equal(entranceLeft(tree({box: [animation('box-in', 430, null)]})), 430, 'not started yet: all of it');
+  assert.equal(entranceLeft(tree({box: [animation('box-in', 430, 400)], part: [animation('content-in', 640, 400)]})), 240, 'the part inside the box ends later: the number waits for it');
+  assert.equal(entranceLeft(tree({box: [animation('other', 900, 0), animation('box-in', 200, 50)]})), 150, 'only the entrance counts');
+  assert.equal(entranceLeft(tree()), 0, 'everything around it is in');
+  assert.equal(entranceLeft(tree({box: [animation('box-in', 430, 100)], entering: false})), 0, 'no entrance on this screen (a period change, a 60 s refresh)');
   assert.equal(entranceLeft(null), 0);
-  // the longest wait there can be is the screen's whole entrance, and the keyframes are the ones motion.css names
-  assert.equal(enterDuration(MOTION, true), 520);
-  assert.match(rules, new RegExp(`animation: ${ROUTE_IN} var\\(--motion-route-item\\)`));
-  assert.match(rules, new RegExp(`@keyframes ${ROUTE_IN} \\{`));
+  for (const name of ['box-in', 'content-in', 'row-in']) assert.ok(REVEAL_NAMES.includes(name), name);
+  // the longest wait there can be is the screen's whole entrance
+  assert.ok(enterDuration(MOTION, true) <= 1000);
   const source = read('../src/components/CountUp.jsx');
-  assert.match(source, /hold: entranceLeft\(node\.current\)/, 'CountUp asks the row');
+  assert.match(source, /hold: entranceLeft\(node\.current\)/, 'CountUp asks what is around it');
   assert.deepEqual([MOTION.countFirst, MOTION.countUpdate, MOTION.easeOut], [600, 300, [0.2, 0.8, 0.2, 1]], 'the times and the curve are as decided');
 });
 

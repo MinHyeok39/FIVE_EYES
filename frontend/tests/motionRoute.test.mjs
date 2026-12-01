@@ -5,7 +5,7 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {MOTION, MOTION_VARS, ROUTE_ROWS, enterDuration, routeMotion} from '../src/lib/motion.js';
+import {BOX_SPREAD, BOX_STEP_MIN, CONTENT_ROWS, MOTION, MOTION_VARS, REVEAL_CAP, REVEAL_NAMES, enterDuration, revealOrder, revealStep, routeMotion} from '../src/lib/motion.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = read('../src/styles/motion.css');
@@ -27,11 +27,30 @@ test('the route values in motion.css are the ones lib/motion.js falls back to, w
     assert.ok(declared, `${name} is declared in motion.css`);
     assert.deepEqual(parse(declared[1]), MOTION[key], name);
   }
-  assert.equal(MOTION.routeExit, 120);
-  assert.equal(MOTION.routeStep, 40);
-  assert.ok(MOTION.routeShift <= 8, 'rows travel 8px at most');
-  assert.ok(enterDuration() <= 400, 'title and rows are in within 0.4 s');
+  // staged entrance (2026-12-01, read off the reference stills)
+  assert.ok(MOTION.routeExit <= 100, 'the screen being left is gone within 0.1 s');
+  assert.equal(MOTION.titleLetter + MOTION.titleSpread, 300, 'the title takes about 0.3 s');
+  assert.ok(MOTION.boxItem >= 250 && MOTION.boxItem <= 300, 'a box comes in over 0.25 to 0.3 s');
+  assert.ok(BOX_STEP_MIN >= 30 && MOTION.boxStep <= 70, 'boxes are 0.03 to 0.07 s apart');
+  assert.ok(MOTION.boxShift <= 8, 'a box travels 8px at most');
   assert.equal(enterDuration(MOTION, true), enterDuration() + MOTION.routeExit);
+  assert.equal(enterDuration(), MOTION.boxStart + BOX_SPREAD + MOTION.contentLead + CONTENT_ROWS * MOTION.contentStep + MOTION.contentItem);
+  assert.ok(enterDuration(MOTION, true) <= 1000, `the whole is over within a second of the click: ${enterDuration(MOTION, true)} ms`);
+  assert.ok(MOTION.routeExit + MOTION.boxStart + BOX_SPREAD + MOTION.boxItem <= 800, 'every box is in by 0.8 s');
+});
+
+test('boxes come in left to right and then top to bottom, a step apart; on a screen of many they come closer, and the last ones together', () => {
+  // a row of five cards, then three columns of which the middle one is taller, then a full-width box (tops a few px apart in a row)
+  const rects = [{top: 400, left: 900}, {top: 100, left: 300}, {top: 102, left: 80}, {top: 400, left: 80}, {top: 398, left: 500}, {top: 900, left: 80}, {top: 100, left: 520}];
+  assert.deepEqual(revealOrder(rects), [2, 1, 6, 3, 4, 0, 5]);
+  assert.deepEqual(revealOrder([]), []);
+  assert.equal(revealStep(1), 0);
+  assert.equal(revealStep(4), 50, 'a few boxes: the usual step');
+  assert.equal(revealStep(8), 50);
+  assert.equal(revealStep(13), 30, 'the Dashboard\'s thirteen: closer');
+  assert.equal(revealStep(40), BOX_STEP_MIN);
+  assert.equal(REVEAL_CAP, 12, 'from the thirteenth on, boxes share the last place');
+  for (const count of [2, 5, 9, 13, 30]) assert.ok(Math.min(count - 1, REVEAL_CAP) * revealStep(count) <= BOX_SPREAD + BOX_STEP_MIN, `count ${count}`);
 });
 
 test('the entrance plays on the first console mount and when the menu item changes — and at no other time', () => {
@@ -76,8 +95,8 @@ test('the layout keys the entrance by menu item only, and writes the state on <m
   const layout = read('../src/components/ConsoleLayout.jsx');
   assert.match(layout, /const routeKey = menuKey\(pathname, ROUTE_MENU\) \?\? pathname;/);
   assert.match(layout, /const routeMotion = useRouteMotion\(routeKey\);/);
-  assert.match(layout, /<main data-route-motion=\{routeMotion\.phase\} data-route-lead=\{routeMotion\.lead \? '' : undefined\}>/);
-  assert.match(layout, /<h1 key=\{routeKey\}>\{title\}<\/h1>/);
+  assert.match(layout, /<main ref=\{mainEl\} data-route-motion=\{routeMotion\.phase\} data-route-lead=\{routeMotion\.lead \? '' : undefined\}>/);
+  assert.match(layout, /<h1 key=\{routeKey\} aria-label=\{titleLetters \? title : undefined\}/, 'a new title element for each menu item');
   const hook = read('../src/lib/useRouteMotion.js');
   assert.match(hook, /routeMotion\(prevKey, key, \{first, reduced: reducedMotion\(\), hidden: tabHidden\(\)\}\)/);
   assert.match(hook, /enterDuration\(cssMotion\(\), now\.lead\)/, 'the state goes back to idle when the entrance is over');
@@ -88,17 +107,37 @@ test('the first render of the console already says "enter", with no wait for a l
   assert.equal(renderToStaticMarkup(createElement(Probe)), '<main data-route-motion="enter"></main>');
 });
 
-test('motion.css: entrance rules apply only while <main> says "enter"; title first, then rows one step apart', () => {
-  const animated = [...rules.matchAll(/([^{}]+)\{([^{}]*animation:[^{}]*route-in[^{}]*)\}/g)];
-  assert.equal(animated.length, 1);
-  const selectors = animated[0][1].split(',').map(s => s.trim());
-  assert.deepEqual(selectors, ['main[data-route-motion="enter"] .console-head h1', 'main[data-route-motion="enter"] > :not(.console-head):not(footer)']);
-  assert.match(animated[0][2], /var\(--motion-route-item\) var\(--motion-ease-out\) calc\(var\(--route-lead\) \+ var\(--route-row, 0\) \* var\(--motion-route-step\)\) backwards/);
-  for (let row = 1; row < ROUTE_ROWS; row += 1) assert.ok(rules.includes(`main[data-route-motion="enter"] > :nth-child(${row + 1}) { --route-row: ${row}; }`), `row ${row}`);
-  assert.ok(rules.includes(`main[data-route-motion="enter"] > :nth-child(n+${ROUTE_ROWS + 1}) { --route-row: ${ROUTE_ROWS}; }`), 'later rows share the last delay');
+test('motion.css: the staged entrance applies only while <main> says "enter": title letters, what stands beside it, boxes by number, then their parts', () => {
+  const animated = [...rules.matchAll(/([^{}]+)\{([^{}]*animation:[^{}]*)\}/g)].map(m => [m[1].trim().replace(/\s+/g, ' '), m[2]]).filter(([sel, body]) => sel.includes('data-route-motion') && !body.includes('animation: none'));   // the reduced-motion block switches them off and is checked on its own
+  assert.ok(animated.length >= 5);
+  for (const [selector] of animated) for (const part of selector.split(/,(?![^()]*\))/)) assert.ok(part.trim().startsWith('main[data-route-motion="enter"]'), part);
+  const rule = name => animated.find(([, body]) => body.includes(`animation: ${name} `));
+  assert.equal(rule('letter-in')[0], 'main[data-route-motion="enter"] .console-head h1 > span');
+  assert.match(rule('letter-in')[1], /var\(--motion-title-letter\) var\(--motion-ease-out\) calc\(var\(--route-lead\) \+ var\(--c, 0\) \/ var\(--n, 1\) \* var\(--motion-title-spread\)\) backwards/);
+  assert.match(rule('head-in')[1], /var\(--motion-head-item\) var\(--motion-ease-out\) var\(--route-lead\) backwards/, 'with the title, not after it');
+  assert.equal(rule('box-in')[0], 'main[data-route-motion="enter"] [data-reveal]');
+  assert.match(rule('box-in')[1], /--box-at: calc\(var\(--route-lead\) \+ var\(--motion-box-start\) \+ var\(--reveal-i, 0\) \* var\(--reveal-step, 0ms\)\); animation: box-in var\(--motion-box-item\) var\(--motion-ease-out\) var\(--box-at\) backwards/);
+  assert.match(rule('content-in')[1], /calc\(var\(--box-at\) \+ var\(--motion-content-lead\) \+ var\(--content-j, 0\) \* var\(--motion-content-step\)\) backwards/, 'after its box');
+  assert.equal(rule('row-in')[0], 'main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] tbody > tr:nth-child(-n+6)', 'a table\'s first six rows; the rest come with the table');
+  for (let j = 1; j < CONTENT_ROWS; j += 1) assert.ok(rules.includes(`main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(${j + 1}) { --content-j: ${j}; }`), `part ${j}`);
+  assert.ok(rules.includes(`main[data-route-motion="enter"] :is(.panel, .kpi)[data-reveal] > :nth-child(n+${CONTENT_ROWS + 1}) { --content-j: ${CONTENT_ROWS}; }`), 'later parts share the last delay');
+  for (const name of REVEAL_NAMES) assert.match(rules, new RegExp(`@keyframes ${name} \\{ from \\{`), name);
+  assert.match(rules, /@keyframes box-in \{ from \{ opacity: 0; transform: translateY\(var\(--motion-box-shift\)\); \} \}/, 'a box fades in and rises a little');
   assert.ok(!/\[data-route-motion="idle"\]/.test(rules), 'nothing is styled while idle');
-  assert.match(rules, /@keyframes route-in \{ from \{ opacity: 0; transform: translateY\(calc\(-1 \* var\(--motion-route-shift\)\)\); \} \}/);
   assert.match(rules, /main\[data-route-motion="enter"\]\[data-route-lead\] \{ --route-lead: var\(--motion-route-exit\); \}/);
+});
+
+test('the layout numbers the boxes while the entrance runs, and splits the title into letters only then; no library does it', () => {
+  const layout = read('../src/components/ConsoleLayout.jsx');
+  assert.match(layout, /const titleLetters = routeMotion\.phase === 'enter' && typeof window !== 'undefined' \? \[\.\.\.title\] : null;/);
+  assert.match(layout, /titleLetters\.map\(\(letter, i\) => <span key=\{i\} aria-hidden="true" style=\{\{'--c': i\}\}>\{letter\}<\/span>\) : title\}/, 'read out as one title; plain text at rest');
+  assert.match(layout, /useLayoutEffect\(\(\) => \(routeMotion\.phase === 'enter' && mainEl\.current \? watchReveal\(mainEl\.current\) : undefined\), \[routeMotion\.run, routeMotion\.phase\]\);/);
+  const reveal = read('../src/lib/reveal.js');
+  assert.match(reveal, /if \(child\.matches\('\.console-head, footer'\)\) continue;/, 'the title band and the footer are not boxes');
+  assert.match(reveal, /unit\.style\.setProperty\('--reveal-i', String\(Math\.min\(place, REVEAL_CAP\)\)\);/);
+  assert.match(reveal, /unit\.removeAttribute\('data-reveal'\);/, 'the numbers come off when the entrance is over');
+  const pkg = JSON.parse(read('../package.json'));
+  assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['@fontsource/noto-sans-kr', '@fontsource/roboto-mono', 'd3-geo', 'lucide-react', 'react', 'react-dom', 'recharts', 'topojson-client', 'world-atlas'], 'no animation library was added');
 });
 
 test('motion.css: only transform and opacity move, and nothing is added to style.css', () => {
@@ -138,7 +177,7 @@ test('motion.css: the leaving fade takes <main> only; top bar, sidebar and toast
 
 test('motion.css: reduced motion switches every rule off', () => {
   const block = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*)\}\s*$/.exec(rules)[1];
-  assert.match(block, /main\[data-route-motion\] \.console-head h1, main\[data-route-motion\] > \* \{ animation: none !important; \}/);
+  assert.match(block, /main\[data-route-motion\] \.console-head \*, main\[data-route-motion\] \[data-reveal\], main\[data-route-motion\] \[data-reveal\] > \*, main\[data-route-motion\] \[data-reveal\] tr \{ animation: none !important; \}/);
   assert.match(block, /::view-transition-group\(\*\), ::view-transition-old\(\*\), ::view-transition-new\(\*\) \{ animation: none !important; \}/);
 });
 
