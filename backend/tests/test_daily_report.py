@@ -257,9 +257,9 @@ def test_detection_table_uses_kpi_and_funnel_values():
     section = by_id(report, 'detect')
     rows = {r[0]: r for r in section['tables'][0]['rows']}
     assert rows['공격 관련 이벤트(대시보드 정의)'][2] == '10'         # 4 IDS + 5 web from Artex + 1 web from an external source; the replies are not attempts
-    assert rows['IDS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '10'
+    assert rows['IPS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '10'
     assert rows['Suricata Drop 판정'][2] == '4' and rows['웹 요청'][2] == '6' and rows['웹 4xx·5xx'][2] == '5'
-    assert 'IDS 경보 — Snort' not in rows and not any('Snort 행' in n for n in section['notes'])
+    assert 'IPS 경보 — Snort' not in rows and not any('Snort 행' in n for n in section['notes'])
     assert section['notes'][0] == '이 중 실습망 밖 HTTP 통신 경보 0건(시그니처 Top 5에서 제외), 응답 기반 탐지(Victim 응답) 6건'
     # Same numbers as the dashboard's own functions on the same rows.
     cube = cubes(day, p.start)['cube']
@@ -271,7 +271,7 @@ def test_detection_table_uses_kpi_and_funnel_values():
 def test_snort_row_shows_when_either_day_has_snort():
     snort = [ids(START - 86400 + 5, '3', '(http_inspect) x', ARTEX, WAN, gid='120', engine='snort')]
     section = by_id(build([], snort), 'detect')
-    assert cells(section, 'IDS 경보 — Snort')[1:3] == ['1', '0'] and any(n.startswith('Snort 행') for n in section['notes'])
+    assert cells(section, 'IPS 경보 — Snort')[1:3] == ['1', '0'] and any(n.startswith('Snort 행') for n in section['notes'])
     assert section['values']['snort_shown'] is True
 
 
@@ -362,7 +362,7 @@ def test_no_syslog_all_day_and_ids_or_web_alone_are_not_gaps():
     nothing = build([web(START + 3600, KALI)], [])
     assert lines(nothing, 'warning') == ['종일 수신 없음(VM 정지 가능성)']
     fw_only = build(ts_events(range(600, 701)), [])
-    assert 'IDS 경보 없음(정보, 공백 아님)' in lines(fw_only, 'info') and '웹 요청 없음(정보, 공백 아님)' in lines(fw_only, 'info')
+    assert 'IPS 경보 없음(정보, 공백 아님)' in lines(fw_only, 'info') and '웹 요청 없음(정보, 공백 아님)' in lines(fw_only, 'info')
     # 100 minutes without the IDS or the web while the firewall keeps sending: no warning.
     assert not any(t.startswith('수집 공백') for t in lines(fw_only))
 
@@ -707,4 +707,4 @@ def test_engine_notices_do_not_move_the_report():
     for section in ('detect', 'top_signatures', 'top_attackers'):
         assert by_id(noisy, section) == by_id(plain, section), section
     rows = {r[0]: r for r in by_id(noisy, 'detect')['tables'][0]['rows']}
-    assert rows['IDS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '4' and 'IDS 경보 — Snort' not in rows
+    assert rows['IPS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '4' and 'IPS 경보 — Snort' not in rows

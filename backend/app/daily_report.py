@@ -300,8 +300,8 @@ def detection_section(day, compare, sid_day, period, minimum):
     b = counts(compare.rows) if compare.ok else None
     ch = {k: change(a[k], b[k] if b else None, minimum) for k in a}
     show_snort = a['snort'] > 0 or bool(b and b['snort'] > 0)
-    labels_ = [('attack_attempts', '공격 관련 이벤트(대시보드 정의)'), ('ids', 'IDS 경보(대시보드 정의, Snort 2중 전송 제거 후)'), ('suricata', 'IDS 경보 — Suricata')]
-    labels_ += [('snort', 'IDS 경보 — Snort')] if show_snort else []
+    labels_ = [('attack_attempts', '공격 관련 이벤트(대시보드 정의)'), ('ids', 'IPS 경보(대시보드 정의, Snort 2중 전송 제거 후)'), ('suricata', 'IPS 경보 — Suricata')]
+    labels_ += [('snort', 'IPS 경보 — Snort')] if show_snort else []
     labels_ += [('drop', 'Suricata Drop 판정'), ('web', '웹 요청'), ('web_error', '웹 4xx·5xx')]
     rows = [change_row(label, ch[key], compare.ok) for key, label in labels_]
     notes = []
@@ -315,7 +315,7 @@ def detection_section(day, compare, sid_day, period, minimum):
         notes.append(SNORT_NOTE)
     if not compare.ok:
         notes.append(f'{period.compare_label} {failure(compare)}: 증감을 계산하지 않음')
-    ids_line = f'IDS 경보 {a["ids"]:,}건 중 Suricata {a["suricata"]:,}건' + (f', Snort {a["snort"]:,}건' if show_snort else '') + '이다.'
+    ids_line = f'IPS 경보 {a["ids"]:,}건 중 Suricata {a["suricata"]:,}건' + (f', Snort {a["snort"]:,}건' if show_snort else '') + '이다.'
     text = [compare_sentence('공격 관련 이벤트', ch['attack_attempts'], period.compare_label), ids_line,
             f'웹 요청 {a["web"]:,}건 중 4xx·5xx 응답은 {a["web_error"]:,}건이다.']
     values = dict(ch, snort_shown=show_snort, outside=None if outside is None else sum(outside.values()), server_response=response)
@@ -618,7 +618,7 @@ def collection(period, day_cube, day_ts, compare_ts, excluded):
             elif last < period.end - 1:
                 lines.append(dict(level='info', text=f'미가동 {clock(last)} ~ 24:00:00(마지막 수신 후, 정보)'))
             if not any(r.get('index') == 'fiveeyes_ids' for r in syslog):
-                lines.append(dict(level='info', text='IDS 경보 없음(정보, 공백 아님)'))
+                lines.append(dict(level='info', text='IPS 경보 없음(정보, 공백 아님)'))
             outside = sum(analytics.count(r) for r in web if float(r['last_seen']) < first or float(r['first_seen']) > last)
             lines.append(dict(level='info', text=f'가동 구간 밖 웹 요청 {outside:,}건(access_combined, 5분 구간 기준, 정보)'))
             run.update(gaps=[dict(last=b, resume=a) for b, a in gaps], web_outside=outside)
@@ -678,14 +678,14 @@ def definitions(wait_minutes, period):
         ['하루', f'KST {DAY_START_HOUR:02d}:00:00 ~ 23:59:59. 오늘을 고르면 00:00 ~ 작성 기준 시각이고, 전일도 같은 시각까지 자른다(동시간대 비교)'],
         ['방화벽 총 이벤트·차단·허용', '시스템 트래픽(잡음) 규칙에 맞는 이벤트를 뺀 방화벽 로그 건수. 대시보드 방화벽 화면과 같은 기준'],
         ['공격 관련 이벤트', analytics.ATTACK_BASIS],
-        ['IDS 경보', analytics.KPI_BASIS['ids_detections']],
-        ['IDS 경보 — Suricata·Snort', f'Suricata: {basis["suricata"]}. Snort: {basis["snort"]}'],
+        ['IPS 경보', analytics.KPI_BASIS['ids_detections']],
+        ['IPS 경보 — Suricata·Snort', f'Suricata: {basis["suricata"]}. Snort: {basis["snort"]}'],
         ['Suricata Drop 판정', analytics.KPI_BASIS['ips_drop_verdict']],
         ['웹 요청', 'Victim Apache 접근 로그(sourcetype access_combined) 건수. 상태 코드와 무관'],
         ['웹 4xx·5xx', next(l['basis'] for l in analytics.funnel([], FILTERS)['layers'] if l['id'] == 'l4_web_error')],
-        [OUTSIDE_TEXT, '출발지·목적지 어느 쪽도 Victim(192.168.20.10)·pfSense WAN(10.10.10.128)이 아닌 IDS 경보. 시그니처 Top 5에서 빼고 건수를 표 아래에 적는다. IDS 경보 합계에는 대시보드와 같이 들어간다'],
+        [OUTSIDE_TEXT, '출발지·목적지 어느 쪽도 Victim(192.168.20.10)·pfSense WAN(10.10.10.128)이 아닌 IPS 경보. 시그니처 Top 5에서 빼고 건수를 표 아래에 적는다. IPS 경보 합계에는 대시보드와 같이 들어간다'],
         [REPLY_BLOCK_TEXT, reply_block_definition()],
-        [RESPONSE_TEXT, '서버 응답에서 난 IDS 경보(출발 포트 80·443이고 목적지가 실습망, 또는 시그니처 "many 404")로 기록 출발지가 Victim·WAN인 것. 공격 관련 이벤트에는 들지 않고, 시그니처 Top 5에는 남기고 비고에 "응답 기반"으로 표시'],
+        [RESPONSE_TEXT, '서버 응답에서 난 IPS 경보(출발 포트 80·443이고 목적지가 실습망, 또는 시그니처 "many 404")로 기록 출발지가 Victim·WAN인 것. 공격 관련 이벤트에는 들지 않고, 시그니처 Top 5에는 남기고 비고에 "응답 기반"으로 표시'],
         ['증감률', f'전일(또는 전일 동시간대)이 {minimum}건 미만이거나 조회에 실패하면 "{NOT_COMPARABLE}". 대시보드 카드와 같은 규칙'],
         ['Top 5', '당일 건수로 정렬(같으면 주소·SID 순). "신규"는 전일 0건, 순위 변동은 전일 전체 순위와 비교. 출발지 불명(NAT)은 공격자를 구분할 수 없어 순위에서 빼고 따로 적는다'],
         ['수집 공백 판정', f'{rules.gap_bucket_seconds // 60}분 구간으로 나눠, 방화벽·IDS syslog가 둘 다 없는 구간이 {rules.gap_min_buckets}개 이상 이어지면 공백(경고). '

@@ -92,10 +92,10 @@ def _counts(rows):
 
 
 SURICATA_ONLY_IDS_BASIS = f'Suricata 경보 기준 건수, 패킷 수 아님. {SNORT_LEFT_OUT}'
-ATTACK_BASIS = '공격자·외부 출발지의 Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청. 공격자 패널과 같은 기준. 출발지 불명(NAT)은 공격자를 구분할 수 없어 제외'
+ATTACK_BASIS = '공격자·외부 출발지의 Victim 대상 방화벽 이벤트 + IPS 경보 + 웹 요청. 공격자 패널과 같은 기준. 출발지 불명(NAT)은 공격자를 구분할 수 없어 제외'
 KPI_BASIS = dict(
     attack_attempts=ATTACK_BASIS,
-    active_attacker_ips='선택 기간에 공격 관련 이벤트(Victim 대상 방화벽 이벤트, IDS 경보, 웹 요청)가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
+    active_attacker_ips='선택 기간에 공격 관련 이벤트(Victim 대상 방화벽 이벤트, IPS 경보, 웹 요청)가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
     fw_block='로깅된 방화벽 block 이벤트 기준',
     ids_detections='Snort + Suricata 경보 기준 건수, 패킷 수 아님. Snort 전송 중복 제거',
     ips_drop_verdict='Suricata 로그의 Drop 표시 건수. Inline IPS 모드',
@@ -170,11 +170,12 @@ def funnel(rows, f):
             item['status'] = dict(statuses)
         steps.append(item)
     layers = []
-    # Layer numbers as the screen shows them: L1 firewall, L2 the IDS/IPS sensors (Suricata; Snort only where it is still counted),
-    # L3 the Victim's web. The ids keep their first names: the screens and the daily report read rows by id.
+    # Layer numbers as the screen shows them: L1 firewall, L2 Suricata, L3 the Victim's web. Snort stopped and has no number
+    # (its row exists only where Snort is still counted, never on the dashboard). The ids keep their first names: the screens
+    # and the daily report read rows by id.
     layer_tests = (
         ('l1_block', 'L1', '방화벽 차단', lambda r: r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block', '로깅된 방화벽 block 이벤트 기준'),
-        ('l2_snort', 'L2', 'Snort 경계 탐지', tests['snort'], '경보 기준 건수, Snort 전송 중복 제거'),
+        ('l2_snort', None, 'Snort 경계 탐지', tests['snort'], '경보 기준 건수, Snort 전송 중복 제거'),
         ('l3_suricata', 'L2', 'Suricata 내부 탐지', tests['suricata'], '경보 기준 건수'),
         ('l3_drop', 'L2', 'Suricata Drop 판정', tests['suricata_drop'], 'Suricata 로그의 Drop 표시. Inline IPS 모드'),
         ('l4_web_error', 'L3', '웹 4xx·5xx (전체 출발지)', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그의 전체 출발지 기준. 공격 요청도 NAT 변환되면 공격자로 구분되지 않아 전체를 세고 출발지별로 나눠 표시'),
@@ -470,7 +471,7 @@ def nat_row(cube):
 
 def attacker_ip_top(cube):
     return dict(top=attacker_ip_ranking(cube)[:5], nat_row=nat_row(cube),
-                basis='Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청')
+                basis='Victim 대상 방화벽 이벤트 + IPS 경보 + 웹 요청')
 
 
 def attackers_view(profile, minutes, cube, estimates, now, exclude_snort=False):
@@ -536,7 +537,7 @@ def alert_sources(cube):
     victim = total(r for r in rows if r.get('n_src') == RULES.victim and r.get('attacker_id') not in attackers and r.get('attacker_id') != NAT_UNKNOWN)
     everything = total(rows)
     return dict(total=everything, attackers=attackers, nat_unknown=hidden, victim=victim, other=everything - sum(attackers.values()) - hidden - victim,
-                basis='IDS 경보를 기록된 출발지로 나눈 건수. 공격자별 + 출발지 불명(NAT) + Victim 응답 경보 + 기타 출발지 = 전체')
+                basis='IPS 경보를 기록된 출발지로 나눈 건수. 공격자별 + 출발지 불명(NAT) + Victim 응답 경보 + 기타 출발지 = 전체')
 
 
 def nat_estimates(rows, window=CROSS_WINDOW_SECONDS):

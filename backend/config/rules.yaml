@@ -142,7 +142,8 @@ threat_types:
   - { name: Exploit (CVE), patterns: ["log4j", "log4shell", "CVE-"], default_severity: Critical }
   - { name: SQL Injection, patterns: ["SQLi", "SQL Injection", "information_schema", "\\bunion\\b"], default_severity: High }
   - { name: XSS, patterns: ["XSS", "Cross Site Scripting", "script tag"], default_severity: High }
-  - { name: Path Traversal / 민감 파일, patterns: ["Directory Traversal", "/etc/", "Sensitive File", "\\bLFI\\b", "\\.\\./"], default_severity: High }
+  # 2026-12-02: requests for a server's own sensitive files (.htaccess, phpinfo) are counted here too; until then 미분류.
+  - { name: Path Traversal / 민감 파일, patterns: ["Directory Traversal", "/etc/", "Sensitive File", "\\bLFI\\b", "\\.\\./", "\\.htaccess access", "phpinfo access"], default_severity: High }
   - { name: Brute Force, patterns: ["Brute Force", "\\bLogin\\b"], default_severity: High }
   - { name: RFI / Command Injection, patterns: ["\\bRFI\\b", "PHP Injection", "cmd=", "Command Injection", "Webshell"], default_severity: High }
   # 2026-12-02: the lab's own Suricata rules name these two (SSRF: SIDs 1000305·1000306·1000307·1000308·1000315, SSTI: 1000404).

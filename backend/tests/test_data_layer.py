@@ -165,7 +165,7 @@ def test_http_inspect_candidate_is_classified_but_never_excluded():
     ('Protocol Anomaly', '(http_inspect) NO CONTENT-LENGTH OR TRANSFER-ENCODING IN HTTP RESPONSE'),
     ('SSRF', 'CUSTOM WEB SSRF - cloud metadata address'), ('SSRF', 'CUSTOM WEB SSRF - dangerous scheme in parameter'),
     ('SSTI', 'CUSTOM WEB Template Injection (SSTI)'),
-    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('미분류', 'ET WEB_SERVER WEB-PHP phpinfo access'), ('미분류', None),
+    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('Path Traversal / 민감 파일', 'ET WEB_SERVER WEB-PHP phpinfo access'), ('미분류', None),
 ])
 def test_threat_classification(name, signature):
     assert classify_threat(signature) == name
@@ -648,7 +648,9 @@ def test_layers_l1_to_l4_and_attacker_scope():
             cube_row(index='fiveeyes_web', engine='-', status_class='2xx', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='50')]
     layers = {x['id']: x for x in analytics.funnel(rows, Filters())['layers']}
     assert [layers[k]['count'] for k in ('l1_block', 'l2_snort', 'l3_suricata', 'l3_drop', 'l4_web_error')] == [9, 4, 68, 68, 3]
-    assert [x['layer'] for x in analytics.funnel(rows, Filters())['layers']] == ['L1', 'L2', 'L2', 'L2', 'L3']
+    assert [x['layer'] for x in analytics.funnel(rows, Filters())['layers']] == ['L1', None, 'L2', 'L2', 'L3']   # Snort 줄은 번호 없음
+    dashboard = analytics.funnel(rows, Filters(exclude_snort=True))['layers']                                  # 대시보드: Snort 줄 자체가 없다
+    assert [(x['id'], x['layer']) for x in dashboard] == [('l1_block', 'L1'), ('l3_suricata', 'L2'), ('l3_drop', 'L2'), ('l4_web_error', 'L3')]
     kali = {x['id']: x for x in analytics.funnel(rows, Filters(attacker='kali'))['layers']}
     assert kali['l3_suricata']['count'] == 0 and kali['l3_suricata']['unattributed'] == 68 and kali['l4_web_error']['count'] == 3
 
@@ -904,7 +906,7 @@ def test_attack_attempts_use_one_definition_everywhere():
     assert card['value'] == 30 and card['by_layer'] == dict(fw=3, ids=24, web=3)
     funnel = analytics.funnel(ATTACK_CUBE, Filters())
     assert next(s for s in funnel['steps'] if s['id'] == 'attack_attempts')['count'] == 30
-    assert '방화벽' in card['basis'] and 'IDS' in card['basis'] and '웹' in card['basis']
+    assert '방화벽' in card['basis'] and 'IPS' in card['basis'] and '웹' in card['basis']
     top = analytics.attacker_ip_top(ATTACK_CUBE)['top']
     assert [(t['ip'], t['count'], t['by_layer']) for t in top] == [('10.10.10.100', 30, dict(fw=3, ids=24, web=3))]
 

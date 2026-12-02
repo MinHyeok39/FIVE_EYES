@@ -40,8 +40,9 @@ def test_the_reply_packets_blocked_on_their_way_to_an_attacker_stay_visible():
     ('SSRF', 'CUSTOM WEB SSRF - cloud metadata address'), ('SSRF', 'CUSTOM WEB SSRF - loopback address in parameter'),
     ('SSRF', 'CUSTOM WEB SSRF - private address or rebinding domain in parameter'), ('SSRF', 'CUSTOM WEB SSRF - dangerous scheme in parameter'),
     ('SSRF', 'CUSTOM WEB SSRF - cloud metadata address (POST)'), ('SSTI', 'CUSTOM WEB Template Injection (SSTI)'),
-    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('미분류', 'GPL WEB_SERVER .htaccess access'), ('미분류', 'ET WEB_SERVER WEB-PHP phpinfo access'),
-    ('미분류', 'SURICATA HTTP unable to match response to request'),
+    ('Path Traversal / 민감 파일', 'GPL WEB_SERVER .htaccess access'), ('Path Traversal / 민감 파일', 'ET WEB_SERVER WEB-PHP phpinfo access'),
+    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('미분류', 'SURICATA HTTP unable to match response to request'),
+    ('미분류', 'ET INFO access to a page'), ('Path Traversal / 민감 파일', 'CUSTOM WEB Sensitive File Access'),
     ('SQL Injection', 'CUSTOM WEB SQLi - UNION SELECT'), ('RFI / Command Injection', 'CUSTOM WEB Command Injection'),
 ])
 def test_ssrf_and_ssti_are_types_of_their_own_and_nothing_else_moves(name, signature):
@@ -73,3 +74,13 @@ def test_alert_sources_add_up_to_every_alert():
     assert (parts['nat_unknown'], parts['victim'], parts['other'], parts['total']) == (4, 18, 3, 770)
     assert sum(parts['attackers'].values()) + parts['nat_unknown'] + parts['victim'] + parts['other'] == parts['total']
     assert analytics.alert_sources([])['total'] == 0
+
+
+def test_tooltips_and_the_daily_report_say_ips_alert_and_the_source_label_keeps_ids_ips():
+    from app import daily_report, ticket_labels
+    for text in (analytics.ATTACK_BASIS, analytics.KPI_BASIS['active_attacker_ips'], analytics.alert_sources([])['basis'], analytics.attacker_ip_top([])['basis']):
+        assert 'IPS 경보' in text and 'IDS 경보' not in text
+    source = open(daily_report.__file__, encoding='utf-8').read()
+    assert 'IDS 경보' not in source and source.count('IPS 경보') == 10
+    assert ticket_labels.INDEX['fiveeyes_ids'] == 'IDS/IPS'                                    # 이벤트 출처 이름은 그대로
+
