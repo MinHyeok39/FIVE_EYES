@@ -163,7 +163,9 @@ def test_http_inspect_candidate_is_classified_but_never_excluded():
     ('RFI / Command Injection', 'CUSTOM WEB Command Injection'), ('RFI / Command Injection', 'CUSTOM WEB Webshell Execution - cmd param to uploaded script'),
     ('Exploit (CVE)', 'ET EXPLOIT Apache log4j RCE Attempt (http ldap) (CVE-2021-44228)'), ('Exploit (CVE)', 'CUSTOM WEB Log4Shell - jndi lookup'),
     ('Protocol Anomaly', '(http_inspect) NO CONTENT-LENGTH OR TRANSFER-ENCODING IN HTTP RESPONSE'),
-    ('미분류', 'CUSTOM WEB SSRF - cloud metadata address'), ('미분류', None),
+    ('SSRF', 'CUSTOM WEB SSRF - cloud metadata address'), ('SSRF', 'CUSTOM WEB SSRF - dangerous scheme in parameter'),
+    ('SSTI', 'CUSTOM WEB Template Injection (SSTI)'),
+    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('미분류', 'ET WEB_SERVER WEB-PHP phpinfo access'), ('미분류', None),
 ])
 def test_threat_classification(name, signature):
     assert classify_threat(signature) == name
@@ -815,9 +817,7 @@ def test_login_failure_does_not_trigger_a_browser_popup(demo_client):
 @pytest.mark.parametrize('src,dst,dport,proto', [
     ('192.168.30.130', '192.168.20.10', '137', 'udp'),   # aimed at the Victim
     ('192.168.30.130', '10.10.10.128', '137', 'udp'),    # aimed at the WAN address
-    ('192.168.30.131', '192.168.30.255', '137', 'udp'),  # another source
     ('192.168.30.130', '192.168.30.255', '137', 'tcp'),  # not the name service
-    ('192.168.30.130', '192.168.30.255', '138', 'udp'),  # another port
     ('10.10.10.100', '192.168.30.255', '137', 'udp'),    # attacker address
     ('192.168.30.130', '10.10.10.129', '137', 'udp'),    # artex's old address
 ])

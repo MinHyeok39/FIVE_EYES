@@ -517,13 +517,26 @@ def attackers_view(profile, minutes, cube, estimates, now, exclude_snort=False):
             item['count'] += count(row)
             item['last_seen'] = max(item['last_seen'], float(row['last_seen']))
     nat = [r for r in cube if r.get('attacker_id') == NAT_UNKNOWN]
-    return dict(profiles=cards, attacker_ips=attacker_ip_top(cube), other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
+    return dict(profiles=cards, attacker_ips=attacker_ip_top(cube), alert_sources=alert_sources(cube),
+                other_sources=sorted(others.values(), key=lambda x: -x['count'])[:TOP],
                 other_sources_left_out=dict(outside=left_out[IDS_OUTSIDE], server_response=left_out[IDS_SERVER_RESPONSE],
                                             reply_block=left_out[FW_REPLY_BLOCK]),
                 nat_unknown=dict(label='출발지 불명(NAT 변환됨)', events=total(nat), ips=sorted({r['n_src'] for r in nat}),
                                  by_layer={i: total(r for r in nat if r.get('index') == i) for i in sorted({r.get('index') for r in nat})}),
                 estimated=estimate_summary(estimates), active_count=sum(1 for c in cards if c['active']),
                 run_grouping='표식 미도입')
+
+
+def alert_sources(cube):
+    """Every IDS alert of the cube by who its recorded source is, for the attacker status panel: each attacker, the NAT-hidden
+    address, the Victim itself (alerts raised on the server's replies) and the rest. The parts always add up to total."""
+    rows = [r for r in cube if r.get('index') == 'fiveeyes_ids']
+    attackers = {a.id: total(r for r in rows if r.get('attacker_id') == a.id) for a in RULES.attackers}
+    hidden = total(r for r in rows if r.get('attacker_id') == NAT_UNKNOWN)
+    victim = total(r for r in rows if r.get('n_src') == RULES.victim and r.get('attacker_id') not in attackers and r.get('attacker_id') != NAT_UNKNOWN)
+    everything = total(rows)
+    return dict(total=everything, attackers=attackers, nat_unknown=hidden, victim=victim, other=everything - sum(attackers.values()) - hidden - victim,
+                basis='IDS 경보를 기록된 출발지로 나눈 건수. 공격자별 + 출발지 불명(NAT) + Victim 응답 경보 + 기타 출발지 = 전체')
 
 
 def nat_estimates(rows, window=CROSS_WINDOW_SECONDS):

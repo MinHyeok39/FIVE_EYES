@@ -129,6 +129,12 @@ system_traffic:
   # filterlog records this traffic as "in" on em1 (0 "out" rows in 7d), so both directions are listed.
   # dst_not: Victim→WAN address is not a package update.
   - { id: victim_update, label: Victim 패키지 업데이트·DNS, src: [192.168.20.10/32], dport: [80, 443, 53], dir: [in, out], dst_not: [10.10.10.0/24] }
+  # The inner firewall FW2 (192.168.20.2 on the DMZ) resolves names itself: its queries to the 13 root name servers are blocked on
+  # FW1's em1. 1,402 of the 1,436 blocks left in 7d (window ending 2026-12-02 14:57 KST), none aimed at the Victim.
+  - { id: fw2_dns, label: 내부 방화벽(FW2) 외부 DNS 조회, src: [192.168.20.2/32], dport: [53], proto: [udp] }
+  # NetBIOS name and datagram broadcasts, to a lab subnet's broadcast address or the limited broadcast. 137 or 138 sent to one host
+  # (the Victim, the WAN address) is not a broadcast and stays visible. 6 blocks from 10.10.10.1 in the same 7d.
+  - { id: netbios_broadcast, label: NetBIOS 브로드캐스트, dport: [137, 138], proto: [udp], dst: [10.10.10.255/32, 192.168.10.255/32, 192.168.20.255/32, 192.168.30.255/32, 192.168.40.255/32, 255.255.255.255/32] }
 
 # First match wins, so the order matters.
 threat_types:
@@ -139,14 +145,18 @@ threat_types:
   - { name: Path Traversal / 민감 파일, patterns: ["Directory Traversal", "/etc/", "Sensitive File", "\\bLFI\\b", "\\.\\./"], default_severity: High }
   - { name: Brute Force, patterns: ["Brute Force", "\\bLogin\\b"], default_severity: High }
   - { name: RFI / Command Injection, patterns: ["\\bRFI\\b", "PHP Injection", "cmd=", "Command Injection", "Webshell"], default_severity: High }
+  # 2026-12-02: the lab's own Suricata rules name these two (SSRF: SIDs 1000305·1000306·1000307·1000308·1000315, SSTI: 1000404).
+  # Until then they were counted as 미분류. No earlier pattern matches their names, so no other type's count changes.
+  - { name: SSRF, patterns: ["\\bSSRF\\b", "Server.Side Request Forgery"], default_severity: High }
+  - { name: SSTI, patterns: ["\\bSSTI\\b", "Template Injection"], default_severity: High }
   - { name: Scan / Recon, patterns: ["\\bSCAN", "URL Enumeration", "many 404"], default_severity: Medium }
 
 # Four colours shared by the path map and the World arcs. Every threat type belongs to exactly one group.
 threat_groups:
   - { id: recon, label: 정찰·스캔, color: "#F8FAFC", types: [Scan / Recon, Protocol Anomaly] }
-  - { id: web, label: 웹 공격, color: "#FACC15", types: [SQL Injection, XSS, Path Traversal / 민감 파일, 미분류] }
+  - { id: web, label: 웹 공격, color: "#FACC15", types: [SQL Injection, SSRF, XSS, Path Traversal / 민감 파일, 미분류] }
   - { id: auth, label: 로그인·무차별 대입, color: "#4ADE80", types: [Brute Force] }
-  - { id: exploit, label: 익스플로잇·명령 실행, color: "#F43F5E", types: [Exploit (CVE), RFI / Command Injection] }
+  - { id: exploit, label: 익스플로잇·명령 실행, color: "#F43F5E", types: [Exploit (CVE), RFI / Command Injection, SSTI] }
 
 other_threat_type: 미분류
 other_default_severity: Low

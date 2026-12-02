@@ -125,7 +125,10 @@ function AttackerStatus({state, quality, search}) {
               <div className="attacker-numbers"><span>웹 요청<b>{num(p.attack_events.web)}</b></span><span>IPS 탐지<b>{num(p.attack_events.ids)}</b></span><span>마지막<b>{stamp(p.last_seen)}</b></span></div>
             </div>
           ))}
-          <div className="attacker-nat" title="출발지가 NAT로 변환되어 공격자를 구분할 수 없는 Suricata 경보. 공격자 순위에 넣지 않음">출발지 불명(NAT 변환됨)<b>{quality.data ? `${num(quality.data.nat_unknown.suricata)} / ${num(quality.data.nat_unknown.suricata_total)}` : '—'}</b></div>
+          <div className="attacker-nat" title="출발지가 NAT로 변환되어 공격자를 구분할 수 없는 Suricata 경보. 공격자 순위에 넣지 않음">출발지 불명(NAT 변환됨)<b>{d.alert_sources ? `${num(d.alert_sources.nat_unknown)} / ${num(d.alert_sources.total)}` : quality.data ? `${num(quality.data.nat_unknown.suricata)} / ${num(quality.data.nat_unknown.suricata_total)}` : '—'}</b></div>
+          {/* 공격자별 IPS 탐지 + 출발지 불명 + Victim 응답 경보 + 기타 출발지 = 전체 경보. 기타는 0건이면 줄을 두지 않는다. */}
+          {d.alert_sources && <div className="attacker-nat" title="출발지가 Victim으로 기록된 Suricata 경보(서버 응답에서 난 경보). 공격자의 IPS 탐지에 넣지 않음">Victim 응답 경보<b>{`${num(d.alert_sources.victim)} / ${num(d.alert_sources.total)}`}</b></div>}
+          {d.alert_sources?.other > 0 && <div className="attacker-nat" title="공격자·출발지 불명·Victim이 아닌 출발지의 Suricata 경보">기타 출발지<b>{`${num(d.alert_sources.other)} / ${num(d.alert_sources.total)}`}</b></div>}
         </div>
   );
   return (
