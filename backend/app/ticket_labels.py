@@ -15,8 +15,8 @@ ENGINE = dict(snort='Snort', suricata='Suricata')
 INDEX = dict(fiveeyes_fw='방화벽', fiveeyes_ids='IDS/IPS', fiveeyes_web='웹')
 # AI 위험도(실시간 연동 2단계). 저장하는 label만. 화면 문구(frontend/src/lib/ml.js)와 같은 말을 쓴다.
 ORIGIN = dict(ai_suspect='AI 미탐 의심')
-AI_LABEL = dict(suspect_unpaired='미탐 의심(경보 없는 출발지)', suspect_paired='경보 출발지의 AI 고위험', suspect_pending='IDS 확인 중',
-                suspect_unknown='IDS 확인 불가', ref='참고', low='낮음')
+AI_LABEL = dict(suspect_unpaired='미탐 의심(경보 없는 출발지)', suspect_paired='경보 출발지의 AI 고위험', suspect_pending='IPS 확인 중',
+                suspect_unknown='IPS 확인 불가', ref='참고', low='낮음')
 AI_IDS_STATE = dict(none='경보 없음', found='경보 있음', pending='확인 중', unknown='확인 불가')
 EMPTY = '없음'
 

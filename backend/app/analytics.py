@@ -707,4 +707,4 @@ def data_quality(cube, missing, web_left_out=(), web_left_out_error=None, ids_no
                 excluded_ids=excluded_ids_notices(ids_notices, ids_notices_error),
                 **({'excluded_snort': snort_rows} if leave_out_snort else {}),
                 **({'anomalies': anomalies} if anomalies is not None else {}),
-                note='세 인덱스의 데이터만으로 계산. IDS는 경보가 있을 때만 기록되므로 경보가 없다고 수신이 끊긴 것은 아님')
+                note='세 인덱스의 데이터만으로 계산. IPS는 경보가 있을 때만 기록되므로 경보가 없다고 수신이 끊긴 것은 아님')

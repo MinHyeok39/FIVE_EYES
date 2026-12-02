@@ -1,6 +1,6 @@
 // 발표 캡처용 문구(12/2): 숫자를 만드는 산식은 그대로이고 화면의 말만 바뀐다.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -143,4 +143,28 @@ test('the layer heading keeps its title on one line and lets the unit note drop 
   assert.equal(small.length, 1);
   assert.match(small[0], /word-break: keep-all;/);
   assert.ok(read('../src/pages/OverviewPage.jsx').includes('<div className="inner-head"><b>계층별 도달</b><span className="muted" title={layersNote}>{LAYERS_UNIT}</span></div>'));
+});
+
+// 남은 'IDS' 문구를 IPS로(12/2 밤): 화면에 IDS로 남는 것은 인덱스 이름 'IDS/IPS'와 'Snort 경계 IDS'뿐이다.
+test('the AI badges and the data quality line say IPS', async () => {
+  const {labelInfo, SCORE_LABEL_TEXT} = await server.ssrLoadModule('/src/lib/ml.js');
+  assert.equal(labelInfo('suspect_pending', null).text, 'IPS 확인 중');
+  assert.equal(labelInfo('suspect_unknown', null).text, 'IPS 확인 불가');
+  assert.equal(SCORE_LABEL_TEXT.suspect_pending, 'IPS 확인 중');
+  assert.equal(SCORE_LABEL_TEXT.suspect_unknown, 'IPS 확인 불가');
+  assert.ok(read('../src/pages/OverviewPage.jsx').includes('<b>IPS 엔진 알림(시작·정지)</b>'));
+});
+
+test('no screen text keeps "IDS" in front of Korean words; only "IDS/IPS" and "Snort 경계 IDS" stay', () => {
+  const root = new URL('../src/', import.meta.url);
+  const files = readdirSync(root, {recursive: true}).filter(name => /\.(js|jsx)$/.test(name));
+  assert.ok(files.length > 40);
+  const comment = line => /^\s*(\/\/|\/?\*)/.test(line);
+  const left = [];
+  for (const name of files) {
+    readFileSync(new URL(name, root), 'utf8').split('\n').forEach((line, i) => {
+      if (!comment(line) && /IDS ?[가-힣]|[가-힣·] ?IDS/.test(line)) left.push(`${name}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(left, ['lib/format.js:22']);                  // ENGINES.snort 'Snort 경계 IDS'
 });

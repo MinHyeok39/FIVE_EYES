@@ -35,8 +35,8 @@ export function labelInfo(label, meta, item = {}) {
   const table = {
     suspect_unpaired: ['미탐 의심(경보 없는 출발지)', `${threshold}점 이상 · 같은 출발지 ±${pair_seconds}초 Suricata 경보 없음(출발지 단위 추정, 요청 단위 대조 아님)`, 'ml-badge ml-unpaired', true],
     suspect_paired: ['경보 출발지의 AI 고위험', `${threshold}점 이상 · 같은 출발지 ±${pair_seconds}초 Suricata 경보 ${count ?? 'n'}건. 이 요청을 IPS가 잡았는지는 알 수 없음(요청 단위 대조 아님)`, 'ml-badge ml-paired', true],
-    suspect_pending: ['IDS 확인 중', `이벤트 뒤 ${pair_seconds + settle_seconds}초가 지나야 확인합니다`, 'ml-badge', true],
-    suspect_unknown: ['IDS 확인 불가', '짝짓기 검색 실패 또는 결과 한도 초과', 'ml-badge', true],
+    suspect_pending: ['IPS 확인 중', `이벤트 뒤 ${pair_seconds + settle_seconds}초가 지나야 확인합니다`, 'ml-badge', true],
+    suspect_unknown: ['IPS 확인 불가', '짝짓기 검색 실패 또는 결과 한도 초과', 'ml-badge', true],
     ref: ['참고', `${reference_min}~${threshold - 1}점`, 'ml-badge ml-ref', true],
     low: ['', `${reference_min}점 미만`, '', true],
     model_mismatch: ['모델 불일치', '기록의 모델이 설정과 다릅니다. 미탐 의심으로 표시하지 않습니다', 'ml-badge', true],
@@ -167,8 +167,8 @@ export const epochOf = v => (typeof v === 'number' ? v : v ? Math.floor(Date.par
 
 // 저장한 label → 표의 '구분' 문구(백엔드 ticket_labels.AI_LABEL과 같은 말).
 export const SCORE_LABEL_TEXT = {
-  suspect_unpaired: '미탐 의심(경보 없는 출발지)', suspect_paired: '경보 출발지의 AI 고위험', suspect_pending: 'IDS 확인 중',
-  suspect_unknown: 'IDS 확인 불가', ref: '참고', low: '낮음',
+  suspect_unpaired: '미탐 의심(경보 없는 출발지)', suspect_paired: '경보 출발지의 AI 고위험', suspect_pending: 'IPS 확인 중',
+  suspect_unknown: 'IPS 확인 불가', ref: '참고', low: '낮음',
 };
 
 // 타임라인 동작 이름(티켓 공통 HISTORY_ACTIONS에 없는 AI 것만).

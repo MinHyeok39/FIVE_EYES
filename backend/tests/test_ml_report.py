@@ -75,6 +75,6 @@ def test_ai_rows_show_the_stored_values():
                  ids_state='pending', ids_count=None, ids_unit='source', evidence=['a', 'b'], model_sha256='ab' * 32, scored_at=None)
     (row,) = ticket_report.ai_rows([score])
     assert row[1].startswith('GET /p?q=') and row[1].endswith('…') and len(row[1]) == ticket_report.AI_REQUEST_MAX + 1
-    assert row[2:] == (41, 'IDS 확인 중', '확인 중', 'a · b', 'abababab', '—')
+    assert row[2:] == (41, 'IPS 확인 중', '확인 중', 'a · b', 'abababab', '—')
     reference = dict(score, label='ref', ids_state=None, ids_unit=None, evidence=[])
     assert ticket_report.ai_rows([reference])[0][3:6] == ('참고', '—', '—')

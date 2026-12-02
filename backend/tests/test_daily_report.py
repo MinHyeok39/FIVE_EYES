@@ -347,13 +347,13 @@ def test_one_empty_bucket_is_not_a_gap_two_are():
     assert not any(t.startswith('수집 공백') for t in lines(build(one, [])))
     two = ts_events([600, 601, 615, 616])        # buckets 10:05 and 10:10 empty
     gaps = [t for t in lines(build(two, []), 'warning') if t.startswith('수집 공백')]
-    assert gaps == ['수집 공백 10:01:00 ~ 10:15:00(14.0분): 방화벽·IDS syslog 수신 없음']
+    assert gaps == ['수집 공백 10:01:00 ~ 10:15:00(14.0분): 방화벽·IPS syslog 수신 없음']
 
 
 def test_before_first_and_after_last_receipt_are_information_only():
     report = build(ts_events([549, 1070]), [])
     info = lines(report, 'info')
-    assert '가동 구간 09:09:00 ~ 17:50:00(방화벽·IDS 첫 수신 ~ 마지막 수신)' in info
+    assert '가동 구간 09:09:00 ~ 17:50:00(방화벽·IPS 첫 수신 ~ 마지막 수신)' in info
     assert '미가동 00:00:00 ~ 09:09:00(첫 수신 전, 정보)' in info and '미가동 17:50:00 ~ 24:00:00(마지막 수신 후, 정보)' in info
     assert not any('미가동' in t for t in lines(report, 'warning'))
 

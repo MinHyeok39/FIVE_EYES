@@ -601,16 +601,16 @@ def collection(period, day_cube, day_ts, compare_ts, excluded):
         syslog = [r for r in day_ts.rows if r.get('index') in SYSLOG]
         web = [r for r in day_ts.rows if r.get('index') == 'fiveeyes_web']
         if not syslog:
-            whole = '작성 시각까지 방화벽·IDS 수신 없음' if period.today else '종일 수신 없음'
+            whole = '작성 시각까지 방화벽·IPS 수신 없음' if period.today else '종일 수신 없음'
             lines.append(dict(level='warning', text=f'{whole}(VM 정지 가능성)'))
         else:
             bounds = bucket_bounds(syslog)
             first, last = min(b[0] for b in bounds.values()), max(b[1] for b in bounds.values())
             run = dict(first=first, last=last)
-            lines.append(dict(level='info', text=f'가동 구간 {clock(first)} ~ {clock(last)}(방화벽·IDS 첫 수신 ~ 마지막 수신)'))
+            lines.append(dict(level='info', text=f'가동 구간 {clock(first)} ~ {clock(last)}(방화벽·IPS 첫 수신 ~ 마지막 수신)'))
             gaps = empty_runs(bounds, rules.gap_bucket_seconds, rules.gap_min_buckets)
             for before, after in gaps:
-                lines.append(dict(level='warning', text=f'수집 공백 {clock(before)} ~ {clock(after)}({minutes(after - before)}): 방화벽·IDS syslog 수신 없음'))
+                lines.append(dict(level='warning', text=f'수집 공백 {clock(before)} ~ {clock(after)}({minutes(after - before)}): 방화벽·IPS syslog 수신 없음'))
             if first > period.start:
                 lines.append(dict(level='info', text=f'미가동 {clock(period.start)} ~ {clock(first)}(첫 수신 전, 정보)'))
             if period.today:
@@ -645,7 +645,7 @@ def compare_line(period, result):
         return f'{name} 수집 상태: {failure(result)}'
     syslog = [r for r in result.rows if r.get('index') in SYSLOG]
     if not syslog:
-        return f'{name}: 방화벽·IDS 수신 없음'
+        return f'{name}: 방화벽·IPS 수신 없음'
     rules = RULES.daily_report
     bounds = bucket_bounds(syslog)
     gaps = empty_runs(bounds, rules.gap_bucket_seconds, rules.gap_min_buckets)
@@ -688,8 +688,8 @@ def definitions(wait_minutes, period):
         [RESPONSE_TEXT, '서버 응답에서 난 IPS 경보(출발 포트 80·443이고 목적지가 실습망, 또는 시그니처 "many 404")로 기록 출발지가 Victim·WAN인 것. 공격 관련 이벤트에는 들지 않고, 시그니처 Top 5에는 남기고 비고에 "응답 기반"으로 표시'],
         ['증감률', f'전일(또는 전일 동시간대)이 {minimum}건 미만이거나 조회에 실패하면 "{NOT_COMPARABLE}". 대시보드 카드와 같은 규칙'],
         ['Top 5', '당일 건수로 정렬(같으면 주소·SID 순). "신규"는 전일 0건, 순위 변동은 전일 전체 순위와 비교. 출발지 불명(NAT)은 공격자를 구분할 수 없어 순위에서 빼고 따로 적는다'],
-        ['수집 공백 판정', f'{rules.gap_bucket_seconds // 60}분 구간으로 나눠, 방화벽·IDS syslog가 둘 다 없는 구간이 {rules.gap_min_buckets}개 이상 이어지면 공백(경고). '
-                      '첫 수신 전·마지막 수신 후는 미가동(정보). IDS만 없으면 "경보 없음", 웹은 "요청 없음"(경고 아님). 하루 내내 둘 다 없으면 "종일 수신 없음"'],
+        ['수집 공백 판정', f'{rules.gap_bucket_seconds // 60}분 구간으로 나눠, 방화벽·IPS syslog가 둘 다 없는 구간이 {rules.gap_min_buckets}개 이상 이어지면 공백(경고). '
+                      '첫 수신 전·마지막 수신 후는 미가동(정보). IPS만 없으면 "경보 없음", 웹은 "요청 없음"(경고 아님). 하루 내내 둘 다 없으면 "종일 수신 없음"'],
         ['알려진 데이터 품질 기간', f'{periods}. 숫자는 고치지 않고 해당 표 아래에 경고만 적는다'],
         ['웹 오류 로그', '웹 오류 로그(apache_error)는 시각이 9시간 이르게 저장되므로, 지난 날짜의 제외 건수가 나중에 늘 수 있다. 웹 요청 수에는 영향 없음'],
         ['티켓', f'상태·관제 미종결·이관 회신 대기는 처리 이력으로 재구성한 하루 종료 시점(오늘은 작성 기준 시각) 값. 이관 회신 기준은 {wait_minutes}분. '
