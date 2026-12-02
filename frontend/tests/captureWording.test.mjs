@@ -110,3 +110,37 @@ test('same-source AI records say "전체 n건 중 최근 20건" when there are m
   const markup = renderToStaticMarkup(createElement(AiSourceView, {data: {counts: {suspect: 55}, recent}, meta: null, range: '7d'}));
   assert.match(markup, /요청 55건\(요청 단위 대조 아님\) · 전체 55건 중 최근 20건/);
 });
+
+// 8011 화면 확인에서 나온 것(12/2 밤): 남은 차트 머리말, AI 설명의 IPS, 좁은 폭에서의 줄바꿈.
+test('every trend chart says "빈 구간은 0으로 표시", none keeps the short "빈 구간 0"', () => {
+  assert.ok(read('../src/pages/DetectionsPage.jsx').includes('<Panel title="Suricata 탐지 추이" subtitle="빈 구간은 0으로 표시">'));
+  assert.ok(read('../src/pages/FirewallPage.jsx').includes('<Panel title="방화벽 세션 추이" subtitle="누적 · 빈 구간은 0으로 표시">'));
+  for (const name of ['OverviewPage', 'DetectionsPage', 'FirewallPage', 'WebPage', 'AttackersPage', 'IntroPage']) {
+    assert.doesNotMatch(read(`../src/pages/${name}.jsx`), /빈 구간 0/, name);
+  }
+});
+
+test('the AI notes and the ticket summary line say IPS; "IDS/IPS" and "Snort 경계 IDS" stay', async () => {
+  const {footnote, labelInfo, sourceSummaryText} = await server.ssrLoadModule('/src/lib/ml.js');
+  const {names, ENGINES} = await server.ssrLoadModule('/src/lib/format.js');
+  assert.match(footnote(null)[1], /이 요청을 IPS가 잡았다는 뜻이 아닙니다\.$/);
+  assert.match(labelInfo('suspect_paired', null, {ids: {count: 2}}).tip, /이 요청을 IPS가 잡았는지는 알 수 없음/);
+  assert.match(sourceSummaryText(1, null, 'ticket'), /\(IPS 근거 시각 ±\d+초, 요청 단위 대조 아님\)$/);
+  assert.doesNotMatch(read('../src/lib/ml.js'), /IDS가 잡았|IDS 근거 시각/);
+  assert.equal(names.fiveeyes_ids, 'IDS/IPS');
+  assert.equal(ENGINES.snort[0], 'Snort 경계 IDS');
+});
+
+test('the layer heading keeps its title on one line and lets the unit note drop below it; KPI notes break between words', () => {
+  const css = read('../src/style.css');
+  const rule = selector => css.split('\n').filter(line => line.startsWith(selector + ' {'));
+  const head = rule('.inner-head');
+  assert.equal(head.length, 1);
+  assert.match(head[0], /display: flex;/);
+  assert.match(head[0], /flex-wrap: wrap;/);
+  assert.deepEqual(rule('.inner-head > b'), ['.inner-head > b { flex: none; white-space: nowrap; }']);
+  const small = rule('.kpi small');
+  assert.equal(small.length, 1);
+  assert.match(small[0], /word-break: keep-all;/);
+  assert.ok(read('../src/pages/OverviewPage.jsx').includes('<div className="inner-head"><b>계층별 도달</b><span className="muted" title={layersNote}>{LAYERS_UNIT}</span></div>'));
+});

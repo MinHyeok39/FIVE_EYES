@@ -23,7 +23,7 @@ export const footnote = meta => {
   return [
     '점수는 공격 가능성이지 심각도가 아닙니다. 비로그인 정상 기준 검증.',
     `"미탐 의심(경보 없는 출발지)"은 같은 출발지에서 ±${pair_seconds}초 안에 Suricata 경보가 없다는 뜻의 추정입니다. `
-      + '"경보 출발지의 AI 고위험"은 같은 출발지에 경보가 있었다는 뜻일 뿐, 이 요청을 IDS가 잡았다는 뜻이 아닙니다.',
+      + '"경보 출발지의 AI 고위험"은 같은 출발지에 경보가 있었다는 뜻일 뿐, 이 요청을 IPS가 잡았다는 뜻이 아닙니다.',
     '근거는 참고용이며 위치·키워드·확장자만 보여 줍니다. 자동 차단은 없습니다. 차단은 판정 뒤 대응 요청으로만 합니다.',
   ];
 };
@@ -34,7 +34,7 @@ export function labelInfo(label, meta, item = {}) {
   const count = item.ids?.count;
   const table = {
     suspect_unpaired: ['미탐 의심(경보 없는 출발지)', `${threshold}점 이상 · 같은 출발지 ±${pair_seconds}초 Suricata 경보 없음(출발지 단위 추정, 요청 단위 대조 아님)`, 'ml-badge ml-unpaired', true],
-    suspect_paired: ['경보 출발지의 AI 고위험', `${threshold}점 이상 · 같은 출발지 ±${pair_seconds}초 Suricata 경보 ${count ?? 'n'}건. 이 요청을 IDS가 잡았는지는 알 수 없음(요청 단위 대조 아님)`, 'ml-badge ml-paired', true],
+    suspect_paired: ['경보 출발지의 AI 고위험', `${threshold}점 이상 · 같은 출발지 ±${pair_seconds}초 Suricata 경보 ${count ?? 'n'}건. 이 요청을 IPS가 잡았는지는 알 수 없음(요청 단위 대조 아님)`, 'ml-badge ml-paired', true],
     suspect_pending: ['IDS 확인 중', `이벤트 뒤 ${pair_seconds + settle_seconds}초가 지나야 확인합니다`, 'ml-badge', true],
     suspect_unknown: ['IDS 확인 불가', '짝짓기 검색 실패 또는 결과 한도 초과', 'ml-badge', true],
     ref: ['참고', `${reference_min}~${threshold - 1}점`, 'ml-badge ml-ref', true],
@@ -115,7 +115,7 @@ export function aiTicketDefaults(item, meta) {
 // ② 요약 줄(IDS 티켓 상세·공격자 화면). 두 화면은 세는 기간이 달라 괄호에 기간을 적는다(11/26 8011 점검).
 // ticket: 출발지마다 첫 IDS 근거 −pair_seconds ~ 마지막 IDS 근거 +pair_seconds(서버 ticket_spans). range: 화면에서 고른 기간.
 export const sourceSummaryText = (count, meta, scope) => {
-  const span = scope === 'ticket' ? `IDS 근거 시각 ±${m(meta).pair_seconds}초, ` : scope === 'range' ? '선택 기간, ' : '';
+  const span = scope === 'ticket' ? `IPS 근거 시각 ±${m(meta).pair_seconds}초, ` : scope === 'range' ? '선택 기간, ' : '';
   return `이 출발지의 AI ${m(meta).threshold}점 이상 요청 ${Number(count || 0)}건(${span}요청 단위 대조 아님)`;
 };
 

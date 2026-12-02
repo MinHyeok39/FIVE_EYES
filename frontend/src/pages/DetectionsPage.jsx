@@ -19,7 +19,7 @@ export default function DetectionsPage() {
             return SEVERITIES.map(s => <div className="dist-row static" key={s}><span>{s}</span><span className="dist-bar"><i style={{width: `${((d.severity[s] || 0) / max) * 100}%`, background: SEVERITY_COLORS[s]}} /></span><b>{num(d.severity[s] || 0)}</b></div>);
           }}</Load>
         </Panel>
-        <Panel title="Suricata 탐지 추이" subtitle="빈 구간 0">
+        <Panel title="Suricata 탐지 추이" subtitle="빈 구간은 0으로 표시">
           <Load state={state}>{d => {
             const series = d.engine_trend.series.filter(s => s === 'suricata').map(s => [s, 'Suricata', CHART[s]]);
             return series.length ? <><Legend items={series.map(([, l, c]) => [l, c])} /><StackedArea trend={d.engine_trend} series={series} height={150} marks={options?.anomaly_periods} /></> : <p className="empty">선택 기간에 경보가 없습니다.</p>;

@@ -51,7 +51,7 @@ export default function FirewallPage() {
           )}</Load>
         </Panel>
       </div>
-      <Panel title="방화벽 세션 추이" subtitle="누적 · 빈 구간 0">
+      <Panel title="방화벽 세션 추이" subtitle="누적 · 빈 구간은 0으로 표시">
         <Load state={trend}>{d => <><Legend items={[['pass', CHART.pass], ['block', CHART.block]]} /><StackedArea trend={d.firewall} series={[['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]]} height={180} marks={options?.anomaly_periods} /></>}</Load>
       </Panel>
       <div className="three-even">

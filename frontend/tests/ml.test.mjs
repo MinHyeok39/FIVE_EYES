@@ -27,7 +27,7 @@ test('the two branches read as decided on 11/24 and only ① has the orange clas
   assert.equal(one.score, 54);
   const two = labelInfo('suspect_paired', null, {risk: 54, ids: {count: 3}});
   assert.equal(two.text, '경보 출발지의 AI 고위험');
-  assert.match(two.tip, /경보 3건\. 이 요청을 IDS가 잡았는지는 알 수 없음\(요청 단위 대조 아님\)/);
+  assert.match(two.tip, /경보 3건\. 이 요청을 IPS가 잡았는지는 알 수 없음\(요청 단위 대조 아님\)/);
   assert.equal(two.cls, 'ml-badge ml-paired');
   for (const label of BACKEND_LABELS.filter(l => l !== 'suspect_unpaired')) {
     assert.ok(!labelInfo(label, null, {risk: 54}).cls.includes('ml-unpaired'), label);
@@ -133,9 +133,9 @@ test('E4 verdict → candidate list notice', () => {
 });
 
 test('11/26 8011 점검: ② 요약 줄은 세는 기간을 괄호에 적고, IDS 열 머리는 기호 없이 뜻은 툴팁에', () => {
-  assert.equal(sourceSummaryText(1, null, 'ticket'), '이 출발지의 AI 38점 이상 요청 1건(IDS 근거 시각 ±60초, 요청 단위 대조 아님)');
+  assert.equal(sourceSummaryText(1, null, 'ticket'), '이 출발지의 AI 38점 이상 요청 1건(IPS 근거 시각 ±60초, 요청 단위 대조 아님)');
   assert.equal(sourceSummaryText(70, null, 'range'), '이 출발지의 AI 38점 이상 요청 70건(선택 기간, 요청 단위 대조 아님)');
-  assert.equal(sourceSummaryText(3, {pair_seconds: 90}, 'ticket'), '이 출발지의 AI 38점 이상 요청 3건(IDS 근거 시각 ±90초, 요청 단위 대조 아님)');
+  assert.equal(sourceSummaryText(3, {pair_seconds: 90}, 'ticket'), '이 출발지의 AI 38점 이상 요청 3건(IPS 근거 시각 ±90초, 요청 단위 대조 아님)');
   assert.equal(IDS_COLUMN, 'IPS 경보');
   assert.doesNotMatch(IDS_COLUMN, /±/);
   assert.match(idsColumnTip(), /같은 출발지 ±60초 Suricata 경보 유무/);

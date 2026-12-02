@@ -67,7 +67,7 @@ test('the two branches and the footnote in the detail block', () => {
   const one = html(Detail, {item: unpaired, meta: null});
   assert.match(one, /AI 위험도 54 · <span class="ml-badge ml-unpaired">미탐 의심\(경보 없는 출발지\)<\/span>/);
   assert.match(one, /같은 출발지 ±60초 Suricata 경보: 0건/);
-  assert.match(one, /이 요청을 IDS가 잡았다는 뜻이 아닙니다/);
+  assert.match(one, /이 요청을 IPS가 잡았다는 뜻이 아닙니다/);
   const two = html(Detail, {item: {...unpaired, label: 'suspect_paired', branch: 'paired', ids: {state: 'found', count: 3}}, meta: null});
   assert.match(two, /경보 출발지의 AI 고위험/);
   assert.match(two, /경보: 3건/);
@@ -94,7 +94,7 @@ test('② summary line: zero is text, a count opens the record; nothing when off
   assert.equal(html(Summary, {data: {mode: 'demo', counts: {}}, meta: null}), '');
   assert.equal(html(Summary, {data: null, meta: null}), '');
   const ticket = html(Summary, {data: {mode: 'live', counts: {'10.10.10.100': 1}}, meta: null, onOpen: () => {}, scope: 'ticket'});
-  assert.match(ticket, /요청 1건\(IDS 근거 시각 ±60초, 요청 단위 대조 아님\)<\/button>/);
+  assert.match(ticket, /요청 1건\(IPS 근거 시각 ±60초, 요청 단위 대조 아님\)<\/button>/);
   const range = html(Summary, {data: {mode: 'live', counts: {'10.10.10.100': 70}}, meta: null, onOpen: () => {}, scope: 'range'});
   assert.match(range, /요청 70건\(선택 기간, 요청 단위 대조 아님\)<\/button>/);
 });

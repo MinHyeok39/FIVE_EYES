@@ -87,7 +87,7 @@ main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0
 .kpi-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kpi strong { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .kpi-body > span { font-size: 13px; color: var(--text-1); }
-.kpi small { font-size: 11px; color: var(--text-2); }
+.kpi small { font-size: 11px; color: var(--text-2); word-break: keep-all; }
 .kpi-detail { display: block; margin-top: 4px; line-height: 1.5; }
 
 /* Panels */
@@ -232,7 +232,8 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 
 .center-boxes { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; margin-bottom: 10px; }
 .inner-box { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; }
-.inner-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.inner-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin-bottom: 6px; font-size: 12px; }
+.inner-head > b { flex: none; white-space: nowrap; }
 .inner-head .muted { font-size: 11px; }
 .feed-row { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 11px; }
 .feed-row:hover { background: var(--btn-bg); }
