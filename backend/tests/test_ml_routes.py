@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import main, ml_routes
+from app import queries_ml as q
 from app.tickets import TicketError, TicketStore, make_event_key, snapshot_event
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'ml'
@@ -45,7 +46,35 @@ class FakeSplunk:
         self.calls, self.fail_ids, self.fail_ml, self.delay, self.ids_flood = [], None, None, 0, 0
         self.active = self.peak = 0
         self.summary_counts = {}
+        self.source_records = None    # 같은 출발지 AI 기록을 기록 목록으로 계산할 때만(아래 source_rows)
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url='https://splunk.test')
+
+    def source_rows(self, spl):
+        """source_query의 답을 self.source_records로 계산한다. 검색 명령(search) 뒤, 첫 | 앞의 낱말은 Splunk처럼 읽는다:
+        이름=값은 필드 조건이고, 그 밖의 낱말은 기록 본문(_raw)에 있어야 하는 검색어다. 그래서 'search search index=…'로
+        시작하는 검색은 본문에 search가 든 기록만 찾는다(12/2 운영 Splunk에서 본 동작)."""
+        head, tail = spl.split(' | append [', 1)
+
+        def events(text):
+            words = text.split(' | ', 1)[0].split()
+            assert words[0] == 'search', words[0]
+            terms = [w for w in words[1:] if '=' not in w]
+            src = re.search(r'src="([^"]+)"', text).group(1)
+            left_out = set(re.findall(r'"(v1\.fiveeyes_web\.[^"]+)"', text.split(' | eval bucket=', 1)[0]))
+            latest = {}
+            for record in sorted(self.source_records, key=lambda r: -float(r['scored_at'])):
+                if record['src'] == src and all(t in record['_raw'] for t in terms) and record['event_key'] not in left_out:
+                    latest.setdefault(record['event_key'], record)
+            return list(latest.values())
+
+        threshold = int(re.search(r'risk>=(\d+)', spl).group(1))
+        bucket = lambda r: 'suspect' if int(r['risk']) >= threshold else 'low'
+        counts = {}
+        for record in events(head):
+            counts[bucket(record)] = counts.get(bucket(record), 0) + 1
+        recent = sorted((r for r in events(tail) if bucket(r) == 'suspect'), key=lambda r: -int(r['event_time']))[:20]
+        return ([dict(row_type='count', bucket=name, count=str(n)) for name, n in counts.items()]
+                + [dict(row_type='recent', event_key=r['event_key'], event_time=r['event_time'], method='GET', path=r['path'], risk=r['risk']) for r in recent])
 
     async def handle(self, request):
         spl = parse_qs(request.content.decode())['search'][0]
@@ -64,6 +93,8 @@ class FakeSplunk:
                 return self.lines([r for r in IDS_ROWS if r['pair_src'] in wanted])
             if self.fail_ml:
                 return httpx.Response(self.fail_ml)
+            if '| append [' in spl and self.source_records is not None:
+                return self.lines(self.source_rows(spl))
             if '| append [' in spl:
                 return self.lines([dict(row_type='count', bucket='suspect', count='2'), dict(row_type='count', bucket='low', count='9'),
                                    dict(row_type='recent', event_key='k', event_time='1795399000', method='GET', path='/a‮.php',
@@ -299,3 +330,81 @@ def test_verify_ml_uses_the_same_cache_as_the_screen(ml):
     assert len(ml.fake.calls) == calls
     item, snapshot = checked[EXPECTED['keys']['r07_unpaired_quiet']]
     assert item['label'] == 'suspect_unpaired' and snapshot['label'] == 'suspect_unpaired' and snapshot['pairing_version'] == 'source-60-v1'
+
+
+# ---- 같은 출발지 AI 기록: 건수와 표가 같은 조건, 지금 보고 있는 기록은 둘 다에서 뺀다 ---------------------------------------
+# 고친 문제(12/2 운영에서 확인): 표를 만드는 append 안의 검색이 'search search index=…'로 시작해 두 번째 search가 검색어가 됐다.
+# 본문에 search가 든 기록만 표에 나와, 건수는 1인데 표는 0행이었다.
+
+SAME_SRC = '203.0.113.7'
+
+
+def ai_record(n, risk, path='/login.php', src=SAME_SRC, scored=0):
+    key = f'v1.fiveeyes_web.{1795390000 + n}.{n:064x}'
+    return dict(event_key=key, src=src, event_time=str(1795390000 + n), scored_at=str(1795390040 + n + scored), risk=str(risk), path=path,
+                _raw=json.dumps(dict(event_key=key, src=src, path=path, risk=risk)))
+
+
+def same_source(ml, **params):
+    return ml.get('/api/ml/source', params=dict(src=SAME_SRC, range='7d', **params), headers=AUTH)
+
+
+def test_same_source_count_and_table_agree_for_a_record_without_the_word_search(ml):
+    one = ai_record(1, 70)
+    assert 'search' not in one['_raw']
+    ml.fake.source_records = [one, ai_record(2, 12), ai_record(3, 90, src='203.0.113.8')]
+    body = same_source(ml).json()
+    assert body['counts'] == {'suspect': 1, 'low': 1} and body['excluded'] == 0
+    assert [r['event_key'] for r in body['recent']] == [one['event_key']]          # 건수 1이면 표도 1행
+
+
+def test_a_second_search_word_in_the_table_search_is_what_emptied_the_table(ml):
+    """재현: 고치기 전의 검색문 꼴('append [search search index=…')이면 건수는 1인데 표는 0행이다."""
+    cfg = ml.state.cfg
+    fixed = q.source_query(SAME_SRC, NOW - 600, NOW, cfg)
+    broken = fixed.replace(' | append [search ', ' | append [search search ')
+    assert broken != fixed and 'search search' not in fixed
+    plain, with_word = ai_record(1, 70), ai_record(2, 80, path='/search.php')
+    ml.fake.source_records = [plain]
+    rows = ml.fake.source_rows(broken)
+    assert [r['count'] for r in rows if r['row_type'] == 'count'] == ['1'] and not [r for r in rows if r['row_type'] == 'recent']
+    ml.fake.source_records = [plain, with_word]
+    rows = ml.fake.source_rows(broken)                                             # 운영에서 본 것: search가 든 기록만 표에 남는다
+    assert [r['event_key'] for r in rows if r['row_type'] == 'recent'] == [with_word['event_key']]
+    rows = ml.fake.source_rows(fixed)
+    assert [r['event_key'] for r in rows if r['row_type'] == 'recent'] == [with_word['event_key'], plain['event_key']]
+
+
+def test_the_record_on_screen_is_left_out_of_the_count_and_the_table(ml):
+    mine, other = ai_record(1, 70), ai_record(2, 55)
+    ml.fake.source_records = [mine, other]
+    body = same_source(ml, exclude=mine['event_key']).json()
+    assert body['counts'] == {'suspect': 1} and body['excluded'] == 1
+    assert [r['event_key'] for r in body['recent']] == [other['event_key']]
+    ml.fake.source_records = [mine]                                                # 지금 보는 기록뿐이면 건수도 표도 0: 화면은 '다른 기록 없음'
+    main.result_cache.clear()
+    body = same_source(ml, exclude=mine['event_key']).json()
+    assert body['counts'] == {} and body['recent'] == [] and body['excluded'] == 1
+
+
+def test_an_event_scored_twice_is_one_row_and_one_count(ml):
+    first, again = ai_record(1, 70), ai_record(1, 70, scored=500)
+    assert first['event_key'] == again['event_key']
+    ml.fake.source_records = [first, again]
+    body = same_source(ml).json()
+    assert body['counts'] == {'suspect': 1} and len(body['recent']) == 1
+
+
+def test_exclude_takes_web_keys_only_and_is_part_of_the_cache_key(ml):
+    a, b = ai_record(1, 70), ai_record(2, 60)
+    ml.fake.source_records = [a, b]
+    assert same_source(ml, exclude='x').status_code == 422
+    assert same_source(ml, exclude=a['event_key'].replace('fiveeyes_web', 'fiveeyes_ids')).status_code == 422
+    assert same_source(ml, exclude=','.join(ai_record(n, 1)['event_key'] for n in range(q.MAX_KEYS + 1))).status_code == 422
+    assert ml.fake.calls == []                                                     # 거부된 요청은 검색하지 않는다
+    same_source(ml)
+    same_source(ml, exclude=f"{a['event_key']},{b['event_key']}")
+    same_source(ml, exclude=f"{b['event_key']},{a['event_key']}")                  # 순서만 다른 요청은 같은 검색
+    assert len(ml.fake.calls) == 2
+    assert ml.fake.calls[1].count(f'NOT in(event_key,"{a["event_key"]}","{b["event_key"]}")') == 2   # 건수 쪽과 표 쪽 모두
+

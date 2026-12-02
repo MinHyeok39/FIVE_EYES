@@ -213,7 +213,9 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
   const {ticket, events, mdr_alerts: mdrAlerts = [], mdr_detections: mdrDetections = [], history, response_requests: requests, escalation} = data;
   // AI 위험도(2단계): AI 미탐 의심 티켓은 저장된 점수 패널(설정과 무관), IDS 근거가 있는 티켓은 ② 요약 줄(켜져 있을 때만).
   const meta = useMlMeta();
-  const [aiSource, setAiSource] = useState('');
+  // 같은 출발지 AI 기록: AI 티켓 패널에서 열면 이 티켓의 점수 기록(지금 보고 있는 기록)을 빼고, 요약 줄에서 열면 빼지 않는다.
+  const [aiSource, setAiSource] = useState(''), [aiExclude, setAiExclude] = useState([]);
+  const openAiSource = (src, exclude = []) => { setAiExclude(exclude); setAiSource(src); };
   const hasIds = events.some(e => e.index === 'fiveeyes_ids');
   const aiSummary = useApi(meta && hasIds ? `/api/ml/tickets/${ticketId}/source-summary` : null, auth, tick);
   // Panels report unsaved changes; 이관·종결 wait until they are saved (the server only sees what is stored).
@@ -256,10 +258,10 @@ function TicketBody({data, ticketId, onDetail, reload, setError}) {
           ? <EventTable rows={events.map(e => e.detail)} onDetail={r => onDetail(r, null, {evidence: true})} />
           : <p className="empty small">{evidenceEmptyNotice(ticket)}</p>}
         {aiSummary.error ? <p className="ml-small muted">AI 위험도 요약을 읽지 못했습니다: {aiSummary.error}</p>
-          : <AiSourceSummary data={aiSummary.data} meta={meta} onOpen={setAiSource} scope="ticket" />}
+          : <AiSourceSummary data={aiSummary.data} meta={meta} onOpen={src => openAiSource(src)} scope="ticket" />}
       </Panel>
-      <AiTicketPanel ticket={ticket} scores={data.ai_scores} meta={meta} onSameSource={meta ? setAiSource : null} />
-      {aiSource && <AiSourceDialog src={aiSource} meta={meta} onClose={() => setAiSource('')} />}
+      <AiTicketPanel ticket={ticket} scores={data.ai_scores} meta={meta} onSameSource={meta ? src => openAiSource(src, (data.ai_scores || []).map(s => s.event_key)) : null} />
+      {aiSource && <AiSourceDialog src={aiSource} meta={meta} exclude={aiExclude} onClose={() => setAiSource('')} />}
       <MdrCard ticketId={ticketId} detections={mdrDetections} alerts={mdrAlerts} editable={rules.editable} reload={reload} />
       <div className="ticket-grid">
         <BasicPanel ticket={ticket} rules={rules} run={run} onDirty={onDirty} roster={roster} />

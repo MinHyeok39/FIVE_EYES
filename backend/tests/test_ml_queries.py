@@ -227,6 +227,19 @@ def test_summary_and_source_queries_count_only_the_configured_model():
     assert spl.count('src="10.10.10.101" earliest=100 latest=200') == 2 and f'| head {q.SOURCE_RECENT}' in spl
 
 
+def test_source_query_counts_and_table_read_the_same_events():
+    """건수(stats)와 표(append)가 같은 글(source_events)을 쓴다. search는 양쪽에 한 번씩이다: 한 번 더 쓰면 검색어가 된다."""
+    key = 'v1.fiveeyes_web.1795400000.' + 'a' * 64
+    for exclude in ((), (key,)):
+        events = q.source_events('203.0.113.7', 100, 200, CFG, exclude)
+        spl = q.source_query('203.0.113.7', 100, 200, CFG, exclude)
+        assert spl.startswith(events + ' | stats count by bucket | eval row_type="count" | append [' + events + ' | where bucket="suspect" | sort 0 -_time')
+        assert spl.count(events) == 2 and spl.count('search ') == 2 and 'search search' not in spl
+        assert events.startswith(q.BASE + ' src="203.0.113.7" earliest=100 latest=200') and events.endswith(' | sort 0 -scored_at | dedup event_key keepempty=true')
+        assert events.count(f'| where isnull(event_key) OR NOT in(event_key,"{key}")') == len(exclude)
+    assert q.source_query('203.0.113.7', 100, 200, CFG) == q.source_query('203.0.113.7', 100, 200, CFG, ())
+
+
 @pytest.mark.parametrize('value,clean', [('10.10.10.1', '10.10.10.1'), (' 10.10.10.1 ', '10.10.10.1'), ('::1', '::1'),
                                          ('10.10.10.256', None), ('"x" OR 1=1', None), ('', None), (None, None)])
 def test_addresses_are_checked_before_they_enter_a_search(value, clean):

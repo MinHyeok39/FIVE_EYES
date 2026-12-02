@@ -88,6 +88,17 @@ def parse_keys(raw):
         raise HTTPException(422, '허용되지 않은 event_key입니다 (fiveeyes_web만)')
 
 
+def parse_exclude(raw):
+    """같은 출발지 AI 기록에서 뺄, 지금 보고 있는 기록의 event_key들. 없어도 된다. 정렬해 돌려준다(캐시 키가 순서에 흔들리지 않게)."""
+    keys = list(dict.fromkeys(k for k in (raw or '').split(',') if k))
+    if len(keys) > q.MAX_KEYS:
+        raise HTTPException(422, f'뺄 event_key는 {q.MAX_KEYS}개까지입니다')
+    try:
+        return tuple(sorted(q.parse_web_key(k)[0] for k in keys))
+    except ValueError:
+        raise HTTPException(422, '허용되지 않은 event_key입니다 (fiveeyes_web만)')
+
+
 def parse_sources(raw):
     values = [v for v in (raw or '').split(',') if v.strip()]
     sources = [q.clean_ip(v) for v in values]
@@ -183,8 +194,9 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
         return await summary(spans, cfg)
 
     @router.get('/api/ml/source', dependencies=[Depends(analyst)])
-    async def same_source(src: str = Query(..., max_length=64), range: str = Query('24h')):
-        """같은 출발지 AI 기록(E11). 구간별 건수 + 38점 이상 최근 20행. 짝짓기는 하지 않는다."""
+    async def same_source(src: str = Query(..., max_length=64), range: str = Query('24h'), exclude: str = Query('', max_length=5000)):
+        """같은 출발지 AI 기록(E11). 구간별 건수 + 38점 이상 최근 20행. 짝짓기는 하지 않는다.
+        exclude: 지금 보고 있는 기록의 event_key(쉼표로 여럿). 건수와 표 양쪽에서 빠지고, 뺀 수는 excluded로 알린다."""
         if is_demo():
             return dict(mode='demo', counts={}, recent=[])
         cfg = live_cfg()
@@ -193,10 +205,12 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
         address = q.clean_ip(src)
         if address is None:
             raise HTTPException(422, '출발지 주소가 올바르지 않습니다')
+        left_out = parse_exclude(exclude)
         at = int(now())
         latest = -(-at // 60) * 60
         earliest = latest - SOURCE_RANGES[range]
-        result = await cached(('ml-src', address, earliest), lambda: guarded(q.source_query(address, earliest, latest, cfg), earliest, latest))
+        result = await cached(('ml-src', address, earliest, left_out),
+                              lambda: guarded(q.source_query(address, earliest, latest, cfg, left_out), earliest, latest))
         counts, recent = {}, []
         for row in result['rows']:
             if row.get('row_type') == 'count':
@@ -206,7 +220,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
                                    request=q.clean_text(f"{row.get('method') or ''} {row.get('path') or ''}".strip(), q.REQUEST_CHARS),
                                    risk=q._int(row.get('risk')), evidence=q.evidence_items(row.get('evidence'))))
         return dict(mode='live', src=address, range=range, earliest=earliest, latest=latest, counts=counts, recent=recent,
-                    threshold=cfg.threshold, checked_at=result['at'])
+                    excluded=len(left_out), threshold=cfg.threshold, checked_at=result['at'])
 
     @router.get('/api/ml/candidates')
     def candidates(kind: Literal['rule', 'normal'], format: Literal['json', 'csv'] = 'json', actor: str = Depends(analyst)):

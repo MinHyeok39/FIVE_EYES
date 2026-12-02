@@ -392,16 +392,29 @@ def summary_range(spans):
     return min(a for _, a, _ in spans), max(b for _, _, b in spans)
 
 
-def source_query(src, earliest, latest, cfg):
-    """같은 출발지 AI 기록(E11): 구간별 건수 + 38점 이상 최근 20행. 검색 1회(append 포함). 짝짓기는 하지 않는다."""
-    terms = f'{BASE} src={_q(src)} earliest={int(earliest)} latest={int(latest)}'
-    fields = 'event_key event_time method path risk band model_sha256 threshold schema status evidence_status'
-    return (f'{terms} | eval bucket=case(status!="scored" OR schema!={_q(cfg.schema)},"unscored",'
+def source_events(src, earliest, latest, cfg, exclude=()):
+    """같은 출발지 AI 기록의 건수와 표가 함께 쓰는 줄: 출발지·기간, 뺄 기록, 구간(bucket), 이벤트 하나에 기록 하나.
+
+    BASE가 'search '로 시작하므로 append 안에서도 이 글을 그대로 쓴다. 앞에 search를 한 번 더 쓰면 그 낱말이 검색어가 되어
+    본문에 'search'가 든 기록만 남는다(건수는 1인데 표가 0행이던 원인). exclude는 지금 보고 있는 기록의 event_key(검사된 값)다.
+    같은 이벤트의 기록이 여럿이면 가장 늦게 채점된 것 하나만 센다(검색 A와 같음). event_key가 없는 기록도 건수에는 남는다."""
+    spl = f'{BASE} src={_q(src)} earliest={int(earliest)} latest={int(latest)}'
+    if exclude:
+        spl += ' | where isnull(event_key) OR NOT in(event_key,' + ','.join(_q(key) for key in exclude) + ')'
+    return (f'{spl} | eval bucket=case(status!="scored" OR schema!={_q(cfg.schema)},"unscored",'
             f'model_sha256!={_q(cfg.model_sha256)} OR threshold!={int(cfg.threshold)},"model_mismatch",'
             f'risk>={int(cfg.threshold)},"suspect",risk>={int(cfg.reference_min)},"ref",true(),"low")'
-            ' | stats count by bucket | eval row_type="count"'
-            f' | append [search {terms} {_model_terms(cfg)} | where risk>={int(cfg.threshold)} | sort 0 -_time | dedup event_key'
-            f' | head {SOURCE_RECENT} | spath output=evidence path=evidence{{}} | eval row_type="recent" | table row_type {fields} evidence]')
+            ' | sort 0 -scored_at | dedup event_key keepempty=true')
+
+
+def source_query(src, earliest, latest, cfg, exclude=()):
+    """같은 출발지 AI 기록(E11): 구간별 건수 + 38점 이상 최근 20행. 검색 1회(append 포함). 짝짓기는 하지 않는다.
+    건수와 표는 같은 줄(source_events)에서 나온다: 표는 그중 bucket="suspect"의 최근 행이라, 20행을 넘지 않으면 그 건수와 같다."""
+    events = source_events(src, earliest, latest, cfg, exclude)
+    fields = 'event_key event_time method path risk band model_sha256 threshold schema status evidence_status'
+    return (f'{events} | stats count by bucket | eval row_type="count"'
+            f' | append [{events} | where bucket="suspect" | sort 0 -_time | head {SOURCE_RECENT}'
+            f' | spath output=evidence path=evidence{{}} | eval row_type="recent" | table row_type {fields} evidence]')
 
 
 # ---- 티켓 스냅숏(ticket_ai_scores, 마이그레이션 0004) -------------------------------------------------------------

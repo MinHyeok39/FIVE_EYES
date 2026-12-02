@@ -119,6 +119,16 @@ export const sourceSummaryText = (count, meta, scope) => {
   return `이 출발지의 AI ${m(meta).threshold}점 이상 요청 ${Number(count || 0)}건(${span}요청 단위 대조 아님)`;
 };
 
+// 같은 출발지 AI 기록: 지금 보고 있는 기록(웹 event_key)은 건수와 표에서 뺀다. 서버는 fiveeyes_web 키만 받는다.
+export const sourceExcludeKeys = keys => [...new Set((keys || []).filter(k => typeof k === 'string' && k.startsWith('v1.fiveeyes_web.')))];
+export const sourceUrl = (src, range, exclude) => {
+  const keys = sourceExcludeKeys(exclude);
+  return `/api/ml/source?src=${encodeURIComponent(src)}&range=${range}${keys.length ? `&exclude=${keys.map(encodeURIComponent).join(',')}` : ''}`;
+};
+export const sourceExcludedNote = count => (count > 0 ? `지금 보고 있는 기록 ${Number(count)}건은 건수와 표에서 뺐습니다.` : '');
+// 표에 올릴 행이 없을 때: 지금 기록을 뺐으면 '다른 기록 없음', 아니면 그 기간에 기록이 없다는 말.
+export const sourceEmptyText = (excluded, meta) => (excluded > 0 ? '다른 기록 없음' : `이 기간에 ${m(meta).threshold}점 이상 기록 없음`);
+
 // AI 티켓 패널·AI 후보 표의 IDS 열(저장 때 확인한 같은 출발지 Suricata 경보 유무). 머리는 짧게, 뜻은 툴팁에.
 export const IDS_COLUMN = 'IDS 경보';
 export const idsColumnTip = meta =>

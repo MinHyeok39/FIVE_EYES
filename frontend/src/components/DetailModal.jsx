@@ -44,7 +44,7 @@ export default function DetailModal({detail, isCross, evidence, onClose, onSameS
         <p className="detail-text">{detail.summary}</p>
         {detail.estimate && <p className="detail-text muted">{detail.estimate.label}. 근거: {detail.estimate.basis}</p>}
         {ml?.item && <AiDetailBlock item={ml.item} meta={ml.meta} onCreate={evidence || !detail.event_key ? null : () => setForm('ai')} onSameSource={setAiSource} />}
-        {ml?.item && aiSource && <AiSourcePanel src={aiSource} meta={ml.meta} onClose={() => setAiSource('')} />}
+        {ml?.item && aiSource && <AiSourcePanel src={aiSource} meta={ml.meta} exclude={[detail.event_key]} onClose={() => setAiSource('')} />}
         <div className="detail-actions">
           <button disabled={!src} onClick={() => onSameSource(src)}>같은 출발지 이벤트 보기</button>
           {isIds && hasSid && <button onClick={() => onSameSid(detail)}>같은 SID 보기</button>}
