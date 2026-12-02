@@ -24,7 +24,25 @@ export const ATTACK_RESULTS = {
   blocked: {label: '차단됨', color: '#22D3EE'},
   attempted: {label: '시도만', color: '#E2A23B'},
   succeeded: {label: '성공', color: '#F43F5E'},
+  not_applicable: {label: '해당 없음', color: '#64748B'},
 };
+// 오탐·정상 행위 판정에는 공격 결과가 없다: '해당 없음'으로 고정하고, 다른 판정에서는 '해당 없음'을 고를 수 없다(서버도 409로 같은 규칙).
+export const NO_ATTACK_VERDICTS = ['false_positive', 'benign'];
+export const ATTACK_NOT_APPLICABLE = 'not_applicable';
+export const ATTACK_FIXED_NOTE = "오탐·정상 행위 판정의 공격 결과는 '해당 없음'으로 고정됩니다.";
+export const ATTACK_RESELECT_NOTE = '판정이 바뀌었습니다 — 공격 결과를 다시 고르세요.';
+
+/** 판정에 맞는 공격 결과. 오탐·정상 행위면 '해당 없음', 그 밖의 판정에서 '해당 없음'이면 ''(다시 골라야 함), 아니면 그대로. */
+export function attackForVerdict(verdict, attack) {
+  if (NO_ATTACK_VERDICTS.includes(verdict)) return ATTACK_NOT_APPLICABLE;
+  return attack === ATTACK_NOT_APPLICABLE ? '' : attack;
+}
+
+/** 판정에서 고를 수 있는 공격 결과 [값, 라벨]: 오탐·정상 행위는 '해당 없음' 하나, 그 밖은 '해당 없음'을 뺀 것. */
+export function attackOptions(verdict) {
+  const fixed = NO_ATTACK_VERDICTS.includes(verdict);
+  return Object.entries(ATTACK_RESULTS).filter(([k]) => (k === ATTACK_NOT_APPLICABLE) === fixed).map(([k, v]) => [k, v.label]);
+}
 export const REQUEST_STATUSES = {
   requested: {label: '처리 대기', color: '#E2A23B'},
   done: {label: '완료', color: '#22D3EE'},

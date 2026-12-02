@@ -75,7 +75,7 @@ def test_new_ticket_accepts_an_unchanged_analysis_value(store):
 
 def test_after_start_analysis_fields_and_memo_are_open(store):
     tid = started(store)
-    store.patch(tid, dict(verdict='benign', attack_success='blocked', recommendation='없음'), ACTOR)
+    store.patch(tid, dict(verdict='true_positive', attack_success='blocked', recommendation='없음'), ACTOR)
     store.comment(tid, '분석 메모', ACTOR)
     assert history(store, tid)[-1] == 'comment'
 

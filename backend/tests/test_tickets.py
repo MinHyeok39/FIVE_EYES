@@ -113,7 +113,9 @@ def at_status(c, status, verdict='true_positive'):
     assert post(c, tid, 'status', status='investigating').status_code == 200
     assert patch(c, tid, verdict=verdict).status_code == 200
     # 단계 잠금(D3): 이관은 공격 결과·권고 조치·근거 메모, 종결은 근거 메모가 저장돼 있어야 한다.
-    assert patch(c, tid, attack_success='attempted', recommendation='출발지 차단 유지').status_code == 200
+    # 오탐·정상 행위의 공격 결과는 '해당 없음'으로 고정이라 보내지 않는다(다른 값은 409).
+    attack = {} if verdict in ('false_positive', 'benign') else dict(attack_success='attempted')
+    assert patch(c, tid, recommendation='출발지 차단 유지', **attack).status_code == 200
     assert post(c, tid, 'comments', text='근거: 시험 준비 메모').status_code == 200
     if status == 'response_requested':
         assert post(c, tid, 'response-requests', target=KALI, reason='공격 출발지').status_code == 201

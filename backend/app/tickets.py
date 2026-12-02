@@ -23,7 +23,11 @@ MIGRATION_NAME = re.compile(r'^(\d{4})_[a-z0-9_]+\.sql$')
 SEVERITIES = ('critical', 'high', 'medium', 'low')
 VERDICTS = ('pending', 'true_positive', 'false_positive', 'benign')
 STATUSES = ('new', 'investigating', 'response_requested', 'escalated', 'closed')
-ATTACK_RESULTS = ('unknown', 'blocked', 'attempted', 'succeeded')
+ATTACK_RESULTS = ('unknown', 'blocked', 'attempted', 'succeeded', 'not_applicable')
+# A verdict that says "not an attack" has no attack result: it is stored as not_applicable, and not_applicable is stored with
+# no other verdict. pending and true_positive keep the four values they had. The screen offers the same choices.
+NO_ATTACK_VERDICTS = ('false_positive', 'benign')
+ATTACK_NOT_APPLICABLE = 'not_applicable'
 
 # MDR (CrowdStrike Falcon) detections the analyst enters by hand: not backend-verified, kept apart from ticket_events.
 MDR_SEVERITIES = ('critical', 'high', 'medium', 'low', 'informational')
@@ -292,6 +296,32 @@ def _need_text(value, message):
 def _require_transition(current, target):
     if target not in TRANSITIONS[current]:
         raise TicketError(409, f"'{STATUS_LABELS[current]}' 상태에서 '{STATUS_LABELS[target]}'(으)로 바꿀 수 없습니다", 'invalid_transition')
+
+
+def _with_attack_rule(ticket, changes, changed):
+    """The verdict and the attack result as they would be stored together (NO_ATTACK_VERDICTS). changes is what was sent,
+    changed what differs from the stored ticket. A request that changes neither is left alone, so a ticket stored before
+    this rule still takes its other edits.
+
+    - false_positive or benign: only not_applicable. Sent without an attack result, the verdict brings it along; sent with
+      another one, the whole request is refused.
+    - pending or true_positive: never not_applicable. A verdict sent alone that leaves false_positive or benign puts the
+      attack result back to unknown, to be chosen again; not_applicable sent with it is refused.
+    """
+    if 'verdict' not in changed and 'attack_success' not in changed:
+        return changed
+    verdict = changed.get('verdict', ticket['verdict'])
+    sent = 'attack_success' in changes
+    attack = changes['attack_success'] if sent else ticket['attack_success']
+    if verdict in NO_ATTACK_VERDICTS and attack != ATTACK_NOT_APPLICABLE:
+        if sent:
+            raise TicketError(409, "오탐·정상 행위 판정의 공격 결과는 '해당 없음'으로만 저장할 수 있습니다", 'attack_result_not_applicable_only')
+        return dict(changed, attack_success=ATTACK_NOT_APPLICABLE)
+    if verdict not in NO_ATTACK_VERDICTS and attack == ATTACK_NOT_APPLICABLE:
+        if sent:
+            raise TicketError(409, "공격 결과 '해당 없음'은 오탐·정상 행위 판정에만 저장할 수 있습니다. 공격 결과를 다시 고르세요", 'attack_result_reselect')
+        return dict(changed, attack_success='unknown')
+    return changed
 
 
 def _require_started(ticket, what):
@@ -890,6 +920,7 @@ class TicketStore:
                 _require_started(ticket, '판정·공격 결과·권고 조치를 입력할 수 있습니다')
             if 'verdict' in changed and ticket['status'] == 'escalated':
                 raise TicketError(409, 'CERT 이관 중에는 판정을 바꿀 수 없습니다', 'verdict_locked')
+            changed = _with_attack_rule(ticket, changes, changed)
             if changed:
                 self._update(conn, ticket_id, at, **changed)
                 for name, value in changed.items():

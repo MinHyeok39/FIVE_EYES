@@ -14,8 +14,8 @@ import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
-import {ATTACK_RESULTS, HISTORY_ACTIONS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
-        ticketErrorText, ticketRules} from '../lib/tickets';
+import {ATTACK_FIXED_NOTE, ATTACK_RESELECT_NOTE, ATTACK_RESULTS, HISTORY_ACTIONS, NO_ATTACK_VERDICTS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
+        attackForVerdict, attackOptions, ticketErrorText, ticketRules} from '../lib/tickets';
 import '../styles/tickets.css';
 import {ROSTER_PATH, assigneeAllowed, reopenNeedsAssignee, rosterOf, startBlock} from '../lib/assignees';
 import {evidenceEmptyNotice} from '../lib/mdr';
@@ -73,13 +73,19 @@ function BasicPanel({ticket, rules, run, onDirty, roster}) {
 }
 
 function VerdictPanel({ticket, history, rules, run, onDirty}) {
-  const [verdict, setVerdict] = useState(ticket.verdict), [attack, setAttack] = useState(ticket.attack_success);
+  // 고칠 수 있는 티켓은 공격 결과를 판정에 맞춰 보인다(전에 저장된 오탐 + 성공 같은 값은 '해당 없음'으로 바뀐 채 저장을 기다린다).
+  // 종결된 티켓은 저장된 값을 그대로 보인다.
+  const stored = () => (rules.editable ? attackForVerdict(ticket.verdict, ticket.attack_success) : ticket.attack_success);
+  const [verdict, setVerdict] = useState(ticket.verdict), [attack, setAttack] = useState(stored);
   const [recommendation, setRecommendation] = useState(ticket.recommendation || ''), [memo, setMemo] = useState('');
   const [saving, setSaving] = useState(false), [memoError, setMemoError] = useState('');
-  useEffect(() => { setVerdict(ticket.verdict); setAttack(ticket.attack_success); setRecommendation(ticket.recommendation || ''); }, [ticket.updated_at]);
+  useEffect(() => { setVerdict(ticket.verdict); setAttack(stored()); setRecommendation(ticket.recommendation || ''); }, [ticket.updated_at]);
+  // 판정을 바꾸면 공격 결과도 그 판정의 규칙으로: 오탐·정상 행위는 '해당 없음' 고정, 거기서 나오면 다시 고른다('' = 아직 안 고름).
+  const changeVerdict = next => { setVerdict(next); setAttack(attackForVerdict(next, attack)); };
+  const attackFixed = NO_ATTACK_VERDICTS.includes(verdict), reselect = !attack;
   const changes = {};
   if (verdict !== ticket.verdict) changes.verdict = verdict;
-  if (attack !== ticket.attack_success) changes.attack_success = attack;
+  if (attack && attack !== ticket.attack_success) changes.attack_success = attack;
   if (recommendation.trim() !== (ticket.recommendation || '')) changes.recommendation = recommendation;
   const hasChanges = Object.keys(changes).length > 0;
   const dirty = hasChanges || Boolean(memo.trim());
@@ -106,19 +112,24 @@ function VerdictPanel({ticket, history, rules, run, onDirty}) {
         {locked && <p className="form-note stage-lock-note" role="note">{rules.analysisBlock}</p>}
         <div className="form-row">
           <label className="form-field">판정
-            <select disabled={!rules.editable || rules.verdictLocked || locked || saving} value={verdict} onChange={e => setVerdict(e.target.value)}>{Object.entries(VERDICTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
+            <select disabled={!rules.editable || rules.verdictLocked || locked || saving} value={verdict} onChange={e => changeVerdict(e.target.value)}>{Object.entries(VERDICTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
           </label>
           <label className="form-field">공격 결과
-            <select disabled={!rules.editable || locked || saving} value={attack} onChange={e => setAttack(e.target.value)}>{Object.entries(ATTACK_RESULTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
+            <select disabled={!rules.editable || locked || saving || attackFixed} value={attack} onChange={e => setAttack(e.target.value)}>
+              {reselect && <option value="" disabled>선택하세요</option>}
+              {(rules.editable ? attackOptions(verdict) : Object.entries(ATTACK_RESULTS).map(([k, v]) => [k, v.label])).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
           </label>
         </div>
         {rules.verdictLocked && <p className="form-note">CERT 이관 중에는 판정을 바꿀 수 없습니다.</p>}
+        {rules.editable && !locked && attackFixed && <p className="form-note">{ATTACK_FIXED_NOTE}</p>}
+        {rules.editable && !locked && reselect && <p className="form-note block-reason" role="note">{ATTACK_RESELECT_NOTE}</p>}
         <label className="form-field">권고 조치 <span className="muted">이관 보고서에 들어갑니다</span><textarea rows={2} disabled={!rules.editable || locked || saving} maxLength={4000} value={recommendation} onChange={e => setRecommendation(e.target.value)} /></label>
         <label className="form-field">근거 메모<textarea rows={2} maxLength={4000} disabled={Boolean(rules.memoBlock) || saving} value={memo} onChange={e => setMemo(e.target.value)}
           placeholder={rules.memoBlock ? '분석 시작 후 입력' : rules.editable ? '판정 근거를 남깁니다' : '종결된 티켓에는 메모만 추가할 수 있습니다'} /></label>
         {same && <p className="form-note block-reason" role="note">{SAME_MEMO_NOTE}</p>}
         {memoError && <p className="form-note block-reason" role="alert">{memoError}</p>}
-        <div className="form-actions"><button className="primary" disabled={saving || locked || same || (!hasChanges && !memo.trim())}>{saving ? '저장 중…' : '저장'}</button></div>
+        <div className="form-actions"><button className="primary" disabled={saving || locked || same || reselect || (!hasChanges && !memo.trim())}>{saving ? '저장 중…' : '저장'}</button></div>
       </form>
     </Panel>
   );

@@ -2,7 +2,7 @@
 STATUS = dict(new='접수', investigating='분석 중', response_requested='대응 요청', escalated='CERT 이관', closed='종결')
 SEVERITY = dict(critical='Critical', high='High', medium='Medium', low='Low')
 VERDICT = dict(pending='확인 중', true_positive='정탐', false_positive='오탐', benign='정상 행위')
-ATTACK = dict(unknown='미확인', blocked='차단됨', attempted='시도만', succeeded='성공')
+ATTACK = dict(unknown='미확인', blocked='차단됨', attempted='시도만', succeeded='성공', not_applicable='해당 없음')
 MDR_SEVERITY = dict(critical='Critical', high='High', medium='Medium', low='Low', informational='Informational')
 REQUEST = dict(requested='처리 대기', done='완료', rejected='거절')
 EXPORT_FORMAT = dict(md='Markdown', pdf='PDF')

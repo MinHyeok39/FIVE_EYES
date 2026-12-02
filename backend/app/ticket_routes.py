@@ -22,7 +22,7 @@ Source = Literal['network', 'mdr']
 Verdict = Literal['pending', 'true_positive', 'false_positive', 'benign']
 Status = Literal['new', 'investigating', 'response_requested', 'escalated', 'closed']
 SocKind = Literal['escalated', 'closed']  # 관제 종결 구분: CERT 이관 / 이관 없이 종결. See tickets.soc_close.
-AttackResult = Literal['unknown', 'blocked', 'attempted', 'succeeded']
+AttackResult = Literal['unknown', 'blocked', 'attempted', 'succeeded', 'not_applicable']
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Assignee = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
