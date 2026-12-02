@@ -3,7 +3,7 @@ export const CHART = {snort: '#3FA7B5', suricata: '#E2A23B', apache: '#B5653A', 
 export const VERDICT_COLORS = {Drop: '#F43F5E', wDrop: '#E2A23B', alert: '#64748B'};
 export const SEVERITY_COLORS = {Critical: '#F43F5E', High: '#E07B39', Medium: '#FACC15', Low: '#64748B'};
 // Categorical palette of the mockup's type charts. The path map uses the four threat-group colors from the API instead.
-export const TYPE_COLORS = {'SQL Injection': '#FB7185', 'Scan / Recon': '#60A5FA', 'Protocol Anomaly': '#94A3B8', XSS: '#FB923C', 'Path Traversal / 민감 파일': '#FACC15', 'RFI / Command Injection': '#E879F9', 'Brute Force': '#A3E635', 'Exploit (CVE)': '#F472B6', SSRF: '#2DD4BF', SSTI: '#A78BFA', 미분류: '#64748B'};
+export const TYPE_COLORS = {'SQL Injection': '#FB7185', 'Scan / Recon': '#60A5FA', 'Protocol Anomaly': '#94A3B8', XSS: '#FB923C', 'Path Traversal / 민감 파일': '#FACC15', 'RFI / Command Injection': '#E879F9', 'Brute Force': '#4ADE80', 'Exploit (CVE)': '#F472B6', SSRF: '#2DD4BF', SSTI: '#A3E635', 미분류: '#64748B'};
 export const typeColor = type => TYPE_COLORS[type] || '#64748B';
 // Low saturation, label text only (design directive section 4). Assigned by position in the attacker list.
 export const ATTACKER_COLORS = ['#B7ABD9', '#8FBAD6', '#A9C2A4', '#D1B48C'];

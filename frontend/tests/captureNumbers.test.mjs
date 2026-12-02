@@ -13,7 +13,9 @@ const distance = (a, b) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
 
 test('SSRF and SSTI have colours of their own: told apart from every other type, and clear on the dark panels', () => {
   assert.equal(typeColor('SSRF'), '#2DD4BF');
-  assert.equal(typeColor('SSTI'), '#A78BFA');
+  assert.equal(typeColor('SSTI'), '#A3E635');                    // 보라(#A78BFA)는 RFI / Command Injection과 가까워 연두로
+  assert.equal(typeColor('Brute Force'), '#4ADE80');             // 연두를 내주고 경로 맵 '로그인·무차별 대입' 묶음 색으로
+  assert.match(read('../../backend/config/rules.yaml'), /id: auth, label: 로그인·무차별 대입, color: "#4ADE80", types: \[Brute Force\]/);
   const others = Object.entries(TYPE_COLORS).filter(([name]) => name !== 'SSRF' && name !== 'SSTI');
   const closest = Math.min(...others.flatMap(([, a], i) => others.slice(i + 1).map(([, b]) => distance(a, b))));   // 기존 유형끼리 가장 가까운 두 색
   for (const name of ['SSRF', 'SSTI']) {
@@ -22,7 +24,10 @@ test('SSRF and SSTI have colours of their own: told apart from every other type,
     }
     for (const ground of ['#000000', '#0F172A', '#1E293B']) assert.ok(contrast(TYPE_COLORS[name], ground) >= 4.5, `${name} on ${ground}`);
   }
-  assert.equal(new Set(Object.values(TYPE_COLORS)).size, Object.keys(TYPE_COLORS).length);
+  const colors = Object.values(TYPE_COLORS).map(c => c.toUpperCase());
+  assert.equal(new Set(colors).size, colors.length, '모든 유형 색이 서로 다르다');
+  assert.ok(!colors.includes(REST_COLOR.toUpperCase()));
+  for (const [name, color] of Object.entries(TYPE_COLORS)) assert.match(color, /^#[0-9A-F]{6}$/, name);
 });
 
 test('attacker status: the Victim reply line and the other-source line come from one count, and the other line hides at 0', () => {

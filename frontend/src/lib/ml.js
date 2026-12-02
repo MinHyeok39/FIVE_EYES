@@ -132,7 +132,7 @@ export const sourceShownText = (total, rows) => (Number(total || 0) > rows ? `�
 export const sourceEmptyText = (excluded, meta) => (excluded > 0 ? '다른 기록 없음' : `이 기간에 ${m(meta).threshold}점 이상 기록 없음`);
 
 // AI 티켓 패널·AI 후보 표의 IDS 열(저장 때 확인한 같은 출발지 Suricata 경보 유무). 머리는 짧게, 뜻은 툴팁에.
-export const IDS_COLUMN = 'IDS 경보';
+export const IDS_COLUMN = 'IPS 경보';
 export const idsColumnTip = meta =>
   `같은 출발지 ±${m(meta).pair_seconds}초 Suricata 경보 유무(티켓에 넣을 때 확인). 출발지 단위 추정이며 요청 단위 대조가 아닙니다.`;
 

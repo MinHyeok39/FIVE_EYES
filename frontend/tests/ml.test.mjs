@@ -136,7 +136,7 @@ test('11/26 8011 점검: ② 요약 줄은 세는 기간을 괄호에 적고, ID
   assert.equal(sourceSummaryText(1, null, 'ticket'), '이 출발지의 AI 38점 이상 요청 1건(IDS 근거 시각 ±60초, 요청 단위 대조 아님)');
   assert.equal(sourceSummaryText(70, null, 'range'), '이 출발지의 AI 38점 이상 요청 70건(선택 기간, 요청 단위 대조 아님)');
   assert.equal(sourceSummaryText(3, {pair_seconds: 90}, 'ticket'), '이 출발지의 AI 38점 이상 요청 3건(IDS 근거 시각 ±90초, 요청 단위 대조 아님)');
-  assert.equal(IDS_COLUMN, 'IDS 경보');
+  assert.equal(IDS_COLUMN, 'IPS 경보');
   assert.doesNotMatch(IDS_COLUMN, /±/);
   assert.match(idsColumnTip(), /같은 출발지 ±60초 Suricata 경보 유무/);
   assert.match(idsColumnTip(), /요청 단위 대조가 아닙니다/);

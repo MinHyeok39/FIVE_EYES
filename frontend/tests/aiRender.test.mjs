@@ -119,11 +119,11 @@ test('X5 no raw HTML injection anywhere in the frontend source', () => {
   }
 });
 
-test('11/26 8011 점검: AI 티켓 패널·AI 후보 표의 IDS 열 머리는 "IDS 경보"(± 기호 없음), 뜻은 툴팁', () => {
+test('11/26 8011 점검: AI 티켓 패널·AI 후보 표의 IDS 열 머리는 "IPS 경보"(± 기호 없음), 뜻은 툴팁', () => {
   const panel = html(TicketPanel, {ticket: {origin: 'ai_suspect', verdict: 'pending'}, scores: [], meta: null});
   const table = html(Candidates, {rows: [{ticket_id: 'FE-20261125-001', event_key: 'k', status: 'investigating', ids_state: 'none'}]});
   for (const markup of [panel, table]) {
-    assert.match(markup, /<th title="같은 출발지 ±60초 Suricata 경보 유무\(티켓에 넣을 때 확인\)\. 출발지 단위 추정이며 요청 단위 대조가 아닙니다\.">IDS 경보<\/th>/);
+    assert.match(markup, /<th title="같은 출발지 ±60초 Suricata 경보 유무\(티켓에 넣을 때 확인\)\. 출발지 단위 추정이며 요청 단위 대조가 아닙니다\.">IPS 경보<\/th>/);
     assert.doesNotMatch(markup, /IDS ±초/);
   }
 });

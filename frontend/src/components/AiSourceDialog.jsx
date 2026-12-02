@@ -49,7 +49,7 @@ function AiSourceBody({src, meta, exclude}) {
     <>
       {state.error ? <p className="error" role="alert">AI 기록을 읽지 못했습니다: {state.error}</p>
         : state.data ? <AiSourceView data={state.data} meta={meta} range={range} onRange={setRange} /> : <p className="muted">불러오는 중…</p>}
-      <p className="ml-small muted">점수는 공격 가능성(참고용)이며 심각도가 아닙니다. 이 기록은 IDS 경보와 짝짓지 않습니다.</p>
+      <p className="ml-small muted">점수는 공격 가능성(참고용)이며 심각도가 아닙니다. 이 기록은 IPS 경보와 짝짓지 않습니다.</p>
     </>
   );
 }
