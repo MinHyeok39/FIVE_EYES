@@ -1096,9 +1096,11 @@ def test_demo_web_rows_are_access_log_rows():
 def test_excluded_web_summary():
     summary = analytics.excluded_web([dict(sourcetype='apache_error', count='130')])
     assert summary == dict(total=130, sourcetypes=[dict(sourcetype='apache_error', count=130)],
-                           text='130건(apache_error, 시간대 설정 오류로 시각이 9시간 이름)', error=None)
-    assert analytics.excluded_web([]) == dict(total=0, sourcetypes=[], text=None, error=None)
+                           text='130건(apache_error, 시간대 설정 오류로 시각이 9시간 이름)',      # 일일 보고서의 줄: 그대로
+                           short_text='130건(apache_error)', reason='apache_error: 시간대 설정 오류로 시각이 9시간 이름', error=None)   # 화면: 짧은 줄 + 툴팁
+    assert analytics.excluded_web([]) == dict(total=0, sourcetypes=[], text=None, short_text=None, reason=None, error=None)
     assert analytics.excluded_web(None, '조회 시간 초과')['text'] == '확인 실패 (조회 시간 초과)'
+    assert analytics.excluded_web(None, '조회 시간 초과')['short_text'] == '확인 실패 (조회 시간 초과)'
 
 
 def test_data_quality_shows_excluded_web_lines(live_client):
@@ -1126,7 +1128,7 @@ def test_data_quality_survives_a_failed_excluded_count(live_client):
 
 
 def test_demo_data_quality_has_no_excluded_web(demo_client):
-    assert demo_client.get('/api/data-quality', headers=AUTH).json()['excluded_web'] == dict(total=0, sourcetypes=[], text=None, error=None)
+    assert demo_client.get('/api/data-quality', headers=AUTH).json()['excluded_web'] == dict(total=0, sourcetypes=[], text=None, short_text=None, reason=None, error=None)
 
 
 # P7-1 stage 4 commit B: the IDS engine notices left out of the counts get their own line, and a failure costs only that line.

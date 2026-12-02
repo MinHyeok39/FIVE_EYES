@@ -12,7 +12,7 @@ import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
-import {date, sidTerm} from '../lib/format';
+import {fullStamp, sidTerm} from '../lib/format';
 import {AI_MENU, MENU, menuKey} from '../lib/menu';
 import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
@@ -152,7 +152,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
                   {titleLetters ? titleLetters.map((letter, i) => <span key={i} aria-hidden="true" style={{'--c': i}}>{letter}</span>) : title}
                 </h1>
                 <span className="subline">
-                  FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + date(lastSearch) : '검색 중'} ·
+                  FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + fullStamp(lastSearch) : '검색 중'} ·
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>
                 </span>
               </div>

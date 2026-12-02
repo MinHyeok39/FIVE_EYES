@@ -126,6 +126,8 @@ export const sourceUrl = (src, range, exclude) => {
   return `/api/ml/source?src=${encodeURIComponent(src)}&range=${range}${keys.length ? `&exclude=${keys.map(encodeURIComponent).join(',')}` : ''}`;
 };
 export const sourceExcludedNote = count => (count > 0 ? `지금 보고 있는 기록 ${Number(count)}건은 건수와 표에서 뺐습니다.` : '');
+// 표 머리 끝: 기준점 이상이 표의 행보다 많으면 '전체 n건 중 최근 20건', 아니면 '최근 n행'.
+export const sourceShownText = (total, rows) => (Number(total || 0) > rows ? `전체 ${Number(total).toLocaleString()}건 중 최근 ${rows}건` : `최근 ${rows}행`);
 // 표에 올릴 행이 없을 때: 지금 기록을 뺐으면 '다른 기록 없음', 아니면 그 기간에 기록이 없다는 말.
 export const sourceEmptyText = (excluded, meta) => (excluded > 0 ? '다른 기록 없음' : `이 기간에 ${m(meta).threshold}점 이상 기록 없음`);
 

@@ -65,3 +65,48 @@ test('other lines of the overview: IPS in the live log subtitle and the attacker
   assert.ok(!source.includes('IDS 탐지') && !source.includes('공격 시도'));
   assert.ok(source.includes('label: s.label || s.type,') && !source.includes("split(' / ')"), 'the type list shows the names the trend legend shows');
 });
+
+// ── 문구 2 ──────────────────────────────────────────────────────────────────────────────────────────────────────
+test('the last-search time is a full date and time in KST', async () => {
+  const {fullStamp, NOT_COMPARABLE, deltaText} = await server.ssrLoadModule('/src/lib/format.js');
+  assert.equal(fullStamp(Date.UTC(2026, 11, 2, 5, 57, 49) / 1000), '2026-12-02 14:57:49');
+  assert.equal(fullStamp(Date.UTC(2026, 11, 1, 15, 0, 5) / 1000), '2026-12-02 00:00:05');     // 자정은 24시가 아니라 00시
+  assert.equal(fullStamp(0), '—');
+  assert.equal(deltaText({previous: 2, delta: 0, delta_pct: 0}).text, NOT_COMPARABLE);
+  assert.ok(read('../src/components/ConsoleLayout.jsx').includes("'마지막 검색 ' + fullStamp(lastSearch)"));
+});
+
+test('the active attacker IP card does not show "직전 기간 비교 불가"; the other cards still do, and the card keeps its two lines', () => {
+  const data = kpi(0, 69);
+  for (const key of Object.keys(data.cards)) data.cards[key] = {...data.cards[key], previous: 2, delta: 0, delta_pct: 0};
+  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(data), excludeSystem: true})).split('<article class="kpi"').slice(1);
+  assert.equal(cards.length, 5);
+  assert.match(cards[4], /활성 공격자 IP/);
+  assert.match(cards[4], /<small class="delta kpi-hold" aria-hidden="true">/);                 // 자리는 두고 보이지 않게
+  assert.doesNotMatch(cards[4].replace(/<small class="delta kpi-hold"[^>]*>[^<]*<\/small>/, ''), /비교 불가/);
+  for (const card of cards.slice(0, 4)) assert.match(card, /<small class="delta ">직전 기간 비교 불가<\/small>/);
+  for (const card of cards) assert.equal((card.match(/<small/g) || []).length, 2);
+});
+
+test('path map caption, trend subtitle, the web row service and the excluded sourcetype line', async () => {
+  assert.ok(read('../src/components/PathMap.jsx').includes('<span className="map-caption">pfSense · 방어 계층</span>'));
+  const source = read('../src/pages/OverviewPage.jsx');
+  assert.ok(source.includes('<Panel title="위협 추이" subtitle="유형별 · 빈 구간은 0으로 표시">'));
+  assert.ok(source.includes('{d.excluded_web.short_text || d.excluded_web.text}') && source.includes('d.excluded_web.reason].filter(Boolean)'));
+  const {PortService} = await server.ssrLoadModule('/src/components/EventTable.jsx');
+  const cell = row => renderToStaticMarkup(createElement(PortService, {row}));
+  assert.equal(cell({index: 'fiveeyes_web'}), '<span class="mono">80</span><span class="muted"> http</span>');
+  assert.equal(cell({index: 'fiveeyes_fw'}), '<span class="muted">—</span>');
+  assert.equal(cell({index: 'fiveeyes_ids', n_dport: '443', service: 'https'}), '<span class="mono">443</span><span class="muted"> https</span>');
+});
+
+test('same-source AI records say "전체 n건 중 최근 20건" when there are more than the table shows', async () => {
+  const {sourceShownText} = await server.ssrLoadModule('/src/lib/ml.js');
+  assert.equal(sourceShownText(55, 20), '전체 55건 중 최근 20건');
+  assert.equal(sourceShownText(7, 7), '최근 7행');
+  assert.equal(sourceShownText(undefined, 0), '최근 0행');
+  const {AiSourceView} = await server.ssrLoadModule('/src/components/AiSourceDialog.jsx');
+  const recent = Array.from({length: 20}, (_, i) => ({event_key: 'k' + i, event_time: 1795400000 - i, request: 'GET /a', risk: 60, evidence: []}));
+  const markup = renderToStaticMarkup(createElement(AiSourceView, {data: {counts: {suspect: 55}, recent}, meta: null, range: '7d'}));
+  assert.match(markup, /요청 55건\(요청 단위 대조 아님\) · 전체 55건 중 최근 20건/);
+});

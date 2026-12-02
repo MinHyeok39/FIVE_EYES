@@ -616,11 +616,16 @@ EXCLUDED_WEB_REASONS = {'apache_error': '시간대 설정 오류로 시각이 9�
 def excluded_web(rows, error=None):
     """Web index lines left out of every dashboard count (rules.yaml web_sourcetypes), shown so the gap is visible."""
     if error is not None:
-        return dict(total=None, sourcetypes=[], text=f'확인 실패 ({error})', error=error)
+        return dict(total=None, sourcetypes=[], text=f'확인 실패 ({error})', short_text=f'확인 실패 ({error})', reason=None, error=error)
     items = sorted((dict(sourcetype=r.get('sourcetype'), count=count(r)) for r in rows or ()), key=lambda x: (-x['count'], str(x['sourcetype'])))
     total = sum(i['count'] for i in items)
-    notes = [i['sourcetype'] for i in items] + sorted({EXCLUDED_WEB_REASONS[i['sourcetype']] for i in items if i['sourcetype'] in EXCLUDED_WEB_REASONS})
-    return dict(total=total, sourcetypes=items, text=f'{total:,}건({", ".join(notes)})' if total else None, error=None)
+    names = [i['sourcetype'] for i in items]
+    reasons = sorted({f'{name}: {EXCLUDED_WEB_REASONS[name]}' for name in names if name in EXCLUDED_WEB_REASONS})
+    notes = names + sorted({EXCLUDED_WEB_REASONS[name] for name in names if name in EXCLUDED_WEB_REASONS})
+    # text is the daily report's line (a document has no tooltip, so the reason stays in it). The dashboard shows short_text
+    # and keeps the reason for the tooltip.
+    return dict(total=total, sourcetypes=items, text=f'{total:,}건({", ".join(notes)})' if total else None,
+                short_text=f'{total:,}건({", ".join(names)})' if total else None, reason=' · '.join(reasons) or None, error=None)
 
 
 def excluded_ids_notices(rows, error=None):

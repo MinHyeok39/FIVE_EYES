@@ -59,7 +59,7 @@ export default function PathMap({funnel}) {
         </div>
       ))}
       {usedSources.has('nat_unknown') && <div className="map-node source" style={{left: '10%', top: `${(NODES.nat_unknown[1] / 340) * 100}%`}}><span className="map-chip">출발지 불명(NAT)</span></div>}
-      <span className="map-caption">PFSENSE · 방어 계층</span>
+      <span className="map-caption">pfSense · 방어 계층</span>
       <MapLayer x={55} tag="L1" title="방화벽 · NAT" sub={`포트포워딩 통과 ${num(stepCount(funnel, 'fw_pass'))}`} />
       <MapLayer x={72.5} tag="L2" drop={hasDrop} title="Suricata 내부 IPS" sub={`DMZ · em1 · ${num(layerCount(funnel, 'l3_suricata'))} / Drop ${num(layerCount(funnel, 'l3_drop'))}`} />
       <div className="map-node" style={{left: '90%', top: '41%'}}><span className="map-chip center"><b>Victim</b><br /><span className="mono">192.168.20.10</span></span></div>

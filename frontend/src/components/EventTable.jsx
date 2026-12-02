@@ -21,9 +21,13 @@ export function SourceCell({row}) {
 /** A reply alert is drawn the way the traffic really went: actor to server. */
 export const targetOf = row => (row.actor ? row.actor.server : realValue(row.n_dst)) || '—';
 
+// Apache 접근 로그에는 목적지 포트가 없다. Victim 웹은 pfSense가 넘겨주는 80/http 하나라, 웹 행의 서비스 칸에는 그것을 적는다.
+export const WEB_PORT = '80', WEB_SERVICE = 'http';
+
 export function PortService({row}) {
-  const port = row.actor ? row.actor.port : realValue(row.n_dport);
-  const service = row.actor ? row.actor.service : row.service;
+  const web = !row.actor && row.index === 'fiveeyes_web';
+  const port = row.actor ? row.actor.port : realValue(row.n_dport) || (web ? WEB_PORT : null);
+  const service = row.actor ? row.actor.service : row.service || (web ? WEB_SERVICE : null);
   if (!port) return <span className="muted">—</span>;
   return <><span className="mono">{port}</span>{service && <span className="muted"> {service}</span>}</>;
 }

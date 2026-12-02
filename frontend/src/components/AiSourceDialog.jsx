@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {X} from 'lucide-react';
 import {useApi} from '../lib/useApi';
 import {useConsole} from '../lib/console';
-import {cleanText, sourceEmptyText, sourceExcludedNote, sourceSummaryText, sourceUrl} from '../lib/ml';
+import {cleanText, sourceEmptyText, sourceExcludedNote, sourceShownText, sourceSummaryText, sourceUrl} from '../lib/ml';
 import {num, stamp} from '../lib/format';
 
 // 같은 출발지 AI 기록(E11). 출발지 하나를 24시간·7일로 검색 1회. 짝짓기는 하지 않는다.
@@ -18,7 +18,7 @@ export function AiSourceView({data, meta, range, onRange}) {
       </div>
       <dl>{BUCKETS.map(([k, label]) => <React.Fragment key={k}><dt>{k === 'suspect' ? `${meta?.threshold ?? 38}점 이상` : label}</dt><dd className="mono">{num(counts[k])}</dd></React.Fragment>)}</dl>
       {excluded > 0 && <p className="ml-small muted">{sourceExcludedNote(excluded)}</p>}
-      <h3>{sourceSummaryText(counts.suspect, meta)} · 최근 {num(recent.length)}행</h3>
+      <h3>{sourceSummaryText(counts.suspect, meta)} · {sourceShownText(counts.suspect, recent.length)}</h3>
       {!recent.length ? <p className="empty">{sourceEmptyText(excluded, meta)}</p> : (
       <div className="table-wrap">
         <table className="event-table">

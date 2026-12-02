@@ -136,3 +136,37 @@ def test_not_applicable_reads_as_text_and_is_counted_nowhere_as_success_or_failu
     assert ticket_labels.history_text(change, {}) == '공격 결과: 미확인 → 해당 없음'
     assert 'attack_success' not in daily_report.LISTED_FIELDS         # 일일 보고서의 티켓 표
     assert not [c for c in ml_routes.CANDIDATE_COLUMNS if 'attack' in c]   # 재학습 후보 내보내기
+
+
+def test_a_closed_ticket_stored_before_the_rule_still_takes_memos_and_a_reopen(store, tmp_path):
+    """규칙 전에 저장돼 종결된 티켓(정상 행위 + 미확인): 메모는 그대로 남고(409 없음), 재개도 값은 건드리지 않는다."""
+    tid = legacy(store, tmp_path, verdict='benign', attack='unknown')
+    store.comment(tid, '종결 전 메모', ACTOR)
+    store.close(tid, '정상 행위', ACTOR)
+    store.comment(tid, '종결 뒤 메모', ACTOR)                              # 종결 티켓의 메모: 판정·공격 결과 검사를 거치지 않는다
+    assert store.get(tid)['history'][-1]['note'] == '종결 뒤 메모' and pair(store, tid) == ('benign', 'unknown')
+    store.reopen(tid, '다시 확인', ACTOR)
+    assert pair(store, tid) == ('benign', 'unknown')                      # 재개만으로는 바뀌지 않는다. 화면에서 [저장]할 때 맞춰진다
+    store.patch(tid, dict(attack_success='not_applicable'), ACTOR)
+    assert pair(store, tid) == ('benign', 'not_applicable')
+
+
+def test_cert_reply_on_an_escalated_ticket_is_untouched_by_the_rule(store):
+    tid = started(store)
+    store.patch(tid, dict(verdict='true_positive', attack_success='blocked', recommendation='차단 유지'), ACTOR)
+    store.comment(tid, '근거 메모', ACTOR)
+    store.escalate(tid, '침해 확인 필요', ACTOR)
+    store.record_cert_reply(tid, '확인함', ACTOR)
+    store.comment(tid, '회신 뒤 메모', ACTOR)
+    assert pair(store, tid) == ('true_positive', 'blocked') and store.get(tid)['ticket']['cert_reply'] == '확인함'
+
+
+def test_values_the_server_fills_in_carry_the_requester_and_the_time_of_the_verdict_change(store):
+    tid = started(store)
+    store.patch(tid, dict(verdict='false_positive'), 'analyst-a')
+    store.patch(tid, dict(verdict='true_positive'), 'analyst-b')
+    rows = [(h['actor'], h['note'], h['from_value'], h['to_value'], h['at']) for h in store.get(tid)['history'] if h['action'] == 'field']
+    assert [r[:4] for r in rows] == [('analyst-a', 'verdict', 'pending', 'false_positive'), ('analyst-a', 'attack_success', 'unknown', 'not_applicable'),
+                                     ('analyst-b', 'verdict', 'false_positive', 'true_positive'), ('analyst-b', 'attack_success', 'not_applicable', 'unknown')]
+    assert rows[0][4] == rows[1][4] and rows[2][4] == rows[3][4]           # 판정 변경과 같은 시각의 이력 두 줄
+

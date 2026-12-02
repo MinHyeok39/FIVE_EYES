@@ -10,7 +10,7 @@ import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
 import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
 import {SEVERITIES, STAGES, STATUSES, socDuration} from '../lib/tickets';
-import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
+import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor, NOT_COMPARABLE} from '../lib/format';
 
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
@@ -77,6 +77,8 @@ export function Kpis({state, excludeSystem}) {
     <section className="kpis" aria-label="핵심 지표">
       {items.map(([Icon, key, label, sub, usual]) => {
         const delta = deltaText(cards?.[key]);
+        // 활성 공격자 IP는 수가 적어 늘 '직전 기간 비교 불가'가 나온다: 그 줄은 보이지 않게 자리만 둔다(카드 높이는 그대로).
+        const noCompare = key === 'active_attacker_ips' && delta.text === NOT_COMPARABLE;
         const held = shown.current[key] || {sub: usual, delta: USUAL_DELTA};
         return (
           <article className="kpi" key={key} title={cards?.[key]?.basis}>
@@ -85,7 +87,7 @@ export function Kpis({state, excludeSystem}) {
               <CountUp as="strong" value={state.error || !cards ? null : Number(cards[key].value || 0)} format={num} />
               <span>{label}</span>
               {sub ? <small>{sub}</small> : <small className="kpi-hold" aria-hidden="true">{held.sub}</small>}
-              {cards ? <small className={'delta ' + delta.tone}>{delta.text}</small> : <small className="delta kpi-hold" aria-hidden="true">{held.delta}</small>}
+              {cards && !noCompare ? <small className={'delta ' + delta.tone}>{delta.text}</small> : <small className="delta kpi-hold" aria-hidden="true">{held.delta}</small>}
             </div>
           </article>
         );
@@ -198,7 +200,7 @@ function Right({threats, eventsHref}) {
   const {options} = useConsole();
   return (
     <>
-      <Panel title="위협 추이" subtitle="유형별 · 빈 구간 0">
+      <Panel title="위협 추이" subtitle="유형별 · 빈 구간은 0으로 표시">
         <Load state={threats} ghost={TREND_GHOST}>{d => {
           const series = d.trend.series.map(s => [s, s, typeColor(s)]);
           return series.length
@@ -240,7 +242,7 @@ export function DataQuality({state}) {
         {d.sources.map(s => <span key={s.id}><b>{s.label}</b> {s.last_seen_label} <span className="mono">{stamp(s.last_seen)}</span> · 파싱 {pct(s.parse_rate)}</span>)}
         <span><b>출발지 불명(NAT)</b> Suricata의 {pct(d.nat_unknown.suricata_rate)}</span>
         <span title={d.excluded_system.rules.map(r => `${r.label} ${num(r.count)}`).join(' · ')}><b>제외된 시스템 이벤트</b> {num(d.excluded_system.total)}건</span>
-        {d.excluded_web?.text && <span title={d.excluded_web.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`).join(' · ') || undefined}><b>웹 인덱스에서 제외한 sourcetype</b> {d.excluded_web.text}</span>}
+        {d.excluded_web?.text && <span title={[...d.excluded_web.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`), d.excluded_web.reason].filter(Boolean).join(' · ') || undefined}><b>웹 인덱스에서 제외한 sourcetype</b> {d.excluded_web.short_text || d.excluded_web.text}</span>}
         {d.excluded_ids?.text && <span title={['SID 없는 엔진 시작·정지 알림 줄. 탐지 집계·Top·경보에서 제외', ...d.excluded_ids.sourcetypes.map(s => `${s.sourcetype} ${num(s.count)}`)].join(' · ')}><b>IDS 엔진 알림(시작·정지)</b> {d.excluded_ids.text}</span>}
         {(d.anomalies || []).map(a => <span key={a.id} title={`${a.label}: 숫자는 그대로(제외하지 않음). 시간 차트에 음영으로 표시`}><b>이상 구간</b> {a.text}</span>)}
         {d.excluded_snort?.text && <span title={`Suricata 단일화. Snort 경보는 탐지 집계·Top·차트·이벤트 탐색 기본 목록에서 제외(원본은 Splunk에 그대로). 마지막 Snort 경보 ${stamp(d.excluded_snort.last_seen)}`}><b>Snort 이벤트</b> {d.excluded_snort.text}</span>}

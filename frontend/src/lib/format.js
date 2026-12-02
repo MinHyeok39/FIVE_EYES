@@ -15,6 +15,8 @@ export const num = n => Number(n || 0).toLocaleString();
 const KST = {timeZone: 'Asia/Seoul', hour12: false};
 export const date = t => new Date(Number(t) * 1000).toLocaleString('ko-KR', KST);
 const part = (t, options) => new Date(Number(t) * 1000).toLocaleString('en-CA', {...KST, ...options}).replaceAll(',', '').replace(/^24/, '00');
+/** 'YYYY-MM-DD HH:MM:SS' (KST): the console's last-search time, read without guessing the year or the order. */
+export const fullStamp = t => (t ? part(t, {year: 'numeric', month: '2-digit', day: '2-digit'}) + ' ' + part(t, {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—');
 export const stamp = t => (t ? part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—');
 export const axisTime = t => part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit'});
 export const ENGINES = {snort: ['Snort 경계 IDS', 'engine-snort'], suricata: ['Suricata 내부 IPS', 'engine-suricata']};
@@ -36,8 +38,9 @@ export const makeIsCross = cross => r =>
   cross.some(c => c.src_ip === r.src_ip && String(c.src_port) === String(r.src_port) && Number(r._time) >= Number(c.first_seen) && Number(r._time) <= Number(c.last_seen));
 
 /** Team decision 2026-11-05: under 10 events in the previous period a percentage misleads, so it is not shown. The API value stays as it is. */
+export const NOT_COMPARABLE = '직전 기간 비교 불가';
 export function deltaText(card) {
-  if (!card || card.previous < 10 || card.delta_pct == null) return {text: '직전 기간 비교 불가', tone: ''};
+  if (!card || card.previous < 10 || card.delta_pct == null) return {text: NOT_COMPARABLE, tone: ''};
   if (card.delta === 0) return {text: '직전 기간과 같음', tone: ''};
   return {text: `직전 기간 대비 ${card.delta > 0 ? '+' : ''}${card.delta_pct}%`, tone: card.delta > 0 ? 'up' : ''};
 }
