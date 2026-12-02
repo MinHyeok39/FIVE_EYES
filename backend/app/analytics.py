@@ -95,10 +95,10 @@ SURICATA_ONLY_IDS_BASIS = f'Suricata 경보 기준 건수, 패킷 수 아님. {S
 ATTACK_BASIS = '공격자·외부 출발지의 Victim 대상 방화벽 이벤트 + IDS 경보 + 웹 요청. 공격자 패널과 같은 기준. 출발지 불명(NAT)은 공격자를 구분할 수 없어 제외'
 KPI_BASIS = dict(
     attack_attempts=ATTACK_BASIS,
-    active_attacker_ips='선택 기간에 공격 시도(Victim 대상 방화벽 이벤트, IDS 경보, 웹 요청)가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
+    active_attacker_ips='선택 기간에 공격 관련 이벤트(Victim 대상 방화벽 이벤트, IDS 경보, 웹 요청)가 있는 공격자·외부 출발지 IP 수. NAT 교차 매칭 추정은 합치지 않음',
     fw_block='로깅된 방화벽 block 이벤트 기준',
     ids_detections='Snort + Suricata 경보 기준 건수, 패킷 수 아님. Snort 전송 중복 제거',
-    ips_drop_verdict='Suricata 로그의 Drop 표시 건수. 실제 차단 여부는 Inline 설정 확인 필요',
+    ips_drop_verdict='Suricata 로그의 Drop 표시 건수. Inline IPS 모드',
 )
 
 
@@ -136,11 +136,11 @@ def kpi(current, previous, f, estimates):
 
 
 FUNNEL_STEPS = (
-    ('attack_attempts', '공격 시도', ATTACK_BASIS),
+    ('attack_attempts', '공격 관련 이벤트', ATTACK_BASIS),
     ('snort', 'Snort 경계 탐지', 'Snort 경보 건수(전송 중복 제거), NAT 이전'),
     ('fw_pass', 'FW 통과(포트포워딩)', '공격자·외부 출발지의 Victim 대상 방화벽 pass 이벤트. 상태 유지 연결은 첫 패킷만 기록될 수 있음'),
     ('suricata', 'Suricata 탐지', 'Suricata 경보 건수, NAT 이후'),
-    ('suricata_drop', 'Suricata Drop 판정', 'Suricata 로그의 Drop 표시 건수. 실제 차단 여부는 Inline 설정 확인 필요'),
+    ('suricata_drop', 'Suricata Drop 판정', 'Suricata 로그의 Drop 표시 건수. Inline IPS 모드'),
     ('web', '웹 응답', 'Apache 접근 로그 건수와 상태 코드'),
 )
 
@@ -170,12 +170,14 @@ def funnel(rows, f):
             item['status'] = dict(statuses)
         steps.append(item)
     layers = []
+    # Layer numbers as the screen shows them: L1 firewall, L2 the IDS/IPS sensors (Suricata; Snort only where it is still counted),
+    # L3 the Victim's web. The ids keep their first names: the screens and the daily report read rows by id.
     layer_tests = (
         ('l1_block', 'L1', '방화벽 차단', lambda r: r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block', '로깅된 방화벽 block 이벤트 기준'),
         ('l2_snort', 'L2', 'Snort 경계 탐지', tests['snort'], '경보 기준 건수, Snort 전송 중복 제거'),
-        ('l3_suricata', 'L3', 'Suricata 내부 탐지', tests['suricata'], '경보 기준 건수'),
-        ('l3_drop', 'L3', 'Suricata Drop 판정', tests['suricata_drop'], '로그의 Drop 표시. 실제 차단 여부는 Inline 설정 확인 필요'),
-        ('l4_web_error', 'L4', '웹 4xx·5xx (전체 출발지)', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그의 전체 출발지 기준. 공격 요청도 NAT 변환되면 공격자로 구분되지 않아 전체를 세고 출발지별로 나눠 표시'),
+        ('l3_suricata', 'L2', 'Suricata 내부 탐지', tests['suricata'], '경보 기준 건수'),
+        ('l3_drop', 'L2', 'Suricata Drop 판정', tests['suricata_drop'], 'Suricata 로그의 Drop 표시. Inline IPS 모드'),
+        ('l4_web_error', 'L3', '웹 4xx·5xx (전체 출발지)', lambda r: r.get('index') == 'fiveeyes_web' and r.get('status_class') in ('4xx', '5xx'), 'Apache 접근 로그의 전체 출발지 기준. 공격 요청도 NAT 변환되면 공격자로 구분되지 않아 전체를 세고 출발지별로 나눠 표시'),
     )
     for key, layer, label, test, basis in layer_tests:
         if f.exclude_snort and key == 'l2_snort':
@@ -192,7 +194,7 @@ def funnel(rows, f):
         layers.append(item)
     return dict(steps=steps, layers=layers, attacker=f.attacker or 'all',
                 targets=targets(base if wanted is None else [r for r in base if r.get('attacker_id') in wanted]), paths=path_map(base, wanted),
-                note='L0만 공격자·외부 출발지 기준이고 L1~L4는 표시한 기준대로 셈. 계층마다 기록 단위가 달라(이벤트·경보·요청) 단계 간 비율을 계산하지 않음.')
+                note='L0만 공격자·외부 출발지 기준이고 L1~L3은 표시한 기준대로 셈. 계층마다 기록 단위가 달라(이벤트·경보·요청) 단계 간 비율을 계산하지 않음.')
 
 
 def targets(rows):

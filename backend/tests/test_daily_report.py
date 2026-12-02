@@ -256,7 +256,7 @@ def test_detection_table_uses_kpi_and_funnel_values():
     report = build(day, [], p)
     section = by_id(report, 'detect')
     rows = {r[0]: r for r in section['tables'][0]['rows']}
-    assert rows['공격 시도(대시보드 정의)'][2] == '10'         # 4 IDS + 5 web from Artex + 1 web from an external source; the replies are not attempts
+    assert rows['공격 관련 이벤트(대시보드 정의)'][2] == '10'         # 4 IDS + 5 web from Artex + 1 web from an external source; the replies are not attempts
     assert rows['IDS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '10'
     assert rows['Suricata Drop 판정'][2] == '4' and rows['웹 요청'][2] == '6' and rows['웹 4xx·5xx'][2] == '5'
     assert 'IDS 경보 — Snort' not in rows and not any('Snort 행' in n for n in section['notes'])
@@ -509,7 +509,7 @@ def test_header_and_appendix():
     assert ['작성 계정', 'analyst (공용 계정)'] in report['header'] and ['적용 필터', '시스템 트래픽 제외(대시보드 기본값과 같음)'] in report['header']
     definitions = dict(report['appendix']['definitions'])
     assert definitions['웹 오류 로그'] == '웹 오류 로그(apache_error)는 시각이 9시간 이르게 저장되므로, 지난 날짜의 제외 건수가 나중에 늘 수 있다. 웹 요청 수에는 영향 없음'
-    assert definitions['공격 시도'] == analytics.ATTACK_BASIS and '5분 구간' in definitions['수집 공백 판정']
+    assert definitions['공격 관련 이벤트'] == analytics.ATTACK_BASIS and '5분 구간' in definitions['수집 공백 판정']
     assert re.fullmatch(r'DR-20261107-\d{14}', report['id']) and report['appendix']['generation'][2][1].startswith('abc1234 ')
     assert [s['id'] for s in report['sections']] == ['fw', 'detect', 'top_attackers', 'top_signatures', 'top_blocks', 'tickets']
     json.dumps(report)

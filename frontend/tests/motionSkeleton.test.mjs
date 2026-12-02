@@ -125,7 +125,7 @@ test('Dashboard, loading: each ghost is the panel\'s own structure with the rows
   const verdicts = ghostWith(page, 'class="verdict-list"');
   assert.equal(count(verdicts, /<span><i><\/i>/g), 3);
   assert.match(verdicts, /<div class="donut" style="width:130px;height:130px"><\/div>/);
-  assert.match(verdicts, /<small class="footnote">Drop 판정은 로그 표시 기준 · Inline 차단 여부 확인 전<\/small>/);
+  assert.match(verdicts, /<small class="footnote">Drop 판정은 Suricata 로그 기준 · Inline IPS 모드<\/small>/);
 
   const attackers = ghostWith(page, 'class="attacker-list"');
   assert.equal(count(attackers, /class="attacker-row"/g), 2);
@@ -135,7 +135,7 @@ test('Dashboard, loading: each ghost is the panel\'s own structure with the rows
   const path = ghostWith(page, 'class="center-boxes"');
   assert.equal(count(path, /class="feed-row"/g), 4);
   assert.equal(count(path, /class="layer-row"/g), 4);
-  for (const label of ['공격 피드', '계층별 도달', 'L0만 공격자 기준', 'Victim 웹 4xx·5xx (전체)']) assert.ok(path.includes(label), label);
+  for (const label of ['공격 피드', '계층별 도달', '단위: 로그 건수 · 요청 1건에 경보 여러 개', 'Victim 웹 4xx·5xx (전체)']) assert.ok(path.includes(label), label);
   assert.match(path, /<div class="path-map"><\/div>/, 'the map box takes its height from style.css');
   assert.ok(path.includes('class="map-legend"') && path.includes('주입'), 'the real legend');
 
@@ -213,9 +213,9 @@ test('KPI cards have the same two small lines while loading, after an error and 
     assert.match(card, /<small class="delta kpi-hold" aria-hidden="true">직전 기간 대비 \+88\.8%<\/small>/);
   }
   assert.equal(count(loading.join(''), /class="kpi-hold" aria-hidden="true"/g), 3, 'the three lines that depend on the numbers');
-  assert.equal(count(loading.join(''), /<small>(Suricata 내부 IPS 경보|공격 시도 출발지 · 선택 기간)<\/small>/g), 2, 'the two fixed lines are shown as before');
+  assert.equal(count(loading.join(''), /<small>(Suricata 내부 IPS 경보|공격 관련 이벤트 출발지 · 선택 기간)<\/small>/g), 2, 'the two fixed lines are shown as before');
   assert.ok(!loaded.join('').includes('kpi-hold'), 'nothing is held once the numbers are there');
-  assert.match(loaded[0], /<small>FW 1 · IDS 2 · 웹 3<\/small><small class="delta up">직전 기간 대비 \+12\.5%<\/small>/);
+  assert.match(loaded[0], /<small>계층별 로그 합계 · FW 1 · IPS 2 · 웹 3<\/small><small class="delta up">직전 기간 대비 \+12\.5%<\/small>/);
   assert.match(loaded[3], /<small>제외된 시스템 이벤트 7건<\/small>/);
   assert.match(cardsOf(kpis({data: null, error: ''}, false))[3], /<small class="kpi-hold" aria-hidden="true">시스템 트래픽 포함<\/small>/);
 });

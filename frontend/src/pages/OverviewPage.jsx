@@ -12,7 +12,6 @@ import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
 import {SEVERITIES, STAGES, STATUSES, socDuration} from '../lib/tickets';
 import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
-const short = (type) => type.split(' / ')[0];
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
 // data loads, so the panel already has its height at any width. Only these counts are fixed, each the most the panel shows
@@ -23,8 +22,14 @@ const FEED_ROWS = 4;     // the feed box shows the four latest alerts
 const LOG_ROWS = 20;     // the live log asks for 20 rows, and a busy console shows them all
 const BLOCK_ROWS = 10;   // the API lists ten sources at most (backend analytics TOP)
 const rows = (count, row) => Array.from({length: count}, (_, i) => row(i));
-const VERDICT_NOTE = 'Drop 판정은 로그 표시 기준 · Inline 차단 여부 확인 전';
-const LAYERS = [['L0', '공격 시도'], ['L1', 'FW 통과 (포트포워딩)'], ['L3', 'Suricata 탐지 / Drop'], ['L4', 'Victim 웹 4xx·5xx (전체)']];
+const VERDICT_NOTE = 'Drop 판정은 Suricata 로그 기준 · Inline IPS 모드';
+// 계층 번호는 비는 번호 없이: L1 방화벽, L2 Suricata, L3 Victim 웹(Snort 중지 뒤). 서버의 줄 id(l3_suricata·l4_web_error)는 그대로다.
+const LAYERS = [['L0', '공격 관련 이벤트'], ['L1', 'FW 통과 (포트포워딩)'], ['L2', 'Suricata 탐지 / Drop'], ['L3', 'Victim 웹 4xx·5xx (전체)']];
+const LAYERS_UNIT = '단위: 로그 건수 · 요청 1건에 경보 여러 개';
+// IPS Drop 판정 카드의 보조 문구: '차단 룰(미차단)'은 0건이면 적지 않는다.
+export const verdictSub = (wdrop, alert) => [wdrop > 0 && `차단 룰(미차단) ${num(wdrop)}`, `경보만 ${num(alert)}`].filter(Boolean).join(' · ');
+// IPS 판정 분포의 도넛과 범례: '차단 룰(미차단)'은 0건이면 뺀다.
+export const shownVerdicts = actions => (actions || []).filter(a => a.action !== 'wDrop' || a.count > 0);
 const NO_TICKETS = {by_status: {}, soc_by_kind: {}, escalations_waiting: 0, open_critical_high: 0, avg_close_seconds: null};
 const VERDICTS_GHOST = (
   <>
@@ -58,11 +63,11 @@ export function Kpis({state, excludeSystem}) {
   const suricata = d?.suricata_actions || [];
   const action = id => suricata.find(a => a.action === id)?.count ?? 0;
   const items = [
-    [Crosshair, 'attack_attempts', '공격 시도', cards && `FW ${num(cards.attack_attempts.by_layer.fw)} · IDS ${num(cards.attack_attempts.by_layer.ids)} · 웹 ${num(cards.attack_attempts.by_layer.web)}`, 'FW 888 · IDS 888 · 웹 888'],
-    [Shield, 'ids_detections', 'IDS 탐지', 'Suricata 내부 IPS 경보'],
-    [ShieldAlert, 'ips_drop_verdict', 'IPS Drop 판정', cards && `차단 룰(미차단) ${num(action('wDrop'))} · 경보 ${num(action('alert'))}`, '차단 룰(미차단) 88 · 경보 88'],
+    [Crosshair, 'attack_attempts', '공격 관련 이벤트', cards && `계층별 로그 합계 · FW ${num(cards.attack_attempts.by_layer.fw)} · IPS ${num(cards.attack_attempts.by_layer.ids)} · 웹 ${num(cards.attack_attempts.by_layer.web)}`, '계층별 로그 합계 · FW 888 · IPS 888 · 웹 888'],
+    [Shield, 'ids_detections', 'IPS 탐지', 'Suricata 내부 IPS 경보'],
+    [ShieldAlert, 'ips_drop_verdict', 'IPS Drop 판정', cards && verdictSub(action('wDrop'), action('alert')), '경보만 88'],
     [Network, 'fw_block', excludeSystem ? 'FW 차단 · 잡음 제외' : 'FW 차단', d && (excludeSystem ? `제외된 시스템 이벤트 ${num(d.excluded_system_events)}건` : '시스템 트래픽 포함'), excludeSystem ? '제외된 시스템 이벤트 888건' : '시스템 트래픽 포함'],
-    [Activity, 'active_attacker_ips', '활성 공격자 IP', '공격 시도 출발지 · 선택 기간'],
+    [Activity, 'active_attacker_ips', '활성 공격자 IP', '공격 관련 이벤트 출발지 · 선택 기간'],
   ];
   const shown = useRef({});
   useEffect(() => {
@@ -93,7 +98,7 @@ function Verdicts({state}) {
   return (
     <Panel title="IPS 판정 분포" subtitle="경보 기준">
       <Load state={state} ghost={VERDICTS_GHOST}>{d => {
-        const items = d.suricata_actions.map(a => ({...a, color: VERDICT_COLORS[a.action]}));
+        const items = shownVerdicts(d.suricata_actions).map(a => ({...a, color: VERDICT_COLORS[a.action]}));
         return (
           <>
             <div className="verdicts">
@@ -115,7 +120,7 @@ function AttackerStatus({state, quality, search}) {
           {d.profiles.map((p, i) => (
             <div className="attacker-row" key={p.id}>
               <div className="attacker-name"><i className={p.active ? 'dot on' : 'dot'} title={p.active ? '최근 5분 내 활동' : '최근 5분 활동 없음'} /><b style={{color: ATTACKER_COLORS[i]}}>{p.name}</b><span className="muted">{p.label}</span><span className="mono muted">{p.ip}</span></div>
-              <div className="attacker-numbers"><span>웹 요청<b>{num(p.attack_events.web)}</b></span><span>IDS 탐지<b>{num(p.attack_events.ids)}</b></span><span>마지막<b>{stamp(p.last_seen)}</b></span></div>
+              <div className="attacker-numbers"><span>웹 요청<b>{num(p.attack_events.web)}</b></span><span>IPS 탐지<b>{num(p.attack_events.ids)}</b></span><span>마지막<b>{stamp(p.last_seen)}</b></span></div>
             </div>
           ))}
           <div className="attacker-nat" title="출발지가 NAT로 변환되어 공격자를 구분할 수 없는 Suricata 경보. 공격자 순위에 넣지 않음">출발지 불명(NAT 변환됨)<b>{quality.data ? `${num(quality.data.nat_unknown.suricata)} / ${num(quality.data.nat_unknown.suricata_total)}` : '—'}</b></div>
@@ -138,7 +143,7 @@ function CenterFrame({feedTitle = '공격 피드', feedBody, layersNote, layersB
           {feedBody}
         </div>
         <div className="inner-box">
-          <div className="inner-head"><b>계층별 도달</b><span className="muted" title={layersNote}>L0만 공격자 기준</span></div>
+          <div className="inner-head"><b>계층별 도달</b><span className="muted" title={layersNote}>{LAYERS_UNIT}</span></div>
           {layersBody}
         </div>
       </div>
@@ -210,7 +215,7 @@ function Right({threats, eventsHref}) {
 
 /** Name, count and share next to every slice, so no type is told apart by colour alone. A single type opens its events. */
 function TypeDonut({distribution, eventsHref}) {
-  const slices = typeSlices(distribution).map(s => ({...s, label: s.label || short(s.type), color: s.type ? typeColor(s.type) : REST_COLOR}));
+  const slices = typeSlices(distribution).map(s => ({...s, label: s.label || s.type, color: s.type ? typeColor(s.type) : REST_COLOR}));
   const total = slices.reduce((a, s) => a + s.count, 0);
   useEffect(() => { typeRows = slices.length; });
   return (
@@ -286,7 +291,7 @@ export default function OverviewPage({onDetail}) {
         <div className="col"><Right threats={threats} eventsHref={eventsHref} /></div>
       </div>
       <div className="bottom-row">
-        <Panel title="실시간 로그" subtitle="공격 관련(공격자 출발·IDS·Drop) · 최근 20건" action={<Link className="panel-link" to={eventsHref({})}>이벤트 탐색에서 전체 보기 →</Link>}>
+        <Panel title="실시간 로그" subtitle="공격 관련(공격자 출발·IPS·Drop) · 최근 20건" action={<Link className="panel-link" to={eventsHref({})}>이벤트 탐색에서 전체 보기 →</Link>}>
           <Load state={events} ghost={<EventTable compact rows={rows(LOG_ROWS, () => ({}))} onDetail={() => {}} />}>{d => (d.rows.length ? <EventTable compact rows={d.rows} onDetail={onDetail} /> : <p className="empty">선택 기간에 공격 관련 이벤트가 없습니다. 전체 이벤트는 이벤트 탐색에서 볼 수 있습니다.</p>)}</Load>
         </Panel>
         <Panel title="Top 차단 출발지" subtitle={filters.excludeSystem ? 'FW · 잡음 제외' : 'FW'}>

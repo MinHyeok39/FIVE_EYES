@@ -338,7 +338,7 @@ def test_ips_card_is_a_drop_verdict_and_never_claims_a_block():
     rows = [cube_row(n_action='Drop', count='47'), cube_row(n_action='wDrop', count='51')]
     card = analytics.kpi(rows, [], Filters(), analytics.nat_estimates([]))['cards']['ips_drop_verdict']
     assert card['value'] == 47 and 'Inline' in card['basis']
-    assert RULES.actions['Drop']['label'] == 'Drop 판정' and RULES.actions['wDrop']['label'] == '차단 룰(미차단)' and RULES.actions['alert']['label'] == '경보'
+    assert RULES.actions['Drop']['label'] == 'Drop 판정' and RULES.actions['wDrop']['label'] == '차단 룰(미차단)' and RULES.actions['alert']['label'] == '경보만'
     assert 'Inline' in RULES.actions['Drop']['hint']
 
 
@@ -637,7 +637,7 @@ def test_fw_block_card_shows_victim_targeted_share():
 def test_suricata_action_split_keeps_every_action_and_never_says_blocked():
     rows = [cube_row(n_action='Drop', count='47'), cube_row(n_action='alert', count='34')]
     split = analytics.kpi(rows, [], Filters(), analytics.nat_estimates([]))['suricata_actions']
-    assert [(s['action'], s['label'], s['count']) for s in split] == [('Drop', 'Drop 판정', 47), ('wDrop', '차단 룰(미차단)', 0), ('alert', '경보', 34)]
+    assert [(s['action'], s['label'], s['count']) for s in split] == [('Drop', 'Drop 판정', 47), ('wDrop', '차단 룰(미차단)', 0), ('alert', '경보만', 34)]
 
 
 def test_layers_l1_to_l4_and_attacker_scope():
@@ -646,7 +646,7 @@ def test_layers_l1_to_l4_and_attacker_scope():
             cube_row(index='fiveeyes_web', engine='-', status_class='2xx', n_src='10.10.10.100', src_class='attacker', attacker_id='kali', count='50')]
     layers = {x['id']: x for x in analytics.funnel(rows, Filters())['layers']}
     assert [layers[k]['count'] for k in ('l1_block', 'l2_snort', 'l3_suricata', 'l3_drop', 'l4_web_error')] == [9, 4, 68, 68, 3]
-    assert [x['layer'] for x in analytics.funnel(rows, Filters())['layers']] == ['L1', 'L2', 'L3', 'L3', 'L4']
+    assert [x['layer'] for x in analytics.funnel(rows, Filters())['layers']] == ['L1', 'L2', 'L2', 'L2', 'L3']
     kali = {x['id']: x for x in analytics.funnel(rows, Filters(attacker='kali'))['layers']}
     assert kali['l3_suricata']['count'] == 0 and kali['l3_suricata']['unattributed'] == 68 and kali['l4_web_error']['count'] == 3
 

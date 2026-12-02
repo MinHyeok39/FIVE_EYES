@@ -1,7 +1,7 @@
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
 
-// Suricata only since 11-12 12:39: no Snort (L2) node; the box starts at the firewall.
+// Suricata only since 11-12 12:39: no Snort node; the box starts at the firewall (L1) and Suricata is L2.
 const NODES = {suricata: [580, 140], fw: [440, 140], victim: [720, 140], nat_unknown: [80, 300]};
 const HOPS = {fw_pass: {to: 'fw', label: '방화벽 통과', color: '#94A3B8'}, fw_block: {to: 'fw', label: '방화벽 차단', color: '#64748B', dash: '4 5'}, web: {to: 'victim', label: '웹 요청', color: '#94A3B8'}};
 const width = n => 1.2 + Math.min(2.6, Math.log10(n + 1));
@@ -61,7 +61,7 @@ export default function PathMap({funnel}) {
       {usedSources.has('nat_unknown') && <div className="map-node source" style={{left: '10%', top: `${(NODES.nat_unknown[1] / 340) * 100}%`}}><span className="map-chip">출발지 불명(NAT)</span></div>}
       <span className="map-caption">PFSENSE · 방어 계층</span>
       <MapLayer x={55} tag="L1" title="방화벽 · NAT" sub={`포트포워딩 통과 ${num(stepCount(funnel, 'fw_pass'))}`} />
-      <MapLayer x={72.5} tag="L3" drop={hasDrop} title="Suricata 내부 IPS" sub={`DMZ · em1 · ${num(layerCount(funnel, 'l3_suricata'))} / Drop ${num(layerCount(funnel, 'l3_drop'))}`} />
+      <MapLayer x={72.5} tag="L2" drop={hasDrop} title="Suricata 내부 IPS" sub={`DMZ · em1 · ${num(layerCount(funnel, 'l3_suricata'))} / Drop ${num(layerCount(funnel, 'l3_drop'))}`} />
       <div className="map-node" style={{left: '90%', top: '41%'}}><span className="map-chip center"><b>Victim</b><br /><span className="mono">192.168.20.10</span></span></div>
       <div className="map-node" style={{left: '55%', top: '90%'}}><span className="map-chip"><b>SIEM · Splunk</b> <span className="muted">로그 수집</span></span></div>
     </div>

@@ -18,7 +18,7 @@ const part = (t, options) => new Date(Number(t) * 1000).toLocaleString('en-CA', 
 export const stamp = t => (t ? part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—');
 export const axisTime = t => part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit'});
 export const ENGINES = {snort: ['Snort 경계 IDS', 'engine-snort'], suricata: ['Suricata 내부 IPS', 'engine-suricata']};
-export const ACTIONS = {Drop: ['Drop 판정', 'action-drop', 'Suricata 로그의 Drop 표시. 실제 차단 여부는 Inline 설정 확인 필요'], wDrop: ['차단 룰(미차단)', 'action-wdrop'], alert: ['경보', 'action-alert']};
+export const ACTIONS = {Drop: ['Drop 판정', 'action-drop', 'Suricata 로그의 Drop 표시. Inline IPS 모드'], wDrop: ['차단 룰(미차단)', 'action-wdrop'], alert: ['경보만', 'action-alert']};
 // Splunk exports a single value as a string and several values as an array.
 // SID numbers repeat between generators; show gid:sid unless it is the default rule generator 1.
 const hasGid = r => r.gid && r.gid !== '1' && r.gid !== 'unparsed';
