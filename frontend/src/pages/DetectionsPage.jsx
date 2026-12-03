@@ -1,4 +1,4 @@
-import {Legend, StackedArea} from '../components/Charts';
+import {CONSOLE_Y, Legend, StackedArea} from '../components/Charts';
 import {EngineBadge} from '../components/Badges';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
@@ -22,7 +22,7 @@ export default function DetectionsPage() {
         <Panel title="Suricata 탐지 추이" subtitle="빈 구간은 0으로 표시">
           <Load state={state}>{d => {
             const series = d.engine_trend.series.filter(s => s === 'suricata').map(s => [s, 'Suricata', CHART[s]]);
-            return series.length ? <><Legend items={series.map(([, l, c]) => [l, c])} /><StackedArea trend={d.engine_trend} series={series} height={150} marks={options?.anomaly_periods} /></> : <p className="empty">선택 기간에 경보가 없습니다.</p>;
+            return series.length ? <><Legend items={series.map(([, l, c]) => [l, c])} /><StackedArea trend={d.engine_trend} series={series} height={150} marks={options?.anomaly_periods} yWidth={CONSOLE_Y} /></> : <p className="empty">선택 기간에 경보가 없습니다.</p>;
           }}</Load>
         </Panel>
       </div>

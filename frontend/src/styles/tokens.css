@@ -28,3 +28,8 @@
   --line: #1e293b;
   --track: #0f172a;
 }
+
+/* Type sizes (2026-12-03). Every size the console and the shared parts use is one of these steps, named after the size it
+   has here. The console alone redefines them about 15% larger (style.css .console), with 13px as its smallest; the intro
+   and the login screen read these, so they are as they were. */
+:root { --fs-9: 9px; --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px; --fs-16: 16px; --fs-18: 18px; --fs-20: 20px; --fs-22: 22px; --fs-28: 28px; }

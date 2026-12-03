@@ -52,12 +52,13 @@ test('loading with a ghost: the content\'s structure is laid out hidden and iner
 test('the plain skeleton is exactly as tall as the paragraph it replaces, margins included', () => {
   const common = read('../src/style.css');
   const [oldPadding] = /\.empty \{ padding: (\d+)px;/.exec(common).slice(1).map(Number);
-  const oldFont = Number(/\.empty \{[^}]*font-size: (\d+)px;/.exec(common)[1]);   // the paragraph's default margin is 1em of this
+  // 12/3 글자 크기: 문구의 글자 크기는 단계 변수이고(콘솔 15px, 그 밖 13px) 여백도 같은 변수다. 앞에는 둘 다 13px로 적혀 있었다.
+  const oldFont = /\.empty \{[^}]*font-size: (var\(--fs-\d+\));/.exec(common)[1];   // the paragraph's default margin is 1em of this
   const block = rule('.skeleton'), words = rule('.skeleton > .empty'), bar = rule('.skeleton-bar');
   const [blockPad] = px(block, 'padding'), [wordsPad, wordsSide] = px(words, 'padding'), [barHeight] = px(bar, 'height');
   assert.equal(blockPad + barHeight + wordsPad, oldPadding, 'above the words');
   assert.equal(wordsSide, oldPadding, 'beside the words');
-  assert.deepEqual(px(block, 'margin'), [oldFont, 0]);
+  assert.match(block, new RegExp(`(?:^|[;\\s])margin: ${oldFont.replace(/[()]/g, '\\$&')} 0;`));
   assert.deepEqual(px(words, 'margin'), [0]);
 });
 

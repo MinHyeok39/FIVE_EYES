@@ -10,6 +10,9 @@ const tooltipProps = {contentStyle: TOOLTIP_STYLE, labelFormatter: stamp, labelS
 const countAxis = {tickFormatter: num};
 const countTooltip = {...tooltipProps, formatter: v => num(v)};
 const rows = trend => trend.buckets.map(b => ({t: b.t, ...b.values}));
+/** The value axis of a console chart: wide enough for a count like 37,780 at the console's axis type size (13px since
+ *  2026-12-03; the axis text's size itself is a CSS rule, style.css). The intro's charts keep 44px (StackedArea's default). */
+export const CONSOLE_Y = 52;
 
 /**
  * The time axis of every trend chart, the intro's and the console's (P7-2): ticks on whole KST boundaries
@@ -30,12 +33,13 @@ function useTimeAxis(times, yWidth) {
 }
 
 // Known anomaly periods (rules.yaml): a faint band with its name over the buckets it covers (4th round, plan A). marks: the
-// periods from /api/filters; the console's time charts pass them, the intro does not.
+// periods from /api/filters; the console's time charts pass them, the intro does not. The band's name is the console's
+// smallest type size (13px since 2026-12-03).
 const MARK_COLOR = '#F59E0B';
 function anomalyBands(data, marks) {
   return anomalySpans(data.map(r => r.t), marks).map(m => (
     <ReferenceArea key={m.id} x1={m.x1} x2={m.x2} fill={MARK_COLOR} fillOpacity={0.1} stroke={MARK_COLOR} strokeOpacity={0.35} strokeDasharray="3 3"
-                   ifOverflow="hidden" label={{value: m.label, position: 'insideTopLeft', fill: MARK_COLOR, fontSize: 10}} />
+                   ifOverflow="hidden" label={{value: m.label, position: 'insideTopLeft', fill: MARK_COLOR, fontSize: 13}} />
   ));
 }
 
@@ -48,17 +52,17 @@ export function Legend({items}) {
  * The stacked areas are fills only; each series' line is drawn apart (lib/consoleCharts stackOutlines), so a series that is
  * 0 puts no line on the top of the series under it. The lines take no part in the stack, the tooltip or the hover dots.
  */
-export function StackedArea({trend, series, height = 200, marks}) {
+export function StackedArea({trend, series, height = 200, marks, yWidth = 44}) {
   const base = rows(trend);
   const lines = stackOutlines(base, series.map(([key]) => key));
   const data = base.map((row, i) => ({...row, ...lines[i]}));
-  const time = useTimeAxis(data.map(r => r.t), 44);
+  const time = useTimeAxis(data.map(r => r.t), yWidth);
   return (
     <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
       <AreaChart data={data}>
         <CartesianGrid stroke={CHART.grid} vertical={false} />
         <XAxis {...time.xAxis} />
-        <YAxis tick={tick} width={44} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
+        <YAxis tick={tick} width={yWidth} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
         <Tooltip {...countTooltip} />
         {anomalyBands(data, marks)}
         {series.map(([key, label, color]) => <Area key={key} name={label} dataKey={key} stackId="a" type="linear" stroke="none" fill={color} fillOpacity={.45} dot={false} isAnimationActive={false} />)}
@@ -71,13 +75,13 @@ export function StackedArea({trend, series, height = 200, marks}) {
 /** data: rows of {t, ...} when the page makes its own buckets; they must start on KST boundaries (timeTicks bucketStart). */
 export function StackedBars({trend, series, height = 200, data, stacked = true, marks}) {
   const shown = data || rows(trend);
-  const time = useTimeAxis(shown.map(r => r.t), 36);
+  const time = useTimeAxis(shown.map(r => r.t), CONSOLE_Y);
   return (
     <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
       <BarChart data={shown} barCategoryGap={1}>
         <CartesianGrid stroke={CHART.grid} vertical={false} />
         <XAxis {...time.xAxis} />
-        <YAxis tick={tick} width={36} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
+        <YAxis tick={tick} width={CONSOLE_Y} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
         <Tooltip {...countTooltip} cursor={{fill: '#ffffff10'}} />
         {anomalyBands(shown, marks)}
         {series.map(([key, label, color]) => <Bar key={key} name={label} dataKey={key} stackId={stacked ? 'a' : undefined} fill={color} isAnimationActive={false} />)}
@@ -92,13 +96,13 @@ export function StackedBars({trend, series, height = 200, data, stacked = true, 
  */
 export function TrendLines({trend, series, height = 200, marks}) {
   const data = trend.buckets.map(b => ({t: b.t, _total: b.total, ...b.values}));
-  const time = useTimeAxis(data.map(r => r.t), 44);
+  const time = useTimeAxis(data.map(r => r.t), CONSOLE_Y);
   return (
     <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
       <LineChart data={data}>
         <CartesianGrid stroke={CHART.grid} vertical={false} />
         <XAxis {...time.xAxis} />
-        <YAxis tick={tick} width={44} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
+        <YAxis tick={tick} width={CONSOLE_Y} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
         <Tooltip {...countTooltip} cursor={{stroke: '#ffffff30'}} labelFormatter={(t, payload) => `${stamp(t)} · 합계 ${num(payload?.[0]?.payload?._total)}`} />
         {anomalyBands(data, marks)}
         {series.map(([key, label, color]) => <Line key={key} name={label} dataKey={key} type="linear" stroke={color} strokeWidth={1.5} dot={false} activeDot={{r: 3}} isAnimationActive={false} />)}

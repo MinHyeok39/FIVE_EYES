@@ -105,7 +105,7 @@ export default function AlertCenter({auth, pathname, children}) {
     <AlertContext.Provider value={value}>
       {children}
       {shown.length > 0 && (
-        <div className={'alert-toasts' + (pathname === '/intro' ? ' on-intro' : '')} role="region" aria-label={ALERT_MARK + ' 알림'}>
+        <div className={'alert-toasts' + (pathname === '/intro' ? ' on-intro' : '') + (pathname.startsWith('/console') ? ' on-console' : '')} role="region" aria-label={ALERT_MARK + ' 알림'}>
           <AlertBoundary onClose={() => setToasts([])}>
           {shown.map(t => (
             <div key={t.key} className={'alert-toast' + (t.critical ? ' critical' : '')} role={t.critical ? 'alert' : 'status'}>

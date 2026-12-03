@@ -105,7 +105,7 @@ html[data-route-leaving] .alert-toasts { view-transition-name: route-alerts; }
 /* Loading skeleton (components/Panel Load): the same "조회 중…" between still bars. It does not pulse.
    The plain block is exactly as tall as the paragraph it replaces (25px + text + 25px, with the paragraph's own 1em
    margin moved to the block), so a screen without a ghost moves no more than it did. */
-.skeleton { display: flex; flex-direction: column; justify-content: space-between; margin: 13px 0; padding: 8px 0; }
+.skeleton { display: flex; flex-direction: column; justify-content: space-between; margin: var(--fs-13) 0; padding: 8px 0; }
 .skeleton > .empty { margin: 0; padding: 9px 25px; }
 .skeleton-bar { display: block; flex: none; height: 8px; border-radius: var(--radius); background: color-mix(in srgb, var(--sep) 35%, transparent); }
 .skeleton-bar:nth-of-type(2) { width: 82%; }

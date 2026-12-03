@@ -11,11 +11,11 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
   margin-bottom: 14px; padding: 10px 14px;
   border: 1px solid var(--panel-border); border-left: 3px solid var(--accent); border-radius: var(--radius-panel);
-  background: var(--panel-bg); color: var(--text-1); font-size: 13px;
+  background: var(--panel-bg); color: var(--text-1); font-size: var(--fs-13);
 }
 .ticket-closed-banner .closed-reason { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ticket-closed-banner .closed-guide { color: var(--text-2); }
-.ticket-closed-banner button { min-height: 28px; margin-left: auto; padding: 0 10px; font-size: 12px; }
+.ticket-closed-banner button { min-height: 28px; margin-left: auto; padding: 0 10px; font-size: var(--fs-12); }
 
 /* D5 (2026-11-19): the note under the assignee box when there is no roster yet. */
 .assignee-note { display: block; margin-top: 2px; }

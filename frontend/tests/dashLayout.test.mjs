@@ -150,7 +150,7 @@ test('3: the last search shows the time of day in the bar and the whole date in 
   assert.match(source, /FIVE_EYES · \{storeRoute \? '티켓 저장소 기록' : lastSearch \? '마지막 검색 ' \+ fullStamp\(lastSearch\) : '검색 중'\} ·/);
 });
 
-test('3: the bar is one line; what the filters open goes under it; a bar narrower than 1800px puts the middle group alone on a second line', () => {
+test('3: the bar is one line; what the filters open goes under it; a narrower bar puts the middle group alone on a second line', () => {
   const css = read('../src/styles/shell.css');
   const rule = selector => css.split('\n').find(line => line.startsWith(selector + ' {'));
   assert.equal(rule('.topbar-merged'), '.topbar-merged { container: topbar / inline-size; height: auto; min-height: 64px; padding-bottom: 14px; }');
@@ -158,7 +158,66 @@ test('3: the bar is one line; what the filters open goes under it; a bar narrowe
   assert.equal(rule('.topbar-merged .filters'), '.topbar-merged .filters { display: contents; }');
   assert.equal(rule('.topbar-merged .filters > .filter-row:first-child'), '.topbar-merged .filters > .filter-row:first-child { grid-area: 1 / 2; justify-content: center; gap: 6px; }');
   assert.equal(rule('.topbar-merged .filters > :not(:first-child)'), '.topbar-merged .filters > :not(:first-child) { grid-column: 1 / -1; justify-content: flex-start; }');
-  assert.ok(css.includes('@container topbar (width < 1800px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }'));
+  // 12/3 글자 크기 커밋에서 1800px → 1760px(글자가 커진 뒤의 어림값).
+  assert.ok(css.includes('@container topbar (width < 1760px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }'));
   // the plain bar of the other screens is what it was
   assert.equal(rule('.topbar'), '.topbar { position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var(--gutter) 8px 0; background: var(--console-ground); }');
+});
+
+// ── 6. 글자 크기 ───────────────────────────────────────────────────────────────────────────────────────────────────
+const STEPS = {9: 13, 10: 13, 11: 13, 12: 14, 13: 15, 14: 16, 15: 17, 16: 18, 18: 21, 20: 23, 22: 25, 28: 32};
+const bare = text => text.replace(/\/\*[\s\S]*?\*\//g, '');
+// The steps of the rule for `selector` that defines them (tokens.css has a second :root rule, for the colours).
+const steps = (css, selector) => Object.fromEntries([...css.matchAll(new RegExp(`(?:^|\\n)${selector} \\{([^}]*)\\}`, 'g'))]
+  .flatMap(m => [...m[1].matchAll(/--fs-(\d+): (\d+)px;/g)]).map(m => [m[1], Number(m[2])]));
+
+test('6: the console has every type step about 15% larger and nothing under 13px; the root keeps the old sizes for the intro and the login screen', () => {
+  const root = steps(bare(read('../src/styles/tokens.css')), ':root');
+  const console = steps(bare(read('../src/style.css')), '\\.console, \\.alert-toasts\\.on-console');
+  assert.deepEqual(Object.keys(root), Object.keys(STEPS).map(String));
+  for (const [step, size] of Object.entries(STEPS)) {
+    assert.equal(root[step], Number(step), `root ${step}`);
+    assert.equal(console[step], size, `console ${step}`);
+    assert.ok(size >= 13, `${step}: ${size}`);
+    if (Number(step) >= 12) assert.ok(size / Number(step) >= 1.12 && size / Number(step) <= 1.17, `${step} → ${size}: about 15%`);
+  }
+  assert.match(read('../src/style.css'), /^\.console \{ font-size: var\(--fs-14\); \}$/m, 'text with no size of its own: 16px on the console');
+});
+
+test('6: no rule of the console names a size in px; the intro\'s and the login screen\'s rules are untouched', () => {
+  const css = bare(read('../src/style.css'));
+  const intro = css.slice(css.indexOf('.intro {'), css.indexOf('textarea {'));
+  for (const [name, text] of [['style.css', css.replace(intro, '')], ['shell.css', bare(read('../src/styles/shell.css'))], ['mdr.css', bare(read('../src/styles/mdr.css'))], ['tickets.css', bare(read('../src/styles/tickets.css'))]]) {
+    const left = [...text.matchAll(/[^{}]*\{[^{}]*font-size: \d+px[^{}]*\}/g)].map(m => m[0].trim().split('{')[0].trim());
+    assert.deepEqual(left, [], name);
+  }
+  assert.ok((intro.match(/font-size: \d+px/g) || []).length >= 40, 'the intro keeps its own px sizes');
+  assert.ok(!read('../src/styles/login.css').includes('--fs-'));
+});
+
+test('6: the chart text and the alert toasts follow the console steps; the boxes, the icons and the chart heights do not grow', () => {
+  const charts = read('../src/components/Charts.jsx');
+  assert.match(charts, /const tick = \{fill: CHART\.tick, fontSize: 11\};/, 'the attribute stays 11 for the intro; the console rule sets 13px');
+  assert.match(charts, /fill: MARK_COLOR, fontSize: 13\}\} \/>/, 'the anomaly band name: the console\'s smallest size');
+  assert.match(charts, /export const CONSOLE_Y = 52;/);
+  assert.equal((charts.match(/width=\{CONSOLE_Y\}/g) || []).length, 2, 'bars and lines');
+  assert.match(charts, /export function StackedArea\(\{trend, series, height = 200, marks, yWidth = 44\}\)/);
+  for (const page of ['FirewallPage', 'DetectionsPage']) assert.match(read(`../src/pages/${page}.jsx`), /yWidth=\{CONSOLE_Y\}/, page);
+  assert.ok(!read('../src/pages/IntroPage.jsx').includes('yWidth'), 'the intro\'s charts keep 44px');
+  assert.match(read('../src/components/AlertCenter.jsx'), /\(pathname\.startsWith\('\/console'\) \? ' on-console' : ''\)/);
+  // 상자·아이콘 크기는 그대로(화면 전체 확대가 아님)
+  const css = read('../src/style.css');
+  assert.match(css, /^button \{ display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px;/m);
+  assert.match(css, /^\.panel \{ min-width: 0; padding: 20px;/m);
+  assert.ok(!/zoom:|transform: scale\(1\.1/.test(css));
+});
+
+test('6: the fixed-width columns that held text were widened for the larger type', () => {
+  const css = read('../src/style.css');
+  for (const [selector, columns] of [['.modal dl', '150px 1fr'], ['.profile-grid', '96px 1fr'], ['.iface-row', '150px minmax(0, 1fr) 68px'], ['.swimlanes', '64px minmax(0, 1fr)'],
+                                     ['.daily-header', '124px 1fr'], ['.dist-row', '108px minmax(0, 1fr) 52px'], ['.mini-layer', '150px minmax(0, 1fr) 60px'],
+                                     ['.type-list > a, .type-list > div', '8px minmax(0, 1fr) auto 54px']]) {
+    assert.ok(css.includes(`${selector} { display: grid; grid-template-columns: ${columns};`), selector);
+  }
+  assert.match(read('../src/styles/motion.css'), /\.skeleton \{[^}]*margin: var\(--fs-13\) 0;/, 'the loading block keeps the paragraph\'s 1em margin');
 });

@@ -18,14 +18,16 @@
    it, style.css .console-head); the rounded bar is inside. */
 .topbar { position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var(--gutter) 8px 0; background: var(--console-ground); }
 .topbar-bar { display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 10px 0 16px; border: 1px solid var(--panel-border); border-radius: 12px; background: var(--panel-bg); }
-.crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 auto 0 0; color: var(--text-2); font-size: 13px; white-space: nowrap; }
+.crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 auto 0 0; color: var(--text-2); font-size: var(--fs-13); white-space: nowrap; }
 .crumbs i { color: var(--sep); font-style: normal; }
 .crumbs b { overflow: hidden; color: var(--text-1); font-weight: 500; text-overflow: ellipsis; }
 /* The Dashboard's bar (2026-12-03, components/TopBar `center`): path · filters, last search, refresh switch · tools, in one
    bar; the screen has no title row. The filter block's own box is taken away (display: contents), so its first row is the
    bar's middle column and whatever it opens (the period form, the detail filters, the chips) is a line of its own under
-   it, inside the bar. The middle row may wrap inside its column. When the bar itself is narrower than 1800px (a 1920px
-   window with the sidebar folded is 1812px) the middle row goes to a second line, alone; the path and the tools stay. */
+   it, inside the bar. The middle row may wrap inside its column. When the bar itself is narrower than 1760px the middle
+   row goes to a second line, alone; the path and the tools stay. 1760px: the three groups at the console's type sizes
+   take about 1,780px by estimate (not measured on a screen); a 1920px window with the sidebar folded and a scrollbar
+   gives the bar about 1,797px. */
 .topbar-merged { container: topbar / inline-size; height: auto; min-height: 64px; padding-bottom: 14px; }
 .topbar-merged .topbar-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; height: auto; min-height: 48px; padding-block: 5px; }
 .topbar-merged .crumbs { grid-area: 1 / 1; margin: 0; }
@@ -34,7 +36,7 @@
 .topbar-merged .filters > .filter-row:first-child { grid-area: 1 / 2; justify-content: center; gap: 6px; }
 .topbar-merged .filters > :not(:first-child) { grid-column: 1 / -1; justify-content: flex-start; }
 .topbar-merged .subline { margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
-@container topbar (width < 1800px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }
+@container topbar (width < 1760px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }
 /* Narrow windows keep the smaller gutter of style.css (this file comes after it, so the bar's own rule is repeated here). */
 @media (max-width: 1152px) { .topbar { padding-right: 16px; } }
 
@@ -56,19 +58,19 @@
 .sidebar[data-nav="open"] > *, .sidebar[data-nav="pinned"] > * { width: calc(var(--nav-open) - 2px); }
 
 /* The logo: also the button that opens and folds the menu. */
-.sidebar-brand { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 48px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-1); font-size: 16px; letter-spacing: .04em; white-space: nowrap; outline-offset: -2px; }
+.sidebar-brand { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 48px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-1); font-size: var(--fs-16); letter-spacing: .04em; white-space: nowrap; outline-offset: -2px; }
 .sidebar-brand img { flex: none; width: 28px; height: 28px; margin: 0 13px; }
 
 /* The menu. It scrolls inside itself in a window too low for all of it; the selection mark is laid out in it. */
 .sidebar nav { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
 /* A group's title row: a short rule under the icons in the rail, the title and a rule when the names show. It has its
    16px in both states, so opening never moves an icon. */
-.nav-group-title { display: flex; align-items: center; height: 16px; margin: 0 16px 0 18px; overflow: hidden; color: var(--text-2); font-size: 11px; letter-spacing: .06em; white-space: nowrap; }
+.nav-group-title { display: flex; align-items: center; height: 16px; margin: 0 16px 0 18px; overflow: hidden; line-height: 1; color: var(--text-2); font-size: var(--fs-11); letter-spacing: .06em; white-space: nowrap; }
 .nav-group-title::after { content: ''; flex: 1 1 auto; height: 1px; background: color-mix(in srgb, var(--sep) 55%, transparent); }
 .nav-group-title .nav-more { flex: none; margin-right: 8px; }
 .sidebar[data-nav="rail"] .nav-group-title .nav-more { display: none; }
 /* An item is as wide as the menu, so its left edge is the menu's; the rounded ground is drawn inside it. */
-.nav-item { position: relative; z-index: 0; display: flex; align-items: center; height: 36px; margin: 2px 0; color: var(--text-2); font-size: 13px; white-space: nowrap; outline-offset: -2px; }
+.nav-item { position: relative; z-index: 0; display: flex; align-items: center; height: 36px; margin: 2px 0; color: var(--text-2); font-size: var(--fs-13); white-space: nowrap; outline-offset: -2px; }
 .nav-item::before { content: ''; position: absolute; inset: 0 7px; z-index: -1; border-radius: 8px; }
 .nav-item > svg { flex: none; margin: 0 18px; }
 .nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -95,7 +97,7 @@ button.nav-item { width: 100%; min-height: 0; gap: 0; justify-content: flex-star
    when the sidebar is open. */
 .nav-pin { display: none; }
 @media (min-width: 1828px) {
-  .nav-pin { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 36px; min-height: 0; margin-top: 4px; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; outline-offset: -2px; }
+  .nav-pin { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 36px; min-height: 0; margin-top: 4px; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-2); font-size: var(--fs-12); white-space: nowrap; outline-offset: -2px; }
   .nav-pin > svg { flex: none; margin: 0 19px; }
   .nav-pin:hover:not(:disabled), .nav-pin[aria-pressed=true] { color: var(--text-1); }
   .sidebar[data-nav="rail"] .nav-pin { visibility: hidden; }

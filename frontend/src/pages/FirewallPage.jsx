@@ -1,4 +1,4 @@
-import {Donut, Legend, StackBar, StackedArea} from '../components/Charts';
+import {CONSOLE_Y, Donut, Legend, StackBar, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
@@ -52,7 +52,7 @@ export default function FirewallPage() {
         </Panel>
       </div>
       <Panel title="방화벽 세션 추이" subtitle="누적 · 빈 구간은 0으로 표시">
-        <Load state={trend}>{d => <><Legend items={[['pass', CHART.pass], ['block', CHART.block]]} /><StackedArea trend={d.firewall} series={[['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]]} height={180} marks={options?.anomaly_periods} /></>}</Load>
+        <Load state={trend}>{d => <><Legend items={[['pass', CHART.pass], ['block', CHART.block]]} /><StackedArea trend={d.firewall} series={[['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]]} height={180} marks={options?.anomaly_periods} yWidth={CONSOLE_Y} /></>}</Load>
       </Panel>
       <div className="three-even">
         <Panel title="Top 차단 출발지"><Load state={state}>{d => <TopBlockRows rows={d.top_block_sources} />}</Load></Panel>

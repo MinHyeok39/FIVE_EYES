@@ -168,11 +168,12 @@ test('the faintest text color is raised on the console only: 4.5:1 or more over 
 });
 
 test('chart axis labels take the raised color on the console only; the series and meaning colors and the intro\'s own rule are untouched', () => {
-  assert.match(styleCss, /\n\.console \.recharts-cartesian-axis-tick-value \{ fill: var\(--text-3\); \}/);
+  // 12/3 글자 크기: 축 글자 크기도 이 규칙에서 콘솔 단계로 정한다(앞에는 색만 있었다).
+  assert.match(styleCss, /\n\.console \.recharts-cartesian-axis-tick-value \{ fill: var\(--text-3\); font-size: var\(--fs-11\); \}/);
   assert.match(consoleRule, /--text-3: #8b9aab;/, 'so the labels are #8b9aab, one value in one place');
   const all = styleCss + shellCss + bare(read('../src/styles/mdr.css')) + bare(read('../src/styles/tickets.css')) + bare(read('../src/styles/login.css'));
   assert.deepEqual(all.match(/[^{}]*recharts[^{}]*\{[^{}]*\}/g).map(rule => rule.trim()),
-    ['.console .recharts-cartesian-axis-tick-value { fill: var(--text-3); }', '.intro .recharts-cartesian-axis-tick-value { fill: var(--hud-tick); }'], 'one rule for the console, the intro\'s as it was, none for the login screen');
+    ['.console .recharts-cartesian-axis-tick-value { fill: var(--text-3); font-size: var(--fs-11); }', '.intro .recharts-cartesian-axis-tick-value { fill: var(--hud-tick); }'], 'one rule for the console, the intro\'s as it was, none for the login screen');
   // the charts are shared with the intro and write their colors as attributes: those values are what they were
   const format = read('../src/lib/format.js');
   assert.match(format, /CHART = \{snort: '#3FA7B5', suricata: '#E2A23B', apache: '#B5653A', pass: '#8B6FB0', block: '#E07B39', other: '#64748B', tick: '#64748B', grid: '#1E293B'\}/);
