@@ -13,7 +13,7 @@ import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
 import {fullStamp, sidTerm} from '../lib/format';
-import {AI_MENU, MENU, menuKey} from '../lib/menu';
+import {AI_MENU, MENU, menuKey, screenNote} from '../lib/menu';
 import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
 import {navigate} from '../lib/router';
@@ -132,6 +132,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
   // there is no window, the title is its plain text.
   const titleLetters = routeMotion.phase === 'enter' && typeof window !== 'undefined' ? [...title] : null;
+  const note = screenNote(pathname);
   const mainEl = useRef(null);
   useLayoutEffect(() => (routeMotion.phase === 'enter' && mainEl.current ? watchReveal(mainEl.current) : undefined), [routeMotion.run, routeMotion.phase]);
   const linkQuery = withQuery('', filterParams(filters));
@@ -159,6 +160,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
               {!storeRoute && !mdrRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)}
                                          extra={pathname === DASHBOARD_PATH && <button ref={dailyButton} type="button" aria-haspopup="dialog" onClick={() => setDailyOpen(true)}><FileText size={14} strokeWidth={1.5} />일일 보고서</button>} />}
             </div>
+            {note && <p className="screen-note">{note}</p>}
           </div>
           {mode === 'demo' && <div className="warning">데모 데이터입니다. 실제 환경과 연결되지 않았습니다.</div>}
           {failure && <div className="error" role="alert"><AlertTriangle size={17} />{failure} · 일부 데이터를 확인할 수 없습니다.</div>}

@@ -1,0 +1,50 @@
+// 2026-12-03: the attackers screen says, in one line under its title, what its list of attackers is — the attack machines
+// registered for the scenario — and where every other source goes. Words on the screen only: the menu name, the screen's
+// title and the filter's name '공격자' are as they were, and no other screen has such a line.
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createServer} from 'vite';
+import {AI_MENU, ATTACKERS_PATH, MENU, SCREEN_NOTES, screenNote} from '../src/lib/menu.js';
+
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const NOTE = '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동) 기준 · 등록되지 않은 출발지는 기타';
+
+test('the attackers screen has the note, word for word; no other address has one', () => {
+  assert.equal(ATTACKERS_PATH, '/console/attackers');
+  assert.equal(screenNote(ATTACKERS_PATH), NOTE);
+  assert.deepEqual(SCREEN_NOTES, {'/console/attackers': NOTE});
+  for (const [path] of [...MENU, AI_MENU]) if (path !== ATTACKERS_PATH) assert.equal(screenNote(path), '', path);
+  for (const path of ['/console/attackers/', '/console/nowhere', '', 'constructor', 'toString']) assert.equal(screenNote(path), '', path);
+});
+
+test('the names stay: the menu item, the screen\'s title and the filter are 공격자', () => {
+  assert.deepEqual(MENU.find(([path]) => path === ATTACKERS_PATH), ['/console/attackers', '공격자', '공격자']);
+  const filters = read('../src/components/FilterBar.jsx');
+  assert.match(filters, /filters\.attacker && \[`공격자 \$\{labelOf\(lists\.attackers, filters\.attacker\)\}`, \{attacker: ''\}\],/);
+  assert.match(filters, /<label className="field attacker-field">\n\s*공격자\n/);
+});
+
+let server, ConsoleLayout;
+before(async () => {
+  server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
+  ConsoleLayout = (await server.ssrLoadModule('/src/components/ConsoleLayout.jsx')).default;
+});
+after(() => server.close());
+const layout = pathname => renderToStaticMarkup(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname, search: '', onLogout: () => {}}));
+
+test('on the screen: one line at the foot of the title band, under the title row; the title is still 공격자', () => {
+  const page = layout(ATTACKERS_PATH);
+  assert.equal(page.split(`<p class="screen-note">${NOTE}</p>`).length, 2, 'the note is there once');
+  assert.match(page, /<h1>공격자<\/h1><span class="subline">FIVE_EYES · /);
+  assert.match(page, /<\/div><p class="screen-note">[^<]+<\/p><\/div>/, 'after the title row, the last thing in the band');
+  for (const path of ['/console', '/console/detections', '/console/firewall', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {
+    assert.ok(!layout(path).includes('screen-note'), path);
+  }
+  // it reads like the subline above it, and it comes in with the rest of the band (styles/motion.css: every child of the band but the title row)
+  assert.match(read('../src/style.css'), /^\.screen-note \{ margin: 4px 0 0; color: var\(--text-2\); font-size: 12px; \}$/m);
+  assert.match(read('../src/styles/motion.css'), /main\[data-route-motion="enter"\] \.console-head > :not\(\.title-row\) \{ animation: head-in /);
+  assert.match(read('../src/components/ConsoleLayout.jsx'), /\{note && <p className="screen-note">\{note\}<\/p>\}\n\s*<\/div>\n\s*\{mode === 'demo'/);
+});

@@ -20,6 +20,15 @@ export const MENU = [
 // 화면에 보이는 이름은 '탐지 개선 후보'다(2026-12-03, 앞 이름 'AI 후보'). 주소·API·CSV 파일 이름·코드 이름은 그대로 둔다.
 export const AI_MENU = ['/console/ai-candidates', '탐지 개선 후보', '탐지 개선 후보'];
 
+// A line under a screen's title that says what the screen counts (2026-12-03). Only the screens named here have one;
+// the menu name, the title and the filter's name of such a screen are as they were.
+export const ATTACKERS_PATH = '/console/attackers';
+export const SCREEN_NOTES = {
+  [ATTACKERS_PATH]: '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동) 기준 · 등록되지 않은 출발지는 기타',
+};
+/** The note of a screen's address, '' when it has none. */
+export const screenNote = pathname => (Object.hasOwn(SCREEN_NOTES, pathname) ? SCREEN_NOTES[pathname] : '');
+
 export const isCurrent = (pathname, path) => pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
 /** The menu item a console address belongs to (a ticket's detail belongs to 티켓); null when it has none. */
 export const menuKey = (pathname, menu = MENU) => menu.find(([path]) => isCurrent(pathname, path))?.[0] ?? null;
