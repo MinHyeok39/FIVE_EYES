@@ -1,5 +1,4 @@
-import {useEffect, useRef} from 'react';
-import {Activity, Crosshair, Network, Shield, ShieldAlert} from 'lucide-react';
+import {useEffect} from 'react';
 import {Donut, Legend, TrendLines} from '../components/Charts';
 import {EventFlags} from '../components/Badges';
 import CountUp from '../components/CountUp';
@@ -10,7 +9,7 @@ import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
 import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
 import {SEVERITIES, STAGES, STATUSES, socDuration} from '../lib/tickets';
-import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, idsGapNote, num, pct, replyBlockShort, replyBlockTip, sidTerm, stamp, typeColor, NOT_COMPARABLE} from '../lib/format';
+import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
@@ -26,8 +25,12 @@ const VERDICT_NOTE = 'Drop 판정은 Suricata 로그 기준 · Inline IPS 모드
 // 계층 번호는 비는 번호 없이: L1 방화벽, L2 Suricata, L3 Victim 웹(Snort 중지 뒤). 서버의 줄 id(l3_suricata·l4_web_error)는 그대로다.
 const LAYERS = [['L0', '공격 관련 이벤트'], ['L1', 'FW 통과 (포트포워딩)'], ['L2', 'Suricata 탐지 / Drop'], ['L3', 'Victim 웹 4xx·5xx (전체)']];
 const LAYERS_UNIT = '단위: 로그 건수 · 요청 1건에 경보 여러 개';
-// IPS Drop 판정 카드의 보조 문구: '차단 룰(미차단)'은 0건이면 적지 않는다.
-export const verdictSub = (wdrop, alert) => [wdrop > 0 && `차단 룰(미차단) ${num(wdrop)}`, `경보만 ${num(alert)}`].filter(Boolean).join(' · ');
+// IPS 탐지 칸의 판정 구성: Drop 판정과 경보만은 늘 있고, '차단 룰(미차단)'은 0건이면 적지도 그리지도 않는다.
+// 보조 문구는 'Drop 판정 n · 경보만 n', 막대는 같은 순서·같은 비율(Drop 빨강, 경보만 회색).
+export const verdictParts = actions => ['Drop', 'wDrop', 'alert']
+  .map(id => ({id, label: ACTIONS[id][0], count: Number((actions || []).find(a => a.action === id)?.count || 0), color: VERDICT_COLORS[id]}))
+  .filter(part => part.id !== 'wDrop' || part.count > 0);
+export const verdictLine = parts => parts.map(part => `${part.label} ${num(part.count)}`).join(' · ');
 // IPS 판정 분포의 도넛과 범례: '차단 룰(미차단)'은 0건이면 뺀다.
 export const shownVerdicts = actions => (actions || []).filter(a => a.action !== 'wDrop' || a.count > 0);
 const NO_TICKETS = {by_status: {}, soc_by_kind: {}, escalations_waiting: 0, open_critical_high: 0, avg_close_seconds: null};
@@ -54,49 +57,28 @@ const QUALITY_GHOST = <div className="quality"><span>&nbsp;</span></div>;
 const ghostProfiles = attackers => (attackers?.length ? attackers : rows(2, i => ({id: i}))).map(a => (
   {id: a.id, name: a.name || '\u00a0', label: a.label || '', ip: '00.00.00.000', active: false, attack_events: {web: 0, ids: 0}, last_seen: null}));
 
-// KPI cards: while the numbers load a card already has the lines it will have, hidden — the texts last shown, or texts
-// of a usual length the first time — so the row is as tall before the numbers arrive as after.
-const USUAL_DELTA = '직전 기간 대비 +88.8%';
+// 수치 칸(2026-12-03): 아이콘 없이 숫자, 이름, 보조 문구 한 줄. 직전 기간 대비 줄은 두지 않는다. IPS Drop 판정 칸은 IPS 탐지
+// 칸에 합쳤다. 공격 관련 이벤트·FW 차단·티켓 수치는 넣지 않는다. 수가 오기 전에도 칸은 올 때와 같은 줄을 갖는다(보이지 않게).
+// AI 의심 요청·단말 탐지 두 칸은 서버에 그 수를 내는 API가 생기면 KPI_ITEMS에 더한다(줄은 칸 수만큼 나뉜다).
+const VERDICT_TIP = ACTIONS.Drop[2];
 
-export function Kpis({state, excludeSystem}) {
+export function Kpis({state}) {
   const d = state.data, cards = d?.cards;
-  const suricata = d?.suricata_actions || [];
-  const action = id => suricata.find(a => a.action === id)?.count ?? 0;
-  // 공격 관련 이벤트의 IPS는 공격자 출발 경보만 센 값이다: IPS 탐지 카드(모든 경보)와의 차이는 카드 툴팁에 적는다.
-  // FW 차단의 보조 문구는 응답 패킷 차단이 있을 때 그 건수로 시작한다(방화벽 화면과 같은 기준, 차단 수의 일부).
-  const systemSub = excludeSystem ? `제외된 시스템 이벤트 ${num(d?.excluded_system_events)}건` : '시스템 트래픽 포함';
-  const replyBlocks = cards?.fw_block.reply_blocks;
-  const tips = {attack_attempts: idsGapNote(cards?.attack_attempts.ids_sources), fw_block: replyBlockTip(replyBlocks)};
+  const parts = verdictParts(d?.suricata_actions);
   const items = [
-    [Crosshair, 'attack_attempts', '공격 관련 이벤트', cards && `계층별 로그 합계 · FW ${num(cards.attack_attempts.by_layer.fw)} · IPS ${num(cards.attack_attempts.by_layer.ids)}(공격자 출발) · 웹 ${num(cards.attack_attempts.by_layer.web)}`, '계층별 로그 합계 · FW 888 · IPS 888(공격자 출발) · 웹 888'],
-    [Shield, 'ids_detections', 'IPS 탐지', 'Suricata 내부 IPS 경보'],
-    [ShieldAlert, 'ips_drop_verdict', 'IPS Drop 판정', cards && verdictSub(action('wDrop'), action('alert')), '경보만 88'],
-    [Network, 'fw_block', excludeSystem ? 'FW 차단 · 잡음 제외' : 'FW 차단', d && [replyBlockShort(replyBlocks), systemSub].filter(Boolean).join(' · '), excludeSystem ? '제외된 시스템 이벤트 888건' : '시스템 트래픽 포함'],
-    [Activity, 'active_attacker_ips', '활성 공격자 IP', '공격 관련 이벤트 출발지 · 선택 기간'],
+    {key: 'ids_detections', label: 'IPS 탐지', sub: cards && verdictLine(parts), usual: 'Drop 판정 888 · 경보만 88', bar: parts, tip: VERDICT_TIP},
+    {key: 'active_attacker_ips', label: '활성 공격자 IP', sub: '공격 관련 이벤트 출발지 · 선택 기간'},
   ];
-  const shown = useRef({});
-  useEffect(() => {
-    if (cards) shown.current = Object.fromEntries(items.map(([, key, , sub]) => [key, {sub, delta: deltaText(cards[key]).text}]));
-  });
   return (
-    <section className="kpis" aria-label="핵심 지표">
-      {items.map(([Icon, key, label, sub, usual]) => {
-        const delta = deltaText(cards?.[key]);
-        // 활성 공격자 IP는 수가 적어 늘 '직전 기간 비교 불가'가 나온다: 그 줄은 보이지 않게 자리만 둔다(카드 높이는 그대로).
-        const noCompare = key === 'active_attacker_ips' && delta.text === NOT_COMPARABLE;
-        const held = shown.current[key] || {sub: usual, delta: USUAL_DELTA};
-        return (
-          <article className="kpi" key={key} title={[cards?.[key]?.basis, tips[key]].filter(Boolean).join('\n') || undefined}>
-            <span className="kpi-tile"><Icon size={22} strokeWidth={1.5} /></span>
-            <div className="kpi-body">
-              <CountUp as="strong" value={state.error || !cards ? null : Number(cards[key].value || 0)} format={num} />
-              <span>{label}</span>
-              {sub ? <small>{sub}</small> : <small className="kpi-hold" aria-hidden="true">{held.sub}</small>}
-              {cards && !noCompare ? <small className={'delta ' + delta.tone}>{delta.text}</small> : <small className="delta kpi-hold" aria-hidden="true">{held.delta}</small>}
-            </div>
-          </article>
-        );
-      })}
+    <section className="kpis" aria-label="핵심 지표" style={{'--kpi-n': items.length}}>
+      {items.map(({key, label, sub, usual, bar, tip}) => (
+        <article className="kpi" key={key} title={[cards?.[key]?.basis, tip].filter(Boolean).join('\n') || undefined}>
+          <CountUp as="strong" value={state.error || !cards ? null : Number(cards[key].value || 0)} format={num} />
+          <span className="kpi-name">{label}</span>
+          {sub ? <small>{sub}</small> : <small className="kpi-hold" aria-hidden="true">{usual}</small>}
+          {bar && <span className="kpi-bar" aria-hidden="true">{cards && bar.map(part => part.count > 0 && <i key={part.id} style={{flexGrow: part.count, background: part.color}} />)}</span>}
+        </article>
+      ))}
     </section>
   );
 }
@@ -293,7 +275,7 @@ export default function OverviewPage({onDetail}) {
   const events = useData('/api/events', `focus=attack&limit=${LOG_ROWS}&source=all`);
   return (
     <>
-      <Kpis state={kpi} excludeSystem={filters.excludeSystem} />
+      <Kpis state={kpi} />
       <TicketSummary />
       <div className="three-col">
         <div className="col"><Verdicts state={kpi} /><AttackerStatus state={attackers} quality={quality} search={search} /></div>

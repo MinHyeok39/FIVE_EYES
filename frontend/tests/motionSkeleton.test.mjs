@@ -196,26 +196,24 @@ test('the type list ghost never makes its column taller than the map: one row th
 });
 
 // ── KPI cards: the same lines before and after the numbers ────────────────────────────────────────────────────────
+// 12/3 수치 칸 개편: 칸은 IPS 탐지와 활성 공격자 IP 둘이고 줄은 숫자·이름·보조 문구 하나다(앞에는 다섯 칸, 작은 줄 둘).
 const KPI = {cards: Object.fromEntries(['attack_attempts', 'ids_detections', 'ips_drop_verdict', 'fw_block', 'active_attacker_ips'].map((key, i) => [key,
   {value: 100 + i, previous: 50, delta: 50 + i, delta_pct: 12.5, basis: '기준', by_layer: {fw: 1, ids: 2, web: 3}}])),
   suricata_actions: [{action: 'Drop', count: 5}, {action: 'wDrop', count: 2}, {action: 'alert', count: 1}], excluded_system_events: 7};
-const kpis = (state, excludeSystem = true) => renderToStaticMarkup(createElement(Kpis, {state, excludeSystem}));
+const kpis = state => renderToStaticMarkup(createElement(Kpis, {state}));
 const cardsOf = markup => markup.split('<article class="kpi"').slice(1);
 
-test('KPI cards have the same two small lines while loading, after an error and with the numbers — the row never grows', () => {
+test('KPI cards have the same one small line while loading, after an error and with the numbers — the row never grows', () => {
   const loading = cardsOf(kpis({data: null, error: '', loading: true}));
   const failed = cardsOf(kpis({data: null, error: '조회 실패', loading: false}));
   const loaded = cardsOf(kpis({data: KPI, error: '', loading: false}));
-  assert.equal(loading.length, 5);
-  for (const cards of [loading, failed, loaded]) for (const card of cards) assert.equal(count(card, /<small/g), 2);
-  for (const card of [...loading, ...failed]) {
-    assert.match(card, /<strong class="countup">—<\/strong>/);
-    assert.match(card, /<small class="delta kpi-hold" aria-hidden="true">직전 기간 대비 \+88\.8%<\/small>/);
-  }
-  assert.equal(count(loading.join(''), /class="kpi-hold" aria-hidden="true"/g), 3, 'the three lines that depend on the numbers');
-  assert.equal(count(loading.join(''), /<small>(Suricata 내부 IPS 경보|공격 관련 이벤트 출발지 · 선택 기간)<\/small>/g), 2, 'the two fixed lines are shown as before');
+  assert.equal(loading.length, 2);
+  for (const cards of [loading, failed, loaded]) for (const card of cards) assert.equal(count(card, /<small/g), 1);
+  for (const card of [...loading, ...failed]) assert.match(card, /<strong class="countup">—<\/strong>/);
+  assert.equal(count(loading.join(''), /class="kpi-hold" aria-hidden="true"/g), 1, 'the one line that depends on the numbers');
+  assert.match(loading[0], /<small class="kpi-hold" aria-hidden="true">Drop 판정 888 · 경보만 88<\/small><span class="kpi-bar" aria-hidden="true"><\/span>/);
+  assert.match(loading[1], /<small>공격 관련 이벤트 출발지 · 선택 기간<\/small>/);
   assert.ok(!loaded.join('').includes('kpi-hold'), 'nothing is held once the numbers are there');
-  assert.match(loaded[0], /<small>계층별 로그 합계 · FW 1 · IPS 2\(공격자 출발\) · 웹 3<\/small><small class="delta up">직전 기간 대비 \+12\.5%<\/small>/);
-  assert.match(loaded[3], /<small>제외된 시스템 이벤트 7건<\/small>/);
-  assert.match(cardsOf(kpis({data: null, error: ''}, false))[3], /<small class="kpi-hold" aria-hidden="true">시스템 트래픽 포함<\/small>/);
+  assert.match(loaded[0], /<strong class="countup">101<\/strong><span class="kpi-name">IPS 탐지<\/span><small>Drop 판정 5 · 차단 룰\(미차단\) 2 · 경보만 1<\/small>/);
+  assert.match(loaded[1], /<strong class="countup">104<\/strong><span class="kpi-name">활성 공격자 IP<\/span>/);
 });

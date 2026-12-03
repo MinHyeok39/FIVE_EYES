@@ -5,7 +5,7 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {RULE_NAME_MISSING, clock, display, idsGapNote, names, replyBlockShort, replyBlockTip, ruleName, ruleTip} from '../src/lib/format.js';
+import {RULE_NAME_MISSING, clock, display, names, ruleName, ruleTip} from '../src/lib/format.js';
 import {FIREWALL_PATH, MENU, screenNote} from '../src/lib/menu.js';
 import {CANDIDATE_NOTE} from '../src/lib/ml.js';
 import {certMissingText} from '../src/lib/tickets.js';
@@ -24,49 +24,13 @@ const layout = pathname => renderToStaticMarkup(createElement(ConsoleLayout, {au
 after(() => server.close());
 
 // ── 2. 메인 KPI ────────────────────────────────────────────────────────────────────────────────────────────────────
-const card = (value, extra = {}) => ({value, previous: 50, delta: value - 50, delta_pct: 10, basis: '기준', ...extra});
-const kpiData = (attack = {}, block = {}) => ({
-  cards: {
-    attack_attempts: card(1657, {by_layer: {fw: 690, ids: 745, web: 222}, ...attack}), ids_detections: card(763), ips_drop_verdict: card(694),
-    fw_block: card(2104, block), active_attacker_ips: card(2),
-  },
-  suricata_actions: [{action: 'Drop', count: 694}, {action: 'wDrop', count: 0}, {action: 'alert', count: 69}], excluded_system_events: 1402,
-});
-const kpis = (data, excludeSystem = true) => renderToStaticMarkup(createElement(overview.Kpis, {state: {data, error: '', loading: false}, excludeSystem}));
-const cardsOf = markup => markup.split('<article class="kpi"').slice(1);
-
-test('2: the gap between the attack card\'s IPS part and the IPS card is one tooltip line', () => {
-  assert.equal(idsGapNote({total: 763, attacker: 745, nat_unknown: 0, victim: 18, other: 0}),
-    'IPS 745건은 공격자 출발 경보만 센 값. IPS 탐지 카드 763건과의 차이 18건: 출발지 불명(NAT) 0 · Victim 응답 18');
-  assert.equal(idsGapNote({total: 1770, attacker: 1745, nat_unknown: 4, victim: 18, other: 3}),
-    'IPS 1,745건은 공격자 출발 경보만 센 값. IPS 탐지 카드 1,770건과의 차이 25건: 출발지 불명(NAT) 4 · Victim 응답 18 · 기타 출발지 3');
-  assert.equal(idsGapNote(undefined), '');
-});
-
-test('2: the attack card marks its IPS part "공격자 출발" and keeps the gap in its tooltip', () => {
-  const [attack] = cardsOf(kpis(kpiData({ids_sources: {total: 763, attacker: 745, nat_unknown: 0, victim: 18, other: 0}})));
-  assert.match(attack, /<small>계층별 로그 합계 · FW 690 · IPS 745\(공격자 출발\) · 웹 222<\/small>/);
-  assert.match(attack, /^ title="기준\nIPS 745건은 공격자 출발 경보만 센 값\. IPS 탐지 카드 763건과의 차이 18건: 출발지 불명\(NAT\) 0 · Victim 응답 18"/);
-  // 앞 버전 서버(ids_sources 없음)의 응답: 표시는 그대로 붙고 툴팁은 기준 문구뿐이다.
-  const [old] = cardsOf(kpis(kpiData()));
-  assert.match(old, /^ title="기준">/);
-  assert.match(old, /IPS 745\(공격자 출발\)/);
-});
-
-test('2: the FW block card says how many of its blocks are blocked replies, in the firewall screen\'s words', () => {
-  assert.equal(replyBlockShort(156), '이 중 응답 패킷 차단 156건');
-  assert.equal(replyBlockTip(1156), '이 중 응답 패킷 차단 1,156건: 상태 없는 응답이며 공격 요청 차단이 아님(방화벽 화면과 같은 기준)');
-  for (const none of [0, undefined, null]) assert.equal(replyBlockShort(none) + replyBlockTip(none), '');
-  const withReplies = cardsOf(kpis(kpiData({}, {reply_blocks: 156})))[3];
-  assert.match(withReplies, /<small>이 중 응답 패킷 차단 156건 · 제외된 시스템 이벤트 1,402건<\/small>/);
-  assert.match(withReplies, /^ title="기준\n이 중 응답 패킷 차단 156건: 상태 없는 응답이며 공격 요청 차단이 아님\(방화벽 화면과 같은 기준\)"/);
-  assert.match(cardsOf(kpis(kpiData({}, {reply_blocks: 156}), false))[3], /<small>이 중 응답 패킷 차단 156건 · 시스템 트래픽 포함<\/small>/);
-  // 응답 패킷 차단이 없으면(0건, 또는 앞 버전 서버) 문구는 앞과 같다.
-  for (const block of [{reply_blocks: 0}, {}]) {
-    const plain = cardsOf(kpis(kpiData({}, block)))[3];
-    assert.match(plain, /<small>제외된 시스템 이벤트 1,402건<\/small>/);
-    assert.match(plain, /^ title="기준">/);
-  }
+// 12/3 저녁 수치 칸 개편으로 공격 관련 이벤트 칸과 FW 차단 칸이 Dashboard에서 빠졌다. 그 두 칸의 문구·툴팁 시험 셋
+// (idsGapNote, '(공격자 출발)' 표시, '이 중 응답 패킷 차단 N건')은 화면에 그 문구가 없으므로 함께 뺐다. 서버가 내는 값
+// (cards.attack_attempts.ids_sources, cards.fw_block.reply_blocks)과 그 시험(backend/tests/test_screen_review.py)은 그대로다.
+test('2: the words of the two cards that left the dashboard are gone from the screen code', () => {
+  const format = read('../src/lib/format.js'), page = read('../src/pages/OverviewPage.jsx');
+  for (const gone of ['idsGapNote', 'replyBlockShort', 'replyBlockTip', '(공격자 출발)']) assert.ok(!format.includes(gone) && !page.includes(gone), gone);
+  assert.ok(format.includes('export const replyBlockNote'), 'the firewall screen keeps its own line');
 });
 
 // ── 3. 방화벽 화면 ─────────────────────────────────────────────────────────────────────────────────────────────────

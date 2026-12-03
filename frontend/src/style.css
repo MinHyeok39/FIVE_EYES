@@ -83,14 +83,15 @@ main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0
 .notice { border-color: var(--sep); color: var(--text-2); }
 
 /* KPI */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-.kpi { display: flex; align-items: flex-start; gap: 16px; padding: 18px 20px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-bg); }
-.kpi-tile { flex: 0 0 52px; display: grid; place-items: center; width: 52px; height: 52px; border: 1px solid var(--sep); border-radius: var(--radius); color: var(--text-2); }
-.kpi-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* 수치 칸(2026-12-03): 아이콘 없이 숫자, 이름, 보조 문구 한 줄. 칸 수(--kpi-n)만큼 한 줄을 똑같이 나눈다.
+   IPS 탐지 칸 아래의 가는 막대는 판정 비율이다(.kpi-bar: Drop 빨강, 경보만 회색). */
+.kpis { display: grid; grid-template-columns: repeat(var(--kpi-n, 4), minmax(0, 1fr)); gap: 10px; }
+.kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-bg); }
 .kpi strong { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.kpi-body > span { font-size: 13px; color: var(--text-1); }
-.kpi small { font-size: 11px; color: var(--text-2); word-break: keep-all; }
-.kpi-detail { display: block; margin-top: 4px; line-height: 1.5; }
+.kpi-name { font-size: 13px; color: var(--text-1); }
+.kpi small { overflow: hidden; color: var(--text-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.kpi-bar { display: flex; height: 4px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: var(--track); }
+.kpi-bar i { display: block; min-width: 2px; }
 
 /* Panels */
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-bg); }
@@ -201,10 +202,6 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .empty.small { padding: 6px 0; text-align: left; font-size: 12px; }
 .sub-title { margin: 14px 0 6px; color: var(--text-2); font-size: 12px; font-weight: 500; }
 
-.kpis { grid-template-columns: repeat(auto-fit, minmax(212px, 1fr)); }
-.kpi { align-items: center; }
-.delta { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.delta.up { color: var(--danger); }
 
 .three-col { display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; gap: 14px; align-items: stretch; }
 .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }

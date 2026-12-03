@@ -28,23 +28,24 @@ test('the action that only raised an alert reads "경보만", and the Drop note 
   assert.ok(!source.includes('Inline 차단 여부 확인 전') && !read('../src/lib/format.js').includes('Inline 설정 확인 필요'));
 });
 
-test('"차단 룰(미차단)" is left out of the KPI line and of the verdict legend while it is 0, and shown as soon as it is not', () => {
-  assert.equal(page.verdictSub(0, 69), '경보만 69');
-  assert.equal(page.verdictSub(3, 69), '차단 룰(미차단) 3 · 경보만 69');
-  const three = [{action: 'Drop', count: 5}, {action: 'wDrop', count: 0}, {action: 'alert', count: 0}];
-  assert.deepEqual(page.shownVerdicts(three).map(a => a.action), ['Drop', 'alert']);          // 0건이어도 경보만은 남는다
-  assert.deepEqual(page.shownVerdicts([{action: 'wDrop', count: 2}]).map(a => a.action), ['wDrop']);
-  assert.deepEqual(page.shownVerdicts(undefined), []);
-  const hidden = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69)), excludeSystem: true}));
-  assert.match(hidden, /<small>경보만 69<\/small>/);
+test('"차단 룰(미차단)" is left out of the IPS card\'s line and bar while it is 0, and shown as soon as it is not', () => {
+  // 12/3 수치 칸 개편: IPS Drop 판정 칸은 IPS 탐지 칸에 합쳐졌다(앞에는 verdictSub가 '경보만 69'만 적었다).
+  const line = actions => page.verdictLine(page.verdictParts(actions));
+  assert.equal(line(kpi(0, 69).suricata_actions), 'Drop 판정 694 · 경보만 69');
+  assert.equal(line(kpi(3, 69).suricata_actions), 'Drop 판정 694 · 차단 룰(미차단) 3 · 경보만 69');
+  assert.equal(line(undefined), 'Drop 판정 0 · 경보만 0');          // 0건이어도 Drop 판정과 경보만은 남는다
+  assert.deepEqual(page.verdictParts(kpi(0, 69).suricata_actions).map(part => part.id), ['Drop', 'alert']);
+  const hidden = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69))}));
+  assert.match(hidden, /<small>Drop 판정 694 · 경보만 69<\/small>/);
   assert.doesNotMatch(hidden, /차단 룰/);
-  assert.match(renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(2, 69)), excludeSystem: true})), /<small>차단 룰\(미차단\) 2 · 경보만 69<\/small>/);
+  assert.match(renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(2, 69))})), /<small>Drop 판정 694 · 차단 룰\(미차단\) 2 · 경보만 69<\/small>/);
 });
 
-test('KPI cards: 공격 관련 이벤트 with the layer sum line, IPS 탐지', () => {
-  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69)), excludeSystem: true}));
-  assert.match(cards, /<small>계층별 로그 합계 · FW 690 · IPS 745\(공격자 출발\) · 웹 222<\/small>/);
-  for (const title of ['공격 관련 이벤트', 'IPS 탐지', 'IPS Drop 판정', '활성 공격자 IP']) assert.ok(cards.includes(title), title);
+test('KPI cards: IPS 탐지 with its verdict line, 활성 공격자 IP; no 공격 관련 이벤트, FW 차단 or IPS Drop 판정 card', () => {
+  // 12/3 수치 칸 개편: 앞에는 다섯 칸이었고 첫 칸이 '계층별 로그 합계 · FW 690 · IPS 745(공격자 출발) · 웹 222'였다.
+  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69))}));
+  for (const title of ['IPS 탐지', '활성 공격자 IP']) assert.ok(cards.includes(`<span class="kpi-name">${title}</span>`), title);
+  for (const gone of ['공격 관련 이벤트</span>', 'IPS Drop 판정', 'FW 차단', '계층별 로그 합계']) assert.ok(!cards.includes(gone), gone);
   assert.match(cards, /<small>공격 관련 이벤트 출발지 · 선택 기간<\/small>/);
   assert.doesNotMatch(cards, /공격 시도|IDS/);
 });
@@ -76,16 +77,18 @@ test('the last-search time is a full date and time in KST', async () => {
   assert.ok(read('../src/components/ConsoleLayout.jsx').includes("'마지막 검색 ' + fullStamp(lastSearch)"));
 });
 
-test('the active attacker IP card does not show "직전 기간 비교 불가"; the other cards still do, and the card keeps its two lines', () => {
+test('no card has a "직전 기간 대비" line: a number, a name and one small line each', () => {
+  // 12/3 수치 칸 개편: 앞에는 네 칸에 '직전 기간 비교 불가'가 있었고 활성 공격자 IP 칸만 그 줄을 숨겼다.
   const data = kpi(0, 69);
   for (const key of Object.keys(data.cards)) data.cards[key] = {...data.cards[key], previous: 2, delta: 0, delta_pct: 0};
-  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(data), excludeSystem: true})).split('<article class="kpi"').slice(1);
-  assert.equal(cards.length, 5);
-  assert.match(cards[4], /활성 공격자 IP/);
-  assert.match(cards[4], /<small class="delta kpi-hold" aria-hidden="true">/);                 // 자리는 두고 보이지 않게
-  assert.doesNotMatch(cards[4].replace(/<small class="delta kpi-hold"[^>]*>[^<]*<\/small>/, ''), /비교 불가/);
-  for (const card of cards.slice(0, 4)) assert.match(card, /<small class="delta ">직전 기간 비교 불가<\/small>/);
-  for (const card of cards) assert.equal((card.match(/<small/g) || []).length, 2);
+  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(data)})).split('<article class="kpi"').slice(1);
+  assert.equal(cards.length, 2);
+  assert.match(cards[1], /활성 공격자 IP/);
+  for (const card of cards) {
+    assert.doesNotMatch(card, /직전 기간|비교 불가|class="delta/);
+    assert.equal((card.match(/<small/g) || []).length, 1);
+    assert.doesNotMatch(card, /<svg/);
+  }
 });
 
 test('path map caption, trend subtitle, the web row service and the excluded sourcetype line', async () => {
@@ -131,7 +134,7 @@ test('the AI notes and the ticket summary line say IPS; "Snort 경계 IDS" stays
   assert.equal(ENGINES.snort[0], 'Snort 경계 IDS');
 });
 
-test('the layer heading keeps its title on one line and lets the unit note drop below it; KPI notes break between words', () => {
+test('the layer heading keeps its title on one line and lets the unit note drop below it; a KPI note is one line', () => {
   const css = read('../src/style.css');
   const rule = selector => css.split('\n').filter(line => line.startsWith(selector + ' {'));
   const head = rule('.inner-head');
@@ -139,9 +142,11 @@ test('the layer heading keeps its title on one line and lets the unit note drop 
   assert.match(head[0], /display: flex;/);
   assert.match(head[0], /flex-wrap: wrap;/);
   assert.deepEqual(rule('.inner-head > b'), ['.inner-head > b { flex: none; white-space: nowrap; }']);
+  // 12/3 수치 칸 개편: 보조 문구는 한 줄이다(앞에는 낱말 사이에서 줄을 바꿨다: word-break: keep-all).
   const small = rule('.kpi small');
   assert.equal(small.length, 1);
-  assert.match(small[0], /word-break: keep-all;/);
+  assert.match(small[0], /white-space: nowrap;/);
+  assert.match(small[0], /text-overflow: ellipsis;/);
   assert.ok(read('../src/pages/OverviewPage.jsx').includes('<div className="inner-head"><b>계층별 도달</b><span className="muted" title={layersNote}>{LAYERS_UNIT}</span></div>'));
 });
 

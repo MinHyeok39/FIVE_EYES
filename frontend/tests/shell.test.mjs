@@ -245,10 +245,10 @@ test('the page beside the rail is 52px narrower, so the console\'s layout widths
   assert.match(css, /@media \(max-width: 1491px\) \{ \.ticket-table \.col-attack \{ display: none; \} \}/);
 });
 
-test('five KPI cards stay in one row at a 1280px window with a scrollbar', () => {
+test('the KPI cards share one row equally, however many there are', () => {
+  // 12/3 수치 칸 개편: 앞에는 다섯 칸이 최소 212px씩(auto-fit) 한 줄에 들어가는지를 보았다. 이제 칸 수만큼 줄을 똑같이 나눈다.
   const css = read('../src/style.css');
-  assert.match(css, /\.kpis \{ grid-template-columns: repeat\(auto-fit, minmax\(212px, 1fr\)\); \}/);
-  const page = 1280 - 15 - (56 + 2 * 12) - 28;   // window, scrollbar, rail with its edges, right gutter
-  assert.ok(5 * 212 + 4 * 14 <= page, `five cards and four gaps need ${5 * 212 + 4 * 14}px of ${page}px`);
-  assert.ok(5 * 220 + 4 * 14 > page - 2, 'at the old 220px they had 1px to spare');
+  assert.match(css, /^\.kpis \{ display: grid; grid-template-columns: repeat\(var\(--kpi-n, 4\), minmax\(0, 1fr\)\); gap: 10px; \}$/m);
+  assert.ok(!css.includes('auto-fit, minmax(212px'));
+  assert.match(read('../src/pages/OverviewPage.jsx'), /<section className="kpis" aria-label="핵심 지표" style=\{\{'--kpi-n': items\.length\}\}>/);
 });
