@@ -118,6 +118,7 @@ anomaly_periods:
     text: "11/11 16시~11/12 16:16 FW1 무차별 모드로 DMZ 내부 트래픽이 섞임(STREAM 경보·FW1 차단 증가)"
 
 # Firewall events hidden by default. Keys in one rule are ANDed. Attacker addresses are always exempt.
+# A rule with method or path reads web requests instead of firewall events (2026-12-03); it may only add src.
 system_traffic:
   - { id: ipv6_multicast_linklocal, label: IPv6 멀티캐스트·링크로컬, any: [ff02::/16, fe80::/10] }
   - { id: ipv4_multicast, label: IPv4 멀티캐스트, dst: [224.0.0.0/4] }
@@ -141,6 +142,10 @@ system_traffic:
   # NetBIOS name and datagram broadcasts, to a lab subnet's broadcast address or the limited broadcast. 137 or 138 sent to one host
   # (the Victim, the WAN address) is not a broadcast and stays visible. 6 blocks from 10.10.10.1 in the same 7d.
   - { id: netbios_broadcast, label: NetBIOS 브로드캐스트, dport: [137, 138], proto: [udp], dst: [10.10.10.255/32, 192.168.10.255/32, 192.168.20.255/32, 192.168.30.255/32, 192.168.40.255/32, 255.255.255.255/32] }
+  # The web server's requests to itself: "OPTIONS *" from the Victim's loopback address, the shape of Apache's internal dummy
+  # connection (the user agent was not read). 160 of 1,322 web requests in 7d (window ending 2026-12-03 16:31 KST), every one from
+  # 127.0.0.1 with status 200. OPTIONS * from any other source stays visible.
+  - { id: victim_self_options, label: Victim 자신의 OPTIONS * 요청(루프백), method: [OPTIONS], path: ["*"], src: [127.0.0.1/32, "::1/128"] }
 
 # First match wins, so the order matters.
 threat_types:

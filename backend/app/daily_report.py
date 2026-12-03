@@ -672,6 +672,12 @@ def reply_block_definition():
             '차단 출발지 표에는 "응답 패킷 차단 · 상대 …"로 표시')
 
 
+def web_left_out_text():
+    """Which web requests the report's counts leave out as system traffic (rules.yaml system_traffic rules with method or path)."""
+    labels_ = [rule.label for rule in RULES.system_traffic if rule.web]
+    return f'. 시스템 트래픽 규칙에 맞는 요청({", ".join(labels_)})은 대시보드와 같이 뺀다' if labels_ else ''
+
+
 def definitions(wait_minutes, period):
     minimum = RULES.daily_report.compare_min_count
     rules = RULES.daily_report
@@ -688,7 +694,7 @@ def definitions(wait_minutes, period):
         ['IPS 경보', analytics.KPI_BASIS['ids_detections']],
         ['IPS 경보 — Suricata·Snort', f'Suricata: {basis["suricata"]}. Snort: {basis["snort"]}'],
         ['Suricata Drop 판정', analytics.KPI_BASIS['ips_drop_verdict']],
-        ['웹 요청', 'Victim Apache 접근 로그(sourcetype access_combined) 건수. 상태 코드와 무관'],
+        ['웹 요청', 'Victim Apache 접근 로그(sourcetype access_combined) 건수. 상태 코드와 무관' + web_left_out_text()],
         ['웹 4xx·5xx', next(l['basis'] for l in analytics.funnel([], FILTERS)['layers'] if l['id'] == 'l4_web_error')],
         [OUTSIDE_TEXT, '출발지·목적지 어느 쪽도 Victim(192.168.20.10)·pfSense WAN(10.10.10.128)이 아닌 IPS 경보. 시그니처 Top 5에서 빼고 건수를 표 아래에 적는다. IPS 경보 합계에는 대시보드와 같이 들어간다'],
         [REPLY_BLOCK_TEXT, reply_block_definition()],

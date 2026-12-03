@@ -84,7 +84,8 @@ def _case(pairs, default=None):
     return 'case(' + ','.join(parts) + ')'
 
 def _system_rule_spl():
-    pairs = []
+    """SPL side of settings_rules.system_rule_of (firewall events) and web_system_rule_of (web requests: a rule with method or path)."""
+    pairs, web_pairs = [], []
     for rule in RULES.system_traffic:
         tests = []
         if rule.src:
@@ -103,10 +104,18 @@ def _system_rule_spl():
             tests.append(_any_value('fw_direction', rule.dir))
         if rule.action:
             tests.append(_any_value('n_action', rule.action))
-        pairs.append((' AND '.join(tests), _q(rule.id)))
+        if rule.method:
+            tests.append(_any_value('http_method', rule.method))
+        if rule.path:
+            tests.append(_any_value('http_path', rule.path))
+        (web_pairs if rule.web else pairs).append((' AND '.join(tests), _q(rule.id)))
     ips = all_attacker_ips()
     exempt = _any_value('n_src', ips) + ' OR ' + _any_value('n_dst', ips)
-    return f'if(index="fiveeyes_fw" AND NOT ({exempt}),{_case(pairs)},null())'
+    if not web_pairs:
+        return f'if(index="fiveeyes_fw" AND NOT ({exempt}),{_case(pairs)},null())'
+    # A web request's destination is always the Victim, so only its source is checked against the attacker addresses.
+    return (f'case(index="fiveeyes_fw" AND NOT ({exempt}),{_case(pairs)},'
+            f'index="fiveeyes_web" AND NOT {_any_value("n_src", ips)},{_case(web_pairs)})')
 
 def _attacker_spl(field='n_src'):
     pairs = []
@@ -221,7 +230,8 @@ CUBES = {
     'ids_ts': dict(base=PARSED_IDS, by='bucket threat_type severity engine n_action attacker_id n_src n_iface candidate', bucketed=True),
     'sid_table': dict(base=PARSED_IDS, by='engine n_iface gid sid signature threat_type severity n_action attacker_id n_src fp candidate ids_scope ids_peer ids_peer_id'),
     'fw_cube': dict(base=PARSED_FW, by='n_iface n_action system_rule n_src src_class attacker_id n_dport n_proto fw_tracker fw_scope fw_peer fw_peer_id'),
-    'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type'),
+    # system_rule: the web screen leaves out web requests that match a system-traffic rule, like every other count (2026-12-03).
+    'web_cube': dict(base=PARSED_WEB, by='http_status http_method http_path n_src attacker_id status_class engine n_iface n_action threat_type system_rule'),
     'attacker_profile': dict(base=PARSED_FULL, by='attacker_id n_src index engine gid sid signature threat_type n_action',
                              where='src_class="attacker"', python=lambda r: r.get('src_class') == 'attacker'),
     # engine is in the key so the dashboard can leave Snort out in Python (P7-2, Snort stopped: rules.yaml snort_stopped).

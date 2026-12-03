@@ -16,6 +16,10 @@ ID_RE = re.compile(r'^[a-z][a-z0-9_-]*$')
 INDEX_RE = re.compile(r'^[a-z][a-z0-9_]*$')
 IP_LIKE = re.compile(r'^[0-9a-fA-F:.]+$')
 SOURCETYPE_RE = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_:.-]{0,63}$')
+METHOD_RE = re.compile(r'^[A-Z]{1,16}$')
+WEB_PATH_MAX = 200
+# What a system-traffic rule on web requests (one with method or path) may not use: a web line has none of these.
+FW_ONLY_KEYS = ('dst', 'any', 'dst_not', 'dport', 'proto', 'dir', 'action')
 TRACKER_RE = re.compile(r'^\d{1,20}$')
 RULE_NAME_MAX = 80
 FILTERLOG = re.compile(r'filterlog(?:\[\d+\])?:\s*([^\r\n\x00]*)')
@@ -56,6 +60,13 @@ class SystemRule:
     proto: tuple = ()
     dir: tuple = ()
     action: tuple = ()
+    method: tuple = ()  # web requests: the request line's method, e.g. ('OPTIONS',)
+    path: tuple = ()    # web requests: the request line's path, whole, e.g. ('*',)
+
+    @property
+    def web(self):
+        """A rule on web requests (method, path) and not on firewall events."""
+        return bool(self.method or self.path)
 
 
 @dataclass(frozen=True)
@@ -226,8 +237,14 @@ def _system_rule(raw):
     words = tuple(str(p).lower() for p in raw.get('proto') or ()) , tuple(str(d).lower() for d in raw.get('dir') or ()), tuple(str(a).lower() for a in raw.get('action') or ())
     if not all(w.isalpha() for group in words for w in group):
         raise ConfigError(f'invalid proto, dir or action in system rule {raw["id"]}')
+    methods, paths = tuple(str(m) for m in raw.get('method') or ()), tuple(str(p) for p in raw.get('path') or ())
+    if methods or paths:
+        if not all(METHOD_RE.match(m) for m in methods) or not all(p and len(p) <= WEB_PATH_MAX and not any(c.isspace() for c in p) for p in paths):
+            raise ConfigError(f'invalid method or path in system rule {raw["id"]}')
+        if any(raw.get(key) for key in FW_ONLY_KEYS):
+            raise ConfigError(f'system rule {raw["id"]} reads web requests (method, path): it may only add src')
     return SystemRule(raw['id'], str(raw['label']), _cidrs(raw.get('src') or ()), _cidrs(raw.get('dst') or ()),
-                      _cidrs(raw.get('any') or ()), _cidrs(raw.get('dst_not') or ()), ports, words[0], words[1], words[2])
+                      _cidrs(raw.get('any') or ()), _cidrs(raw.get('dst_not') or ()), ports, words[0], words[1], words[2], methods, paths)
 
 
 def _threat_type(raw):
@@ -501,6 +518,8 @@ def system_rule_of(src, dst, dport, proto, direction, action=None):
     if src in attackers or dst in attackers:
         return None
     for rule in RULES.system_traffic:
+        if rule.web:
+            continue
         if rule.src and not _in_any(src, rule.src):
             continue
         if rule.dst and not _in_any(dst, rule.dst):
@@ -516,6 +535,23 @@ def system_rule_of(src, dst, dport, proto, direction, action=None):
         if rule.dir and direction not in rule.dir:
             continue
         if rule.action and action not in rule.action:
+            continue
+        return rule.id
+    return None
+
+
+def web_system_rule_of(src, method, path):
+    """Id of the first matching system-traffic rule on a web request (a rule with method or path). Never for an attacker address."""
+    if src in all_attacker_ips():
+        return None
+    for rule in RULES.system_traffic:
+        if not rule.web:
+            continue
+        if rule.src and not _in_any(src, rule.src):
+            continue
+        if rule.method and method not in rule.method:
+            continue
+        if rule.path and path not in rule.path:
             continue
         return rule.id
     return None
@@ -584,6 +620,7 @@ def normalize(row):
     elif index == 'fiveeyes_web':
         first = (row.get('_raw') or '').split(' ', 1)[0]
         src, dst = first or None, RULES.victim
+        rule = web_system_rule_of(src, row.get('http_method'), row.get('http_path'))
         parsed = 1 if row.get('http_status') else 0
     attacker_id, src_class = classify_source(src, epoch)
     scope = ids_scope_of(src, dst, sport, row.get('signature'), attacker_id) if index == 'fiveeyes_ids' else None

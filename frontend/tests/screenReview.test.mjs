@@ -5,7 +5,7 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {RULE_NAME_MISSING, idsGapNote, replyBlockShort, replyBlockTip, ruleName} from '../src/lib/format.js';
+import {RULE_NAME_MISSING, display, idsGapNote, replyBlockShort, replyBlockTip, ruleName} from '../src/lib/format.js';
 import {FIREWALL_PATH, MENU, screenNote} from '../src/lib/menu.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -83,4 +83,12 @@ test('3: the port ranking says that blocked replies are left out; a rule without
   assert.equal(RULE_NAME_MISSING, '이름 미등록');
   assert.equal(ruleName('WAN 기본 차단'), 'WAN 기본 차단');
   for (const none of [undefined, null, '']) assert.equal(ruleName(none), '이름 미등록');
+});
+
+// ── 4. 웹 화면 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+test('4: a request line that was only a line break reads "빈 요청줄" in the method columns; other values are as they were', () => {
+  assert.equal(display('\\n'), '빈 요청줄');          // 접근 로그의 값은 역슬래시와 n 두 글자다
+  assert.equal(display('\n'), '\n');                  // 진짜 줄바꿈 문자는 아니다
+  assert.deepEqual(['GET', 'OPTIONS', '-', 'unknown', 'unparsed', '404'].map(display), ['GET', 'OPTIONS', '미파싱', '미상', '미파싱', '404']);
+  assert.match(read('../src/pages/WebPage.jsx'), /\{d\.methods\.map\(m => <th key=\{m\} className="right">\{display\(m\)\}<\/th>\)\}/);
 });

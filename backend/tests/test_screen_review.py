@@ -4,10 +4,10 @@ import dataclasses
 import pytest
 import yaml
 
-from app import analytics, settings_rules
-from app.queries import Filters, group_rows
-from app.settings_rules import RULES, ConfigError, load_rules
-from test_daily_report import ARTEX, KALI, START, VICTIM, WINDOWS, ids
+from app import analytics, queries, settings_rules
+from app.queries import CUBES, NORMALIZE, Filters, cube_query, event_query, group_rows
+from app.settings_rules import RULES, ConfigError, load_rules, normalize, system_rule_of, web_system_rule_of
+from test_daily_report import ARTEX, KALI, START, VICTIM, WINDOWS, build, by_id, cells, ids
 from test_reply_blocks import ESTIMATES, OUTSIDE, day_events
 
 NAT = RULES.nat_unknown_ips[0]
@@ -91,3 +91,99 @@ def test_rule_names_are_read_and_checked(tmp_path):
 def test_bad_rule_names_are_refused(tmp_path, names):
     with pytest.raises(ConfigError):
         load_rules(with_rules(tmp_path, lambda d: d.update(firewall_rule_names=names)))
+
+
+# ── 4. 웹 화면 ──────────────────────────────────────────────────────────────────────────────────────────────────────
+LOOPBACK, WEB_RULE = '127.0.0.1', 'victim_self_options'
+
+
+def request(t, src, method='GET', path='/', status='200'):
+    return normalize(dict(index='fiveeyes_web', _time=str(t), sourcetype='access_combined', http_status=status, http_method=method, http_path=path,
+                          _raw=f'{src} - - [07/Nov/2026:10:00:00 +0900] "{method} {path} HTTP/1.0" {status} 1'))
+
+
+def web_day():
+    """루프백의 OPTIONS * 5건, Artex 요청 3건(OPTIONS * 1건 포함), 시연 브라우저 요청 2건."""
+    events = [request(START + i, LOOPBACK, 'OPTIONS', '*') for i in range(5)]
+    events += [request(START + 10, ARTEX, 'OPTIONS', '*'), request(START + 11, ARTEX, 'GET', '/login.php'), request(START + 12, ARTEX, 'GET', '/x', '404')]
+    events += [request(START + 20 + i, WINDOWS) for i in range(2)]
+    return events
+
+
+@pytest.mark.parametrize('src,method,path,rule', [
+    (LOOPBACK, 'OPTIONS', '*', WEB_RULE), ('::1', 'OPTIONS', '*', WEB_RULE),
+    (LOOPBACK, 'GET', '*', None), (LOOPBACK, 'OPTIONS', '/', None), (LOOPBACK, 'OPTIONS', '/*', None), (LOOPBACK, None, None, None),
+    (ARTEX, 'OPTIONS', '*', None), (KALI, 'OPTIONS', '*', None), (NAT, 'OPTIONS', '*', None), (WINDOWS, 'OPTIONS', '*', None),
+    (VICTIM, 'OPTIONS', '*', None), (OUTSIDE, 'OPTIONS', '*', None), (None, 'OPTIONS', '*', None),
+])
+def test_only_the_victims_own_options_star_is_system_traffic(src, method, path, rule):
+    assert web_system_rule_of(src, method, path) == rule
+    assert normalize(dict(index='fiveeyes_web', _time=str(START), sourcetype='access_combined', http_status='200', http_method=method, http_path=path,
+                          _raw=f'{src or ""} - - "x" 200'))['system_rule'] == rule
+
+
+def test_a_web_rule_never_hides_a_firewall_event_and_a_firewall_rule_never_a_web_request():
+    assert system_rule_of(LOOPBACK, LOOPBACK, None, None, 'in') is None
+    assert all(web_system_rule_of(src, 'GET', '/') is None for src in (LOOPBACK, VICTIM, WINDOWS))
+    web_rules = [r for r in RULES.system_traffic if r.web]
+    assert [(r.id, r.method, r.path, r.src) for r in web_rules] == [(WEB_RULE, ('OPTIONS',), ('*',), ('127.0.0.1/32', '::1/128'))]
+    assert RULES.system_traffic[-1].id == WEB_RULE, 'added last: the firewall rules keep their order'
+
+
+def test_the_search_side_has_the_same_rule():
+    spl = queries._system_rule_spl()
+    assert spl.startswith('case(index="fiveeyes_fw" AND NOT (')
+    assert spl.endswith(',index="fiveeyes_web" AND NOT (' + ' OR '.join(f'n_src="{ip}"' for ip in settings_rules.all_attacker_ips()) + '),'
+                        'case((cidrmatch("127.0.0.1/32",n_src) OR cidrmatch("::1/128",n_src)) AND (http_method="OPTIONS") AND (http_path="*"),"victim_self_options"))')
+    assert spl in NORMALIZE
+    # 웹 집계가 system_rule로 묶이므로 웹 화면에서도 '시스템 트래픽 제외'가 듣는다. 이벤트 탐색의 필터도 같은 값을 읽는다.
+    assert CUBES['web_cube']['by'].split()[-1] == 'system_rule' and 'by http_status http_method http_path' in cube_query('web_cube')
+    assert 'isnull(system_rule)' in event_query('fiveeyes_web', '', 50, 0, Filters(exclude_system=True))
+
+
+def test_without_a_web_rule_the_search_is_what_it_was(monkeypatch):
+    plain = dataclasses.replace(RULES, system_traffic=tuple(r for r in RULES.system_traffic if not r.web))
+    monkeypatch.setattr(queries, 'RULES', plain)
+    spl = queries._system_rule_spl()
+    assert spl.startswith('if(index="fiveeyes_fw" AND NOT (') and spl.endswith(',null())') and 'fiveeyes_web' not in spl
+
+
+def test_the_web_screen_and_every_count_leave_them_out_by_default():
+    events = web_day()
+    cube, web_rows = group_rows('cube', events), group_rows('web_cube', events)
+    on, off = Filters(exclude_system=True), Filters()
+    shown, everything = analytics.web(web_rows, on), analytics.web(web_rows, off)
+    assert (shown['total'], everything['total']) == (5, 10)
+    assert {r['status']: r['counts'] for r in shown['status_method']} == {'200': {'GET': 3, 'OPTIONS': 1}, '404': {'GET': 1, 'OPTIONS': 0}}
+    assert next(r for r in everything['status_method'] if r['status'] == '200')['counts'] == {'GET': 3, 'OPTIONS': 6}
+    assert {r['label']: r['total'] for r in shown['by_attacker']} == {'Artex': 3, '기타': 2}
+    kpi_on, kpi_off = analytics.kpi(cube, None, on, ESTIMATES), analytics.kpi(cube, None, off, ESTIMATES)
+    assert (kpi_on['total_events']['value'], kpi_off['total_events']['value'], kpi_on['excluded_system_events']) == (5, 10, 5)
+    # 공격자의 OPTIONS *는 공격 관련 이벤트에 그대로 든다.
+    assert kpi_on['cards']['attack_attempts'] == kpi_off['cards']['attack_attempts'] and kpi_on['cards']['attack_attempts']['by_layer']['web'] == 3
+    step = lambda f: next(s['count'] for s in analytics.funnel(cube, f)['steps'] if s['id'] == 'web')
+    assert (step(on), step(off)) == (5, 10)
+    quality = analytics.data_quality(cube, [])
+    assert quality['excluded_system'] == dict(total=5, rules=[dict(id=WEB_RULE, label='Victim 자신의 OPTIONS * 요청(루프백)', count=5)])
+    assert next(s for s in quality['sources'] if s['id'] == 'web')['events'] == 10, '수신 건수는 그대로'
+    others = analytics.attackers_view([], [], cube, ESTIMATES, START + 60)['other_sources']
+    assert [(o['ip'], o['count']) for o in others] == [(WINDOWS, 2)]
+    assert analytics.decorate(events[0])['system_rule_label'] == 'Victim 자신의 OPTIONS * 요청(루프백)'
+
+
+def test_the_daily_report_counts_web_requests_the_same_way_and_says_so():
+    report = build(web_day(), [])
+    assert cells(by_id(report, 'detect'), '웹 요청')[2] == '5' and cells(by_id(report, 'detect'), '웹 4xx·5xx')[2] == '1'
+    text = dict(report['appendix']['definitions'])['웹 요청']
+    assert text.endswith('. 시스템 트래픽 규칙에 맞는 요청(Victim 자신의 OPTIONS * 요청(루프백))은 대시보드와 같이 뺀다')
+
+
+@pytest.mark.parametrize('extra', [dict(dport=[80]), dict(proto=['tcp']), dict(dst=['127.0.0.1/32']), dict(action=['pass']), dict(dir=['in']),
+                                   dict(method=['options']), dict(method=['OPTIONS *']), dict(path=['/a b']), dict(path=['']), dict(path=['x' * 201])])
+def test_a_web_rule_takes_a_method_a_path_and_a_source_only(tmp_path, extra):
+    with pytest.raises(ConfigError):
+        load_rules(with_rules(tmp_path, lambda d: d['system_traffic'][-1].update(extra)))
+
+
+def test_the_known_host_is_named_for_what_it_is():
+    assert '정상 트래픽 VM' in RULES.known_hosts.values() and not any('J3' in label or '정상 사용자' in label for label in RULES.known_hosts.values())

@@ -74,6 +74,7 @@ export const replyBlockTip = n => (n > 0 ? `이 중 응답 패킷 차단 ${num(n
 export const RULE_NAME_MISSING = '이름 미등록';
 export const ruleName = name => name || RULE_NAME_MISSING;
 
-const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱'};
+// '\\n' (a backslash and an n): how the access log writes a request line that was only a line break, read as the method.
+const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱', '\\n': '빈 요청줄'};
 /** Placeholders from the API read as words on screen. */
 export const display = v => RAW_VALUES[v] ?? v;
