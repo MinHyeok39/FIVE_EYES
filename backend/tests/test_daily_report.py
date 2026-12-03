@@ -257,7 +257,7 @@ def test_detection_table_uses_kpi_and_funnel_values():
     section = by_id(report, 'detect')
     rows = {r[0]: r for r in section['tables'][0]['rows']}
     assert rows['공격 관련 이벤트(대시보드 정의)'][2] == '10'         # 4 IDS + 5 web from Artex + 1 web from an external source; the replies are not attempts
-    assert rows['IPS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '10'
+    assert rows['IPS 경보(대시보드 정의)'][2] == '10'
     assert rows['Suricata Drop 판정'][2] == '4' and rows['웹 요청'][2] == '6' and rows['웹 4xx·5xx'][2] == '5'
     assert 'IPS 경보 — Snort' not in rows and not any('Snort 행' in n for n in section['notes'])
     assert section['notes'][0] == '이 중 실습망 밖 HTTP 통신 경보 0건(시그니처 Top 5에서 제외), 응답 기반 탐지(Victim 응답) 6건'
@@ -322,7 +322,7 @@ def test_signature_top5_leaves_out_outside_traffic_and_marks_replies():
     assert section['notes'][0].startswith('실습망 밖 HTTP 통신 경보 9건 제외(120:3 9건)')
     assert section['values']['outside'] == {'120:3': 9}
     # The Victim is the recorded source of a reply, never named as who raised it.
-    assert section['text'][1] == ('신규 시그니처 3개: 1000602(Scan / Recon, 응답 기반), 1201(미분류, Artex, 응답 기반 2건), '
+    assert section['text'][1] == ('전일에 없던 시그니처 3개: 1000602(Scan / Recon, 응답 기반), 1201(미분류, Artex, 응답 기반 2건), '
                                   '2010(Exploit (CVE), Victim).')
     assert by_id(build(day, []), 'detect')['values']['outside'] == 9
 
@@ -396,7 +396,9 @@ def test_compare_day_and_excluded_web_lines():
 def test_device_table_comes_from_the_data_quality_function():
     report = build([fw(START + 3600, ARTEX, VICTIM), web(START + 7200, KALI)], [])
     rows = report['collection']['devices']['rows']
-    assert rows[0] == ['방화벽(pfSense)', '1', '100.0%', '01:00:00'] and rows[1] == ['Snort', '0', '—', '없음'] and rows[3][1] == '1'
+    # 12/3: no Snort row on a day without a Snort alert (Snort stopped); before that the second row was ['Snort', '0', '—', '없음'].
+    assert rows[0] == ['방화벽(pfSense)', '1', '100.0%', '01:00:00'] and rows[1] == ['Suricata', '0', '—', '없음'] and rows[2][:2] == ['웹(Apache)', '1']
+    assert len(rows) == 3
 
 
 # 3 Tickets: replayed from the history
@@ -762,4 +764,4 @@ def test_engine_notices_do_not_move_the_report():
     for section in ('detect', 'top_signatures', 'top_attackers'):
         assert by_id(noisy, section) == by_id(plain, section), section
     rows = {r[0]: r for r in by_id(noisy, 'detect')['tables'][0]['rows']}
-    assert rows['IPS 경보(대시보드 정의, Snort 2중 전송 제거 후)'][2] == '4' and 'IPS 경보 — Snort' not in rows
+    assert rows['IPS 경보(대시보드 정의)'][2] == '4' and 'IPS 경보 — Snort' not in rows

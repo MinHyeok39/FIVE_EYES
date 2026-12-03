@@ -7,7 +7,7 @@ import yaml
 from app import analytics, queries, settings_rules
 from app.queries import CUBES, NORMALIZE, Filters, cube_query, event_query, group_rows
 from app.settings_rules import RULES, ConfigError, load_rules, normalize, system_rule_of, web_system_rule_of
-from test_daily_report import ARTEX, KALI, START, VICTIM, WINDOWS, build, by_id, cells, ids
+from test_daily_report import ARTEX, KALI, START, VICTIM, WAN, WINDOWS, build, by_id, cells, fw, ids, web
 from test_reply_blocks import ESTIMATES, OUTSIDE, day_events
 
 NAT = RULES.nat_unknown_ips[0]
@@ -187,3 +187,31 @@ def test_a_web_rule_takes_a_method_a_path_and_a_source_only(tmp_path, extra):
 
 def test_the_known_host_is_named_for_what_it_is():
     assert '정상 트래픽 VM' in RULES.known_hosts.values() and not any('J3' in label or '정상 사용자' in label for label in RULES.known_hosts.values())
+
+
+# ── 10. 일일 보고서 ─────────────────────────────────────────────────────────────────────────────────────────────────
+def report_text(report):
+    """보고서에 실리는 모든 글자(표·문장·주석·수집 상태·부록)."""
+    import json
+    return json.dumps(report, ensure_ascii=False)
+
+
+def test_the_collection_table_has_no_snort_row_on_a_day_without_snort():
+    day = [fw(START + 3600, ARTEX, VICTIM), ids(START + 3700, '1000101', 'CUSTOM WEB SQLi', ARTEX, VICTIM), web(START + 7200, KALI)]
+    rows = build(day, [])['collection']['devices']['rows']
+    assert [r[0] for r in rows] == ['방화벽(pfSense)', 'Suricata', '웹(Apache)'] and [r[1] for r in rows] == ['1', '1', '1']
+    # Snort가 돌던 날(11/12 이전)의 보고서에는 그날 받은 Snort 경보 행이 남는다.
+    old = day + [ids(START + 3800, '3', '(http_inspect) x', ARTEX, WAN, gid='120', engine='snort')]
+    rows = build(old, [])['collection']['devices']['rows']
+    assert [r[0] for r in rows] == ['방화벽(pfSense)', 'Snort', 'Suricata', '웹(Apache)'] and rows[1][1] == '1'
+
+
+def test_the_detection_table_and_the_signature_sentence_read_as_asked():
+    day = [ids(START + i, '1000101', 'CUSTOM WEB SQLi', ARTEX, VICTIM) for i in range(3)] + [ids(START + 10, '1000305', 'CUSTOM WEB SSRF - cloud metadata address', ARTEX, VICTIM)]
+    before = [ids(START - 86400 + i, '1000101', 'CUSTOM WEB SQLi', ARTEX, VICTIM) for i in range(2)]
+    report = build(day, before)
+    labels_ = [r[0] for r in by_id(report, 'detect')['tables'][0]['rows']]
+    assert labels_[:3] == ['공격 관련 이벤트(대시보드 정의)', 'IPS 경보(대시보드 정의)', 'IPS 경보 — Suricata']
+    assert by_id(report, 'top_signatures')['text'][1] == '전일에 없던 시그니처 1개: 1000305(SSRF, Artex).'
+    text = report_text(report)
+    assert '2중 전송' not in text and '신규 시그니처' not in text

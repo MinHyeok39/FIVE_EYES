@@ -307,7 +307,7 @@ def detection_section(day, compare, sid_day, period, minimum):
     b = counts(compare.rows) if compare.ok else None
     ch = {k: change(a[k], b[k] if b else None, minimum) for k in a}
     show_snort = a['snort'] > 0 or bool(b and b['snort'] > 0)
-    labels_ = [('attack_attempts', '공격 관련 이벤트(대시보드 정의)'), ('ids', 'IPS 경보(대시보드 정의, Snort 2중 전송 제거 후)'), ('suricata', 'IPS 경보 — Suricata')]
+    labels_ = [('attack_attempts', '공격 관련 이벤트(대시보드 정의)'), ('ids', 'IPS 경보(대시보드 정의)'), ('suricata', 'IPS 경보 — Suricata')]
     labels_ += [('snort', 'IPS 경보 — Snort')] if show_snort else []
     labels_ += [('drop', 'Suricata Drop 판정'), ('web', '웹 요청'), ('web_error', '웹 4xx·5xx')]
     rows = [change_row(label, ch[key], compare.ok) for key, label in labels_]
@@ -426,7 +426,7 @@ def signature_section(day, compare, period):
         text.append(f'당일 1위는 {signature_label(top)} {top["count"]:,}건이다.')
         fresh = [item for item, v in zip(items[:TOP], values) if v['previous'] == 0]
         if fresh:
-            text.append(f'신규 시그니처 {len(fresh)}개: ' + ', '.join(f'{i["sid_label"]}({i["type"]}, {top_attacker(i)})' for i in fresh) + '.')
+            text.append(f'전일에 없던 시그니처 {len(fresh)}개: ' + ', '.join(f'{i["sid_label"]}({i["type"]}, {top_attacker(i)})' for i in fresh) + '.')
     else:
         text.append('당일 시그니처 경보가 없다.')
     return section('top_signatures', chapter, title, [table(RANK_HEADERS, rows)], notes, text,
@@ -597,8 +597,11 @@ def collection(period, day_cube, day_ts, compare_ts, excluded):
     devices = None
     if day_cube.ok:
         quality = analytics.data_quality(day_cube.rows, [])
+        # No Snort row (2026-12-03): Snort stopped (rules.yaml snort_stopped), and a row of "0 · 없음" read like a broken sensor.
+        # A day that does hold Snort alerts, from before it stopped, keeps its row.
+        shown = [s for s in quality['sources'] if s['id'] != analytics.LEFT_OUT_ENGINE or s['events']]
         devices = table(DEVICE_HEADERS, [[s['label'], num(s['events']), f'{s["parse_rate"] * 100:.1f}%' if s['parse_rate'] is not None else '—',
-                                          clock(s['last_seen']) if s['last_seen'] else '없음'] for s in quality['sources']])
+                                          clock(s['last_seen']) if s['last_seen'] else '없음'] for s in shown])
     else:
         lines.append(dict(level='warning', text=f'장비별 수신 건수: {failure(day_cube)}'))
     run = None
