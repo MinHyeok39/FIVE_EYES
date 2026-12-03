@@ -52,7 +52,7 @@ export function AiTicketPanel({ticket, scores, meta, onSameSource}) {
   return (
     <section className="ml-block" aria-label="AI 위험도(참고용)">
       <h3>AI 미탐 의심 티켓 · 점수는 공격 가능성이며 심각도가 아닙니다</h3>
-      {note && <p className="form-note">{note}{kind && <> · <Link to={`${AI_CANDIDATES_PATH}?kind=${kind}`}>AI 후보 보기</Link></>}</p>}
+      {note && <p className="form-note">{note}{kind && <> · <Link to={`${AI_CANDIDATES_PATH}?kind=${kind}`}>탐지 개선 후보 보기</Link></>}</p>}
       <div className="table-wrap">
         <table className="event-table">
           <thead><tr><th>시각</th><th>요청</th><th>점수</th><th>구분</th><th title={idsColumnTip(meta)}>{IDS_COLUMN}</th><th>근거(참고용)</th><th>모델</th></tr></thead>

@@ -153,7 +153,7 @@ export const responseDraftFor = (ticket, meta) => (meta ? aiResponseDraft(ticket
 export function verdictNote(ticket) {
   if (ticket?.origin !== 'ai_suspect') return '';
   if (ticket.verdict === 'true_positive') return '룰 후보 목록에 올라갑니다(IPS 담당 전달용)';
-  if (ticket.verdict === 'false_positive' || ticket.verdict === 'benign') return '재학습 정상 후보 목록에 올라갑니다(자동 학습 안 함)';
+  if (ticket.verdict === 'false_positive' || ticket.verdict === 'benign') return '오탐 모음 · 재학습 후보 탭에 올라갑니다(자동 학습 안 함)';
   return '';
 }
 

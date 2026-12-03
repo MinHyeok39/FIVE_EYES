@@ -17,8 +17,8 @@ export const MENU = [
   [ESCALATIONS_PATH, 'CERT 이관', 'CERT 이관 현황'],  // P6-8: 티켓 화면에서 분리한 별도 메뉴
 ];
 // AI 위험도 2단계: 이 메뉴는 설정(ml.enabled)이 켜져 있을 때만 끝에 붙는다. 꺼져 있으면 메뉴는 그대로다.
-// 화면에 보이는 이름은 '의심 요청'이다(2026-12-03, 앞 이름 'AI 후보'). 주소·API·CSV 파일 이름·코드 이름은 그대로 둔다.
-export const AI_MENU = ['/console/ai-candidates', '의심 요청', '의심 요청'];
+// 화면에 보이는 이름은 '탐지 개선 후보'다(2026-12-03, 앞 이름 'AI 후보'). 주소·API·CSV 파일 이름·코드 이름은 그대로 둔다.
+export const AI_MENU = ['/console/ai-candidates', '탐지 개선 후보', '탐지 개선 후보'];
 
 export const isCurrent = (pathname, path) => pathname === path || (path === TICKETS_PATH && pathname.startsWith(path + '/'));
 /** The menu item a console address belongs to (a ticket's detail belongs to 티켓); null when it has none. */

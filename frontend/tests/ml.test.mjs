@@ -126,7 +126,7 @@ test('E5 response request waits for a true-positive verdict on AI tickets only',
 
 test('E4 verdict → candidate list notice', () => {
   assert.equal(verdictNote({origin: 'ai_suspect', verdict: 'true_positive'}), '룰 후보 목록에 올라갑니다(IPS 담당 전달용)');
-  assert.equal(verdictNote({origin: 'ai_suspect', verdict: 'benign'}), '재학습 정상 후보 목록에 올라갑니다(자동 학습 안 함)');
+  assert.equal(verdictNote({origin: 'ai_suspect', verdict: 'benign'}), '오탐 모음 · 재학습 후보 탭에 올라갑니다(자동 학습 안 함)');
   assert.equal(verdictNote({origin: 'ai_suspect', verdict: 'pending'}), '');
   assert.equal(verdictNote({origin: null, verdict: 'true_positive'}), '');
   assert.match(CANDIDATE_NOTE, /학습에 자동으로 쓰지 않습니다/);
