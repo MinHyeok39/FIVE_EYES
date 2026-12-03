@@ -41,7 +41,7 @@ def test_the_reply_packets_blocked_on_their_way_to_an_attacker_stay_visible():
     ('SSRF', 'CUSTOM WEB SSRF - private address or rebinding domain in parameter'), ('SSRF', 'CUSTOM WEB SSRF - dangerous scheme in parameter'),
     ('SSRF', 'CUSTOM WEB SSRF - cloud metadata address (POST)'), ('SSTI', 'CUSTOM WEB Template Injection (SSTI)'),
     ('Path Traversal / 민감 파일', 'GPL WEB_SERVER .htaccess access'), ('Path Traversal / 민감 파일', 'ET WEB_SERVER WEB-PHP phpinfo access'),
-    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('미분류', 'SURICATA HTTP unable to match response to request'),
+    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('Protocol Anomaly', 'SURICATA HTTP unable to match response to request'),
     ('미분류', 'ET INFO access to a page'), ('Path Traversal / 민감 파일', 'CUSTOM WEB Sensitive File Access'),
     ('SQL Injection', 'CUSTOM WEB SQLi - UNION SELECT'), ('RFI / Command Injection', 'CUSTOM WEB Command Injection'),
 ])
@@ -84,3 +84,29 @@ def test_tooltips_and_the_daily_report_say_ips_alert_and_the_source_label_keeps_
     assert 'IDS 경보' not in source and source.count('IPS 경보') == 10
     assert ticket_labels.INDEX['fiveeyes_ids'] == 'IDS/IPS'                                    # 이벤트 출처 이름은 그대로
 
+
+
+# 화면 점검 지적(12/3): SSH 사전 경보 3개(SID 1000890·1000891·1000892)는 Brute Force, 요청 밀수(1000901)와 Suricata HTTP 파서
+# 이벤트(2221010)는 Protocol Anomaly. 분류는 시그니처 이름으로 한다(rules.yaml threat_types). 그 밖의 이름은 그대로다.
+@pytest.mark.parametrize('name,signature', [
+    ('Brute Force', 'CUSTOM PRE-ALERT SSH near threshold'), ('Brute Force', 'CUSTOM PRE-ALERT SSH slow attempts'),
+    ('Brute Force', 'CUSTOM PRE-ALERT SSH very slow attempts'),
+    ('Protocol Anomaly', 'CUSTOM WEB Request Smuggling - CL + TE coexist'), ('Protocol Anomaly', 'SURICATA HTTP unable to match response to request'),
+    ('미분류', 'GPL WEB_SERVER 403 Forbidden'), ('Path Traversal / 민감 파일', 'ET WEB_SERVER /etc/shadow Detected in URI'),
+    ('SQL Injection', 'ET WEB_SERVER Possible SQL Injection UNION SELECT in HTTP Request Body'), ('SSRF', 'CUSTOM WEB SSRF - dangerous scheme in parameter'),
+])
+def test_ssh_pre_alerts_are_brute_force_and_http_parser_events_are_protocol_anomaly(name, signature):
+    assert classify_threat(signature) == name
+
+
+def test_the_two_types_keep_their_groups_and_reach_the_search():
+    assert RULES.group_of('Brute Force').id == 'auth' and RULES.group_of('Protocol Anomaly').id == 'recon'
+    assert 'PRE-ALERT SSH' in NORMALIZE and 'Request Smuggling' in NORMALIZE and 'HTTP unable to match response to request' in NORMALIZE
+    # 7일(12/3 16:31까지) 경보 597건의 이름별 건수로 본 변화: 미분류 35 → 17건(403 Forbidden만 남음).
+    week = [('GPL WEB_SERVER 403 Forbidden', 17), ('CUSTOM PRE-ALERT SSH very slow attempts', 11), ('CUSTOM PRE-ALERT SSH near threshold', 4),
+            ('CUSTOM PRE-ALERT SSH slow attempts', 1), ('CUSTOM WEB Request Smuggling - CL + TE coexist', 1),
+            ('SURICATA HTTP unable to match response to request', 1)]
+    counts = {}
+    for signature, n in week:
+        counts[classify_threat(signature)] = counts.get(classify_threat(signature), 0) + n
+    assert counts == {'미분류': 17, 'Brute Force': 16, 'Protocol Anomaly': 2}
