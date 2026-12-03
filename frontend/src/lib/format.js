@@ -75,6 +75,8 @@ export const replyBlockTip = n => (n > 0 ? `이 중 응답 패킷 차단 ${num(n
 /** A pfSense rule's name on the firewall screen (rules.yaml firewall_rule_names); a tracker without one says so. */
 export const RULE_NAME_MISSING = '이름 미등록';
 export const ruleName = name => name || RULE_NAME_MISSING;
+/** The name cell's tooltip: the name, and pfSense's own text for the rule when the settings carry one. Nothing when neither. */
+export const ruleTip = r => [r.name, r.description && `pfSense: ${r.description}`].filter(Boolean).join(' · ') || undefined;
 
 // '\\n' (a backslash and an n): how the access log writes a request line that was only a line break, read as the method.
 const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱', '\\n': '빈 요청줄'};

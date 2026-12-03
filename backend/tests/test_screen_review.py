@@ -72,12 +72,18 @@ def with_rules(tmp_path, change):
     return tmp_path
 
 
-def test_rule_names_come_from_the_config_and_none_is_filled_in_yet(monkeypatch):
-    assert RULES.fw_rule_names == {}
+def test_rule_names_come_from_the_config(monkeypatch):
+    # 12/3 17:10 팀장이 FW1 pfctl 출력에서 읽은 이름 5개. 원래 설명은 기본 차단 두 규칙에만 있다.
+    assert RULES.fw_rule_names == {
+        '1793768613': '허용 · 공격자 → Victim HTTP(포트포워딩)', '1794969397': '허용 · 정상 트래픽 → Victim HTTP(포트포워딩)',
+        '1000000103': '차단 · 기본 차단(들어오는 방향)', '1000000104': '차단 · 기본 차단(나가는 방향)', '1793670397': '허용 · 공격자 → FW1 WAN ICMP'}
+    assert RULES.fw_rule_descriptions == {'1000000103': 'Default deny rule IPv4', '1000000104': 'Default deny rule IPv4'}
     rows = group_rows('fw_cube', day_events())
-    assert [(r['tracker'], r['name'], r['count']) for r in analytics.firewall(rows, Filters())['top_rules']] == [('1000000103', None, 9), ('1000000104', None, 6)]
-    monkeypatch.setattr(analytics, 'RULES', dataclasses.replace(RULES, fw_rule_names={'1000000104': '시험 규칙'}))
-    assert [(r['tracker'], r['name']) for r in analytics.firewall(rows, Filters())['top_rules']] == [('1000000103', None), ('1000000104', '시험 규칙')]
+    assert [(r['tracker'], r['name'], r['description'], r['count']) for r in analytics.firewall(rows, Filters())['top_rules']] == [
+        ('1000000103', '차단 · 기본 차단(들어오는 방향)', 'Default deny rule IPv4', 9), ('1000000104', '차단 · 기본 차단(나가는 방향)', 'Default deny rule IPv4', 6)]
+    monkeypatch.setattr(analytics, 'RULES', dataclasses.replace(RULES, fw_rule_names={'1000000104': '시험 규칙'}, fw_rule_descriptions={'1000000103': '시험 설명'}))
+    assert [(r['tracker'], r['name'], r['description']) for r in analytics.firewall(rows, Filters())['top_rules']] == [
+        ('1000000103', None, '시험 설명'), ('1000000104', '시험 규칙', None)]
 
 
 def test_rule_names_are_read_and_checked(tmp_path):
@@ -85,9 +91,15 @@ def test_rule_names_are_read_and_checked(tmp_path):
     assert load_rules(with_rules(tmp_path, lambda d: d.update(firewall_rule_names=names))).fw_rule_names == {'1000000104': '시험 규칙', '77': '숫자 키'}
     assert load_rules(with_rules(tmp_path, lambda d: d.pop('firewall_rule_names'))).fw_rule_names == {}
     assert load_rules(with_rules(tmp_path, lambda d: d.update(firewall_rule_names=None))).fw_rule_names == {}
+    # 이름과 pfSense 원래 설명을 같이 적는 꼴. 어느 쪽이든 비어 있으면 없는 것과 같다.
+    both = {'1000000104': {'name': ' 시험 규칙 ', 'description': ' Default deny '}, '77': {'description': '설명만'}, '78': {'name': '이름만', 'description': ''}, '79': {}}
+    read = load_rules(with_rules(tmp_path, lambda d: d.update(firewall_rule_names=both)))
+    assert read.fw_rule_names == {'1000000104': '시험 규칙', '78': '이름만'} and read.fw_rule_descriptions == {'1000000104': 'Default deny', '77': '설명만'}
 
 
-@pytest.mark.parametrize('names', [{'em0': '이름'}, {'12 34': '이름'}, {'1000000104': 'x' * 81}, {'1000000104': ['이름']}, {'1000000104': {'name': '이름'}}, ['1000000104'], '이름'])
+@pytest.mark.parametrize('names', [{'em0': '이름'}, {'12 34': '이름'}, {'1000000104': 'x' * 81}, {'1000000104': ['이름']}, ['1000000104'], '이름',
+                                   {'1000000104': {'name': '이름', 'label': '모르는 칸'}}, {'1000000104': {'name': ['이름']}},
+                                   {'1000000104': {'name': '이름', 'description': 'x' * 81}}, {'1000000104': {'name': '이름', 'description': {'text': '설명'}}}])
 def test_bad_rule_names_are_refused(tmp_path, names):
     with pytest.raises(ConfigError):
         load_rules(with_rules(tmp_path, lambda d: d.update(firewall_rule_names=names)))

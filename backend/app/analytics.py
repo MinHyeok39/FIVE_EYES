@@ -416,8 +416,10 @@ def firewall(rows, f):
                 action_ratio=dict(all=ratio(False), excluding_system=ratio(True)),
                 top_block_sources=block_sources(selected)[:TOP],
                 top_ports=[dict(port=p, service=service_name(p), count=n) for p, n in ports.most_common(TOP)],
-                # name: rules.yaml firewall_rule_names; None reads "이름 미등록" on the screen.
-                top_rules=[dict(tracker=t, name=RULES.fw_rule_names.get(t), count=n) for t, n in trackers.most_common(TOP)],
+                # name, description: rules.yaml firewall_rule_names; a name of None reads "이름 미등록" on the screen, and the
+                # description (pfSense's own text for the rule) is in the name's tooltip when there is one.
+                top_rules=[dict(tracker=t, name=RULES.fw_rule_names.get(t), description=RULES.fw_rule_descriptions.get(t), count=n)
+                           for t, n in trackers.most_common(TOP)],
                 # Part of the blocks, not more blocks: the screen says "이 중".
                 reply_blocks=dict(blocks=blocks, reply=reply_blocks))
 

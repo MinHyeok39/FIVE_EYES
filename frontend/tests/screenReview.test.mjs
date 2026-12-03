@@ -5,7 +5,7 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {RULE_NAME_MISSING, clock, display, idsGapNote, names, replyBlockShort, replyBlockTip, ruleName} from '../src/lib/format.js';
+import {RULE_NAME_MISSING, clock, display, idsGapNote, names, replyBlockShort, replyBlockTip, ruleName, ruleTip} from '../src/lib/format.js';
 import {FIREWALL_PATH, MENU, screenNote} from '../src/lib/menu.js';
 import {CANDIDATE_NOTE} from '../src/lib/ml.js';
 import {certMissingText} from '../src/lib/tickets.js';
@@ -83,7 +83,13 @@ test('3: the port ranking says that blocked replies are left out; a rule without
   const page = read('../src/pages/FirewallPage.jsx');
   assert.match(page, /<Panel title="Top 목적지 포트·서비스" subtitle="응답 패킷 차단 제외">/);
   assert.match(page, /<thead><tr><th>Tracker<\/th><th>규칙 이름<\/th><th className="right">건수<\/th><\/tr><\/thead>/);
-  assert.match(page, /<td className=\{r\.name \? 'ellipsis-cell' : 'muted'\} title=\{r\.name \|\| undefined\}>\{ruleName\(r\.name\)\}<\/td>/);
+  assert.match(page, /<td className=\{r\.name \? 'ellipsis-cell' : 'muted'\} title=\{ruleTip\(r\)\}>\{ruleName\(r\.name\)\}<\/td>/);
+  // 툴팁: 이름, 그리고 설정에 pfSense 원래 설명이 있으면 그것도. 앞 버전 서버의 응답(description 없음)은 이름만.
+  assert.equal(ruleTip({name: '차단 · 기본 차단(들어오는 방향)', description: 'Default deny rule IPv4'}), '차단 · 기본 차단(들어오는 방향) · pfSense: Default deny rule IPv4');
+  assert.equal(ruleTip({name: '허용 · 공격자 → FW1 WAN ICMP', description: null}), '허용 · 공격자 → FW1 WAN ICMP');
+  assert.equal(ruleTip({name: '허용 · 공격자 → FW1 WAN ICMP'}), '허용 · 공격자 → FW1 WAN ICMP');
+  assert.equal(ruleTip({name: null, description: 'Default deny rule IPv4'}), 'pfSense: Default deny rule IPv4');
+  assert.equal(ruleTip({name: null, description: null}), undefined);
   assert.equal(RULE_NAME_MISSING, '이름 미등록');
   assert.equal(ruleName('WAN 기본 차단'), 'WAN 기본 차단');
   for (const none of [undefined, null, '']) assert.equal(ruleName(none), '이름 미등록');

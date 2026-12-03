@@ -175,6 +175,7 @@ class Rules:
     tickets: TicketRules = None
     ml: MlRules = None
     fw_rule_names: dict = field(default_factory=dict)  # {tracker: name}; the firewall screen's rule names
+    fw_rule_descriptions: dict = field(default_factory=dict)  # {tracker: pfSense's own text for the rule}; the name's tooltip
 
     @property
     def attacker_ids(self):
@@ -276,17 +277,24 @@ def _web_sourcetypes(values):
 
 
 def _rule_names(raw):
-    """rules.yaml firewall_rule_names: {tracker: name}. An empty value is a tracker without a name yet, the same as one not listed."""
+    """rules.yaml firewall_rule_names: {tracker: name} or {tracker: {name, description}}. Returns (names, descriptions), each by
+    tracker. An empty value is a tracker without that text yet, the same as one not listed."""
     if raw is not None and not isinstance(raw, dict):
         raise ConfigError('firewall_rule_names must be a mapping of tracker id to name')
-    names = {}
-    for tracker, name in (raw or {}).items():
-        text = '' if name is None else str(name).strip()
-        if not TRACKER_RE.match(str(tracker)) or isinstance(name, (dict, list)) or len(text) > RULE_NAME_MAX:
+    names, descriptions = {}, {}
+    for tracker, value in (raw or {}).items():
+        if isinstance(value, dict) and set(value) - {'name', 'description'}:
+            raise ConfigError(f'firewall rule {tracker} may only have name and description')
+        name, description = (value.get('name'), value.get('description')) if isinstance(value, dict) else (value, None)
+        if not TRACKER_RE.match(str(tracker)) or isinstance(name, (dict, list)) or isinstance(description, (dict, list)):
             raise ConfigError(f'invalid firewall rule name for tracker {tracker}')
-        if text:
-            names[str(tracker)] = text
-    return names
+        for found, item in ((names, name), (descriptions, description)):
+            text = '' if item is None else str(item).strip()
+            if len(text) > RULE_NAME_MAX:
+                raise ConfigError(f'firewall rule text too long for tracker {tracker}')
+            if text:
+                found[str(tracker)] = text
+    return names, descriptions
 
 
 def _daily_report(raw):
@@ -400,6 +408,7 @@ def load_rules(directory=CONFIG_DIR):
         net = people['network']
         world = _lab(dict(rules.get('world') or {}))
         threats = tuple(_threat_type(t) for t in rules['threat_types'])
+        rule_names, rule_descriptions = _rule_names(rules.get('firewall_rule_names'))
         if not INDEX_RE.match(str(world.get('index', ''))) or not INDEX_RE.match(str(world.get('src_field', ''))):
             raise ConfigError('invalid world index or src_field')
         parsed = Rules(
@@ -423,7 +432,7 @@ def load_rules(directory=CONFIG_DIR):
             reply_block=_reply_block(rules['reply_block'], rules['interfaces'], rules['actions'], attackers),
             anomaly_periods=_anomaly_periods(rules.get('anomaly_periods')),
             snort_stopped=_instant(rules['snort_stopped']) if rules.get('snort_stopped') else None,
-            tickets=_tickets(rules['tickets']), ml=_ml(rules.get('ml')), fw_rule_names=_rule_names(rules.get('firewall_rule_names')))
+            tickets=_tickets(rules['tickets']), ml=_ml(rules.get('ml')), fw_rule_names=rule_names, fw_rule_descriptions=rule_descriptions)
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as exc:
         raise ConfigError(f'invalid dashboard config: {type(exc).__name__}: {exc}') from exc
     ids = [a.id for a in attackers]

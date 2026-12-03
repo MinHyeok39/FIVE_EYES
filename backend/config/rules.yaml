@@ -28,10 +28,15 @@ services:
   9997: splunk-uf
 
 # Names of pfSense rules by tracker id, shown next to the tracker in the firewall screen's "규칙별 건수" (2026-12-03). A tracker
-# that is not listed, or listed with an empty value, reads "이름 미등록". Take each name from the firewall itself (the rule's
-# description in Firewall > Rules, or the label in pfctl -vvsr); none is filled in yet. A change needs a service restart.
-# Written like { "1770000000": "WAN → Victim 80 허용" }.
-firewall_rule_names: {}
+# that is not listed, or listed with an empty value, reads "이름 미등록". A value is the name, or { name, description } where
+# description is pfSense's own text for the rule (its label in pfctl -vvsr), shown in the name's tooltip.
+# The five names are the team lead's, from FW1's pfctl output (2026-12-03 17:10 KST). A change needs a service restart.
+firewall_rule_names:
+  "1793768613": "허용 · 공격자 → Victim HTTP(포트포워딩)"
+  "1794969397": "허용 · 정상 트래픽 → Victim HTTP(포트포워딩)"
+  "1000000103": { name: "차단 · 기본 차단(들어오는 방향)", description: "Default deny rule IPv4" }
+  "1000000104": { name: "차단 · 기본 차단(나가는 방향)", description: "Default deny rule IPv4" }
+  "1793670397": "허용 · 공격자 → FW1 WAN ICMP"
 
 # Drop is the value in the Suricata log. The sensor runs in Inline IPS mode (wording set by the team lead, 2026-12-02).
 actions:
