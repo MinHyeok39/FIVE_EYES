@@ -7,7 +7,7 @@
 /** The settings' names (Vite env), by tool. */
 export const EXTERNAL_ENV = {splunk: 'VITE_EXT_SPLUNK_URL', fw1: 'VITE_EXT_FW1_URL', fw2: 'VITE_EXT_FW2_URL', falcon: 'VITE_EXT_FALCON_URL'};
 /** The sidebar's group, in its order: [tool, name]. */
-export const EXTERNAL_GROUP = '외부 도구';
+export const EXTERNAL_GROUP = '바로가기';
 export const EXTERNAL_TOOLS = [['splunk', 'Splunk'], ['fw1', '방화벽 FW1(외부)'], ['fw2', '방화벽 FW2(내부)'], ['falcon', 'Falcon 콘솔']];
 export const NEW_TAB_NOTE = '새 탭으로 열림';
 

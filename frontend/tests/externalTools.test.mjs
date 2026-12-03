@@ -152,13 +152,13 @@ test('ExternalLink: no address, no button; with one a new tab without opener or 
 test('Sidebar: without addresses it is the sidebar it was; with them a group of four links under the menu', () => {
   const side = props => html(Sidebar, {pathname: '/console', query: '', ...props});
   const plain = side({});
-  assert.ok(!plain.includes('nav-external') && !plain.includes('외부 도구') && !plain.includes('target="_blank"'));
+  assert.ok(!plain.includes('nav-external') && !plain.includes('바로가기') && !plain.includes('target="_blank"'));
   assert.equal(side({external: NONE}), plain);
 
   const full = side({external: TOOLS});
   assert.equal(full.replace(/<div class="nav-external".*?<\/div>/s, ''), plain, 'the menu itself is untouched');
-  const group = /<\/nav><div class="nav-external" role="group" aria-label="외부 도구">(.*?)<\/div><button type="button" class="nav-pin"/s.exec(full)[1];
-  assert.match(group, /^<span class="nav-group-title" aria-hidden="true"><span class="nav-more">외부 도구<\/span><\/span>/);
+  const group = /<\/nav><div class="nav-external" role="group" aria-label="바로가기">(.*?)<\/div><button type="button" class="nav-pin"/s.exec(full)[1];
+  assert.match(group, /^<span class="nav-group-title" aria-hidden="true"><span class="nav-more">바로가기<\/span><\/span>/);
   const links = anchors(group);
   assert.deepEqual(links.map(a => /href="([^"]*)"/.exec(a)[1]), [TOOLS.splunk, TOOLS.fw1, TOOLS.fw2, TOOLS.falcon]);
   assert.deepEqual(links.map(a => /title="([^"]*)"/.exec(a)[1]),
