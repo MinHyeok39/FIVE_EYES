@@ -110,3 +110,55 @@ test('1: widths — the side column is 40%, it goes under the map at 1431px, a s
   assert.match(css, /^\.center-panel > \.path-map \{ flex: 1 1 auto; height: auto; min-height: 420px; \}$/m);
   assert.match(css, /\.col > \.panel:last-child \{ flex: 1; \}/, 'the last box of the side column takes what the map leaves');
 });
+
+// ── 3. 상단 영역 한 줄로(메인 대시보드만) ──────────────────────────────────────────────────────────────────────────
+test('3: on the dashboard the bar carries the path, the filters with the last search and the refresh switch, and the tools — in that order', () => {
+  const page = layout('/console');
+  const bar = /<header class="topbar topbar-merged"><div class="topbar-bar">(.*?)<\/div><\/header>/s.exec(page)[1];
+  assert.match(bar, /^<p class="crumbs"><span>현황<\/span><i aria-hidden="true">›<\/i><b>Dashboard<\/b><\/p><h1 class="sr-only">위협 관제 대시보드<\/h1><div class="filters"><div class="filter-row">/);
+  const marks = ['공격자', '시스템 트래픽 제외', '>1시간<', '>24시간<', '>7일<', '기간 지정 ▾', '상세 필터 ▾', 'aria-label="새로고침"', '<span class="subline">검색 중 ·', '60초 자동 갱신', 'World view', 'class="status ', 'aria-label="로그아웃"'];
+  const at = marks.map(mark => bar.indexOf(mark));
+  assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), marks.map((m, i) => `${m}@${at[i]}`).join(' '));
+  assert.ok(bar.indexOf('<div class="topbar-right">') > bar.indexOf('60초 자동 갱신'), 'the tools come after the middle group');
+});
+
+test('3: the dashboard has no title row; its title is kept for a screen reader only', () => {
+  const page = layout('/console');
+  assert.ok(!page.includes('class="console-head"') && !page.includes('class="title-row"'));
+  assert.equal(page.split('위협 관제 대시보드').length, 2, 'once: the hidden heading');
+  assert.equal(page.split('<h1').length, 2);
+  assert.match(page, /<main[^>]*><div class="dash-top">/, 'the screen starts right under the bar');
+  assert.ok(!page.includes('FIVE_EYES · '), 'the line under the title went with it');
+});
+
+test('3: every other screen keeps its bar and its title row as they were', () => {
+  for (const [path, title, filters] of [['/console/attackers', '공격자', true], ['/console/firewall', '방화벽', true], ['/console/events', '이벤트 탐색', true], ['/console/tickets', '관제 티켓', false], ['/console/mdr', '단말 탐지(MDR)', false]]) {
+    const page = layout(path);
+    assert.match(page, /<header class="topbar"><div class="topbar-bar"><p class="crumbs">.*?<\/p><div class="topbar-right">/s, path);
+    assert.match(page, new RegExp(`<div class="console-head"><div class="title-row"><div><h1>${title.replace(/[()]/g, '\\$&')}</h1><span class="subline">FIVE_EYES · `), path);
+    assert.equal(page.includes('<div class="filters">'), filters, path);
+    assert.ok(page.includes('60초 자동 갱신') && !page.includes('sr-only">' + title), path);
+  }
+});
+
+test('3: the last search shows the time of day in the bar and the whole date in its tooltip; other screens show the whole date', () => {
+  const source = read('../src/components/ConsoleLayout.jsx');
+  assert.match(source, /const merged = pathname === DASHBOARD_PATH;/);
+  assert.match(source, /<span className="subline" title=\{lastSearch \? '마지막 검색 ' \+ fullStamp\(lastSearch\) : undefined\}>\{lastSearch \? '마지막 검색 ' \+ clock\(lastSearch\) : '검색 중'\} ·\{autoSwitch\}<\/span>/);
+  assert.match(source, /center=\{merged \? filterBar\(barMeta\) : null\} title=\{merged \? title : ''\}/);
+  assert.match(source, /\{!merged && <div className="console-head">/);
+  assert.match(source, /FIVE_EYES · \{storeRoute \? '티켓 저장소 기록' : lastSearch \? '마지막 검색 ' \+ fullStamp\(lastSearch\) : '검색 중'\} ·/);
+});
+
+test('3: the bar is one line; what the filters open goes under it; a bar narrower than 1800px puts the middle group alone on a second line', () => {
+  const css = read('../src/styles/shell.css');
+  const rule = selector => css.split('\n').find(line => line.startsWith(selector + ' {'));
+  assert.equal(rule('.topbar-merged'), '.topbar-merged { container: topbar / inline-size; height: auto; min-height: 64px; padding-bottom: 14px; }');
+  assert.equal(rule('.topbar-merged .topbar-bar'), '.topbar-merged .topbar-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; height: auto; min-height: 48px; padding-block: 5px; }');
+  assert.equal(rule('.topbar-merged .filters'), '.topbar-merged .filters { display: contents; }');
+  assert.equal(rule('.topbar-merged .filters > .filter-row:first-child'), '.topbar-merged .filters > .filter-row:first-child { grid-area: 1 / 2; justify-content: center; gap: 6px; }');
+  assert.equal(rule('.topbar-merged .filters > :not(:first-child)'), '.topbar-merged .filters > :not(:first-child) { grid-column: 1 / -1; justify-content: flex-start; }');
+  assert.ok(css.includes('@container topbar (width < 1800px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }'));
+  // the plain bar of the other screens is what it was
+  assert.equal(rule('.topbar'), '.topbar { position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var(--gutter) 8px 0; background: var(--console-ground); }');
+});

@@ -47,5 +47,6 @@ test('on the screen: one line at the foot of the title band, under the title row
   // it reads like the subline above it, and it comes in with the rest of the band (styles/motion.css: every child of the band but the title row)
   assert.match(read('../src/style.css'), /^\.screen-note \{ margin: 4px 0 0; color: var\(--text-2\); font-size: 12px; \}$/m);
   assert.match(read('../src/styles/motion.css'), /main\[data-route-motion="enter"\] \.console-head > :not\(\.title-row\) \{ animation: head-in /);
-  assert.match(read('../src/components/ConsoleLayout.jsx'), /\{note && <p className="screen-note">\{note\}<\/p>\}\n\s*<\/div>\n\s*\{mode === 'demo'/);
+  // 12/3 상단 바 개편: 제목 띠는 Dashboard가 아닐 때만 그린다(닫는 줄이 '</div>'에서 '</div>}'로).
+  assert.match(read('../src/components/ConsoleLayout.jsx'), /\{note && <p className="screen-note">\{note\}<\/p>\}\n\s*<\/div>\}\n\s*\{mode === 'demo'/);
 });
