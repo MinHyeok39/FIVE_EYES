@@ -85,7 +85,7 @@ def build_report(record, generated_at):
                        labels.MDR_SEVERITY.get((e['detail'].get('severity_name') or '').lower(), e['detail'].get('severity_name')),
                        e['detail'].get('tactic'), e['detail'].get('technique_id') or e['detail'].get('technique'),
                        e['detail'].get('detection_name') or e['signature'],
-                       '차단' if str(e['detail'].get('blocked')).lower() == 'true' else '탐지만') for e in verified],
+                       labels.mdr_block_text(e['detail'])) for e in verified],
         verdict=labels.VERDICT[t['verdict']], attack_result=labels.ATTACK[t['attack_success']],
         request_note=REQUEST_STATE_NOTE, request_headers=('대상', '요청 사유', '요청 시각', '처리 결과', '처리 시각', '처리 메모'),
         requests=[(r['target'], r['reason'], labels.kst_text(r['requested_at']), labels.REQUEST[r['status']], labels.kst_text(r['handled_at']), r['note']) for r in requests],

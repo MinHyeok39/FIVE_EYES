@@ -18,13 +18,34 @@ export const sevKey = name => (name || '').trim().toLowerCase();
 export const sevLabel = name => MDR_SEVERITIES[sevKey(name)]?.label || name || '—';
 export const sevColor = name => MDR_SEVERITIES[sevKey(name)]?.color || '#94A3B8';
 
-/** blocked는 문자열 "true"/"false"와 불리언을 모두 처리(대소문자 무관). */
-export function isBlocked(v) {
+// 차단 칸(2026-12-03). Falcon의 pattern_disposition은 비트 묶음이고, 256 자리는 "방지 정책이 꺼져 그 조치를 하지 않았다"로 읽는다.
+// 근거: 2026-12-02 12:08:11 탐지의 콘솔 표기 'Policy disabled - Process not killed'가 272(= 16 + 256)였다. 공식 문서로는 미확인.
+// 수집기는 종료·격리 계열 표시만 보고 blocked=true로 저장하고 Splunk에 든 값은 바꾸지 않으므로, 화면이 여기서 가려 쓴다.
+// 티켓 보고서(backend/app/ticket_labels.py)도 같은 규칙이다.
+export const POLICY_DISABLED_BIT = 256;
+export const BLOCK_LABELS = {blocked: '차단', policy_disabled: '탐지만(정책 꺼짐)', detect_only: '탐지만'};
+
+/** 숫자에 정책 꺼짐 자리가 있으면 true. 값이 없거나 숫자가 아니면 없는 것으로 본다. */
+export function policyDisabled(disposition) {
+  const text = disposition == null ? '' : String(disposition).trim();
+  return /^[0-9]+$/.test(text) && Math.floor(Number(text) / POLICY_DISABLED_BIT) % 2 === 1;
+}
+
+/** 저장된 blocked 값 그대로의 뜻. 문자열 "true"/"false"와 불리언을 모두 처리(대소문자 무관). */
+function blockedFlag(v) {
   if (v === true) return true;
   if (v === false) return false;
   return String(v).trim().toLowerCase() === 'true';
 }
-export const blockedLabel = v => (isBlocked(v) ? '차단' : '탐지만');
+
+/** 'blocked' | 'policy_disabled' | 'detect_only'. disposition(pattern_disposition)이 없으면 blocked 값만으로 정한다. */
+export function blockState(blocked, disposition) {
+  if (!blockedFlag(blocked)) return 'detect_only';
+  return policyDisabled(disposition) ? 'policy_disabled' : 'blocked';
+}
+/** 실제로 막은 탐지만 true: blocked=true이고 정책 꺼짐 자리가 없을 때. */
+export const isBlocked = (v, disposition) => blockState(v, disposition) === 'blocked';
+export const blockedLabel = (v, disposition) => BLOCK_LABELS[blockState(v, disposition)];
 
 export const shortKey = k => (k ? String(k).slice(0, 12) : '');
 

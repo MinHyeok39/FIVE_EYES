@@ -161,7 +161,7 @@ export function DetailPanel({row, auth, showToast, search, onClose, onBack, jump
         <DetailField label="원본 탐지명(API)" value={row.detection_name} />
         <DetailField label="단말" value={row.hostname} />
         <DetailField label="심각도" value={sevLabel(row.severity_name)} />
-        <DetailField label="차단" value={blockedLabel(row.blocked)} />
+        <DetailField label="차단" value={blockedLabel(row.blocked, row.pattern_disposition)} />
         <DetailField label="전술" value={row.tactic} />
         <DetailField label="기법" value={[row.technique_id, row.technique].filter(Boolean).join(' · ')} />
         <DetailField label="탐지 시각" value={kstStamp(row._time)} mono />
@@ -281,7 +281,7 @@ export default function MdrDetectionsPage() {
                   <td className="mdr-detection" title={`${detectionLabel(r)} (${r.detection_name || ''})`}>
                     {detectionLabel(r)}{r.detection_name && <small className="mdr-detection-sub">{r.detection_name}</small>}
                   </td>
-                  <td>{isBlocked(r.blocked) ? '차단' : <span className="muted">탐지만</span>}</td>
+                  <td>{isBlocked(r.blocked, r.pattern_disposition) ? '차단' : <span className="muted">{blockedLabel(r.blocked, r.pattern_disposition)}</span>}</td>
                   <td className="mdr-ticket-cell">{linkedTickets(r).length
                     ? <Link className="mono" to={ticketHref(linkedTickets(r)[0].id, search)} title={linkedText(linkedTickets(r))}>{linkedTickets(r)[0].id}{linkedTickets(r).length > 1 && <small className="muted"> 외 {linkedTickets(r).length - 1}</small>}</Link>
                     : <span className="muted">—</span>}</td>

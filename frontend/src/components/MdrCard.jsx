@@ -41,7 +41,7 @@ function VerifiedTable({rows, showToast}) {
                 <td className="mdr-detection" title={`${detectionLabel(d)} (${d.detection_name || ''})`}>
                   {detectionLabel(d)}{d.detection_name && <small className="mdr-detection-sub">{d.detection_name}</small>}
                 </td>
-                <td>{isBlocked(d.blocked) ? '차단' : <span className="muted">탐지만</span>}</td>
+                <td>{isBlocked(d.blocked, d.pattern_disposition) ? '차단' : <span className="muted">{blockedLabel(d.blocked, d.pattern_disposition)}</span>}</td>
                 <td><ShaCell sha={d.file_sha256} showToast={showToast} /></td>
               </tr>
             );

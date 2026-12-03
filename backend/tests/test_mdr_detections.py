@@ -302,3 +302,63 @@ def test_reconcile_single_splunk_call(api):
     api.splunk.mdr = {KEY1: mdr_row(KEY1, host='TESTHOST1', sha=SHA_A)}
     api.get(f'/api/tickets/{tid}/mdr-reconcile', headers=AUTH)
     assert len(api.splunk.calls) == 1  # 기록마다 검색하지 않고 한 번만
+
+
+# ---- 차단 칸: 정책이 꺼져 조치하지 않은 탐지(pattern_disposition의 256 자리)는 차단이 아니다 (2026-12-03) ----
+# 근거: 2026-12-02 12:08:11 탐지의 콘솔 표기 'Policy disabled - Process not killed'(272 = 16 + 256). 공식 문서로는 미확인.
+# 수집기 코드와 Splunk에 든 값은 그대로다. 화면(frontend/src/lib/mdrDetections.js)과 티켓 보고서가 같은 규칙으로 가려 쓴다.
+
+@pytest.mark.parametrize('blocked,disposition,state,text', [
+    ('true', '272', 'policy_disabled', '탐지만(정책 꺼짐)'),   # 종료 조치 + 정책 꺼짐
+    ('true', '16', 'blocked', '차단'),                          # 종료 조치
+    ('false', '0', 'detect_only', '탐지만'),
+    ('true', '2304', 'policy_disabled', '탐지만(정책 꺼짐)'),  # 2048 + 256
+    ('true', '2048', 'blocked', '차단'),
+    ('true', 272, 'policy_disabled', '탐지만(정책 꺼짐)'),     # 숫자로 와도 같다
+    (True, ' 272 ', 'policy_disabled', '탐지만(정책 꺼짐)'),
+    ('True', '528', 'blocked', '차단'),                         # 512 + 16: 256 자리 없음
+    ('true', None, 'blocked', '차단'),                          # 숫자를 읽을 수 없으면 blocked 값만으로
+    ('true', '', 'blocked', '차단'),
+    ('true', 'x', 'blocked', '차단'),
+    ('true', '-272', 'blocked', '차단'),
+    ('true', '272.5', 'blocked', '차단'),
+    ('false', '256', 'detect_only', '탐지만'),                  # blocked가 거짓이면 숫자와 무관
+    (None, '272', 'detect_only', '탐지만'),
+])
+def test_block_column_tells_a_switched_off_policy_from_a_block(blocked, disposition, state, text):
+    from app import ticket_labels as labels
+    detail = dict(blocked=blocked, pattern_disposition=disposition)
+    assert labels.mdr_block_state(detail) == state and labels.mdr_block_text(detail) == text
+    assert labels.mdr_block_text(dict(blocked=blocked)) == ('차단' if str(blocked).lower() == 'true' else '탐지만')   # 숫자 없는 옛 기록
+
+
+def test_screen_searches_already_carry_the_disposition_number(api):
+    for spl in (queries_mdr.detections_query(), queries_mdr.detection_detail_query(KEY1), queries_mdr.detections_by_keys_query([KEY1])):
+        assert re.search(r'\| fields [^|]*\bblocked pattern_disposition\b', spl)
+    api.splunk.mdr = {KEY1: dict(mdr_row(KEY1), pattern_disposition='272')}
+    row = api.get('/api/mdr/detections', headers=AUTH).json()['rows'][0]
+    assert (row['blocked'], row['pattern_disposition']) == ('true', '272')   # 저장값은 그대로 나가고, 화면이 가려 쓴다
+    assert api.get(f'/api/mdr/detections/{KEY1}', headers=AUTH).json()['detection']['pattern_disposition'] == '272'
+
+
+def test_ticket_report_block_column_in_both_formats(api):
+    import io
+    from pypdf import PdfReader
+    key3 = 'c' * 64
+    api.splunk.mdr = {KEY1: dict(mdr_row(KEY1, detection='First synthetic'), pattern_disposition='272'),
+                      KEY2: dict(mdr_row(KEY2, detection='Second synthetic'), pattern_disposition='16'),
+                      key3: dict(mdr_row(key3, detection='Third synthetic', blocked=False), pattern_disposition='0')}
+    made = create_ticket(api, [KEY1, KEY2, key3])
+    assert made.status_code == 201, made.text
+    tid = made.json()['ticket']['id']
+    stored = {d['detail']['detection_name']: d['detail'] for d in api.get(f'/api/tickets/{tid}', headers=AUTH).json()['mdr_detections']}
+    assert {name: (d['blocked'], d['pattern_disposition']) for name, d in stored.items()} == {
+        'First synthetic': ('true', '272'), 'Second synthetic': ('true', '16'), 'Third synthetic': ('false', '0')}
+    md = api.get(f'/api/tickets/{tid}/report', params=dict(format='md'), headers=AUTH)
+    assert md.status_code == 200, md.text
+    column = {name: line.rstrip(' |').rsplit('| ', 1)[1] for line in md.text.splitlines() for name in stored if line.startswith('|') and f'| {name} |' in line}
+    assert column == {'First synthetic': '탐지만(정책 꺼짐)', 'Second synthetic': '차단', 'Third synthetic': '탐지만'}
+    pdf = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH)
+    assert pdf.status_code == 200
+    text = re.sub(r'\s+', '', ''.join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages))
+    assert 'Firstsynthetic탐지만(정책꺼짐)' in text and 'Secondsynthetic차단' in text and 'Thirdsynthetic탐지만' in text
