@@ -30,13 +30,15 @@ services:
 # Names of pfSense rules by tracker id, shown next to the tracker in the firewall screen's "규칙별 건수" (2026-12-03). A tracker
 # that is not listed, or listed with an empty value, reads "이름 미등록". A value is the name, or { name, description } where
 # description is pfSense's own text for the rule (its label in pfctl -vvsr), shown in the name's tooltip.
-# The five names are the team lead's, from FW1's pfctl output (2026-12-03 17:10 KST). A change needs a service restart.
+# The five names are the team lead's, from FW1's pfctl output (2026-12-03 17:10 KST). The descriptions of the three rules made
+# for the lab are as FW1's rule screen shows them (read by the team lead, 2026-12-03 17:2x); the default deny rule's was seen
+# on FW1's log screen for 1000000103. A change needs a service restart.
 firewall_rule_names:
-  "1793768613": "허용 · 공격자 → Victim HTTP(포트포워딩)"
-  "1794969397": "허용 · 정상 트래픽 → Victim HTTP(포트포워딩)"
+  "1793768613": { name: "허용 · 공격자 → Victim HTTP(포트포워딩)", description: "NAT FEV_WAN_TO_VICTIM_HTTP" }
+  "1794969397": { name: "허용 · 정상 트래픽 → Victim HTTP(포트포워딩)", description: "NAT FEV_WAN_TO_VICTIM_HTTP_NORMAL" }
   "1000000103": { name: "차단 · 기본 차단(들어오는 방향)", description: "Default deny rule IPv4" }
   "1000000104": { name: "차단 · 기본 차단(나가는 방향)", description: "Default deny rule IPv4" }
-  "1793670397": "허용 · 공격자 → FW1 WAN ICMP"
+  "1793670397": { name: "허용 · 공격자 → FW1 WAN ICMP", description: "FEV_ATTACKERS_ICMP_TO_WAN" }
 
 # Drop is the value in the Suricata log. The sensor runs in Inline IPS mode (wording set by the team lead, 2026-12-02).
 actions:

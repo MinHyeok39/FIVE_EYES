@@ -73,11 +73,14 @@ def with_rules(tmp_path, change):
 
 
 def test_rule_names_come_from_the_config(monkeypatch):
-    # 12/3 17:10 팀장이 FW1 pfctl 출력에서 읽은 이름 5개. 원래 설명은 기본 차단 두 규칙에만 있다.
+    # 12/3 17:10 팀장이 FW1 pfctl 출력에서 읽은 이름 5개. 원래 설명은 다섯 규칙 모두 있다(실습용 세 규칙은 17:2x FW1 규칙 화면에서 읽은 값).
     assert RULES.fw_rule_names == {
         '1793768613': '허용 · 공격자 → Victim HTTP(포트포워딩)', '1794969397': '허용 · 정상 트래픽 → Victim HTTP(포트포워딩)',
         '1000000103': '차단 · 기본 차단(들어오는 방향)', '1000000104': '차단 · 기본 차단(나가는 방향)', '1793670397': '허용 · 공격자 → FW1 WAN ICMP'}
-    assert RULES.fw_rule_descriptions == {'1000000103': 'Default deny rule IPv4', '1000000104': 'Default deny rule IPv4'}
+    assert RULES.fw_rule_descriptions == {
+        '1793768613': 'NAT FEV_WAN_TO_VICTIM_HTTP', '1794969397': 'NAT FEV_WAN_TO_VICTIM_HTTP_NORMAL', '1793670397': 'FEV_ATTACKERS_ICMP_TO_WAN',
+        '1000000103': 'Default deny rule IPv4', '1000000104': 'Default deny rule IPv4'}
+    assert set(RULES.fw_rule_descriptions) == set(RULES.fw_rule_names)
     rows = group_rows('fw_cube', day_events())
     assert [(r['tracker'], r['name'], r['description'], r['count']) for r in analytics.firewall(rows, Filters())['top_rules']] == [
         ('1000000103', '차단 · 기본 차단(들어오는 방향)', 'Default deny rule IPv4', 9), ('1000000104', '차단 · 기본 차단(나가는 방향)', 'Default deny rule IPv4', 6)]
