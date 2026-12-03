@@ -63,6 +63,8 @@
 .nav-item:hover::before, .nav-item[aria-current=page]::before { background: var(--btn-bg); }
 /* The chosen item: until the moving mark has been measured (styles/motion.css) the item carries its own edge. */
 .nav-item[aria-current=page] { color: var(--text-1); font-weight: 500; box-shadow: inset 3px 0 0 var(--accent); }
+/* An item that is a button (일일 보고서: it opens a window, it is not a screen): the same row, none of a button's own look. */
+button.nav-item { width: 100%; min-height: 0; gap: 0; justify-content: flex-start; padding: 0; border: 0; border-radius: 0; background: transparent; text-align: left; }
 /* A count is a dot on the icon in the rail and the number when the names show. */
 .nav-dot { position: absolute; top: 7px; left: 32px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .sidebar[data-nav="open"] .nav-dot, .sidebar[data-nav="pinned"] .nav-dot { display: none; }

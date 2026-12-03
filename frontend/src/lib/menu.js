@@ -45,6 +45,10 @@ export const MENU_GROUPS = [
   ['개선', [AI_MENU[0]]],
 ];
 
+// 일일 보고서 (2026-12-03): not a screen but a window, opened from the sidebar on any screen. It stands last in the
+// group that holds the tickets and the escalations. Its name is the tooltip of the folded sidebar's icon.
+export const DAILY_REPORT = {group: '대응', label: '일일 보고서'};
+
 /** The menu as groups: [{title, items}] with the items of `menu` in their order; a group with no item in the menu is left out. */
 export function menuGroups(menu = MENU) {
   return MENU_GROUPS.map(([title, paths]) => ({title, items: menu.filter(([path]) => paths.includes(path))})).filter(group => group.items.length);

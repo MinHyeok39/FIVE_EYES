@@ -1,5 +1,5 @@
 import {Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {AlertTriangle, FileText} from 'lucide-react';
+import {AlertTriangle} from 'lucide-react';
 import {api} from '../api';
 import {AlertBoundary} from './AlertCenter';
 import DetailModal from './DetailModal';
@@ -70,6 +70,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const [dailyOpen, setDailyOpen] = useState(false), [dailyDraft, setDailyDraft] = useState(() => ({day: reportDates().yesterday, comment: ''}));
   const dailyButton = useRef(null);
   const closeDaily = useCallback(() => { setDailyOpen(false); dailyButton.current?.focus(); }, []);
+  const openDaily = useCallback(() => setDailyOpen(true), []);
   const showToast = useCallback((text, tone = 'ok') => setToast({text, tone}), []);
   useEffect(() => {
     if (!toast) return;
@@ -143,7 +144,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   return (
     <ConsoleContext.Provider value={context}>
       <div className="console" data-nav={navPin.pinned && navPin.canPin ? 'pinned' : undefined}>
-        <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} />
+        <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} onDailyReport={openDaily} dailyRef={dailyButton} />
         <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} />
         <main ref={mainEl} data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
           <div className="console-head">
@@ -157,8 +158,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
                   <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>
                 </span>
               </div>
-              {!storeRoute && !mdrRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)}
-                                         extra={pathname === DASHBOARD_PATH && <button ref={dailyButton} type="button" aria-haspopup="dialog" onClick={() => setDailyOpen(true)}><FileText size={14} strokeWidth={1.5} />일일 보고서</button>} />}
+              {!storeRoute && !mdrRoute && <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)} />}
             </div>
             {note && <p className="screen-note">{note}</p>}
           </div>

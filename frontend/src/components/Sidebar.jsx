@@ -1,10 +1,10 @@
-import {AppWindow, ArrowUpRight, Bird, Bot, BrickWall, Crosshair, LayoutDashboard, MonitorSmartphone, Network, Pin, PinOff, Router, ScrollText, Search, Send, ShieldAlert, Ticket} from 'lucide-react';
+import {AppWindow, ArrowUpRight, Bird, Bot, BrickWall, Crosshair, FileText, LayoutDashboard, MonitorSmartphone, Network, Pin, PinOff, Router, ScrollText, Search, Send, ShieldAlert, Ticket} from 'lucide-react';
 import logo from '../assets/fiveeyes-64.png';
 import Link from './Link';
 import {EXTERNAL} from '../lib/externalConfig';
 import {EXTERNAL_GROUP, NEW_TAB_NOTE, sidebarTools} from '../lib/externalTools';
 import {num} from '../lib/format';
-import {AI_MENU, ESCALATIONS_PATH, MENU, TICKETS_PATH, isCurrent, menuGroups, menuKey, navMode} from '../lib/menu';
+import {AI_MENU, DAILY_REPORT, ESCALATIONS_PATH, MENU, TICKETS_PATH, isCurrent, menuGroups, menuKey, navMode} from '../lib/menu';
 import {leaveThen} from '../lib/routeLeave';
 import {navigate} from '../lib/router';
 import {useMenuIndicator} from '../lib/useMenuIndicator';
@@ -33,8 +33,11 @@ const EXTERNAL_ICONS = {splunk: Search, fw1: Router, fw2: Network, falcon: Bird}
  * Under the menu, the outside tools that have an address (lib/externalTools): plain links that open in a new tab, an
  * icon with a small arrow in the rail and the name beside it when open. They are not part of the menu: no selection
  * mark, no count. `external` is the build's addresses; a test hands in its own.
+ * 일일 보고서 (lib/menu DAILY_REPORT) is a button at the foot of its group: it opens the report window on any screen
+ * (`onDailyReport`; `dailyRef` lets the layout give the focus back when the window closes). It is not a screen, so it
+ * is never the chosen item. Without `onDailyReport` it is not drawn.
  */
-export default function Sidebar({pathname, query, openTickets, escalationsWaiting, aiMenu, pin, external = EXTERNAL}) {
+export default function Sidebar({pathname, query, openTickets, escalationsWaiting, aiMenu, pin, external = EXTERNAL, onDailyReport, dailyRef}) {
   const tools = sidebarTools(external);
   const menu = aiMenu ? [...MENU, AI_MENU] : MENU;
   const currentKey = menuKey(pathname, menu);
@@ -78,6 +81,12 @@ export default function Sidebar({pathname, query, openTickets, escalationsWaitin
                 </Link>
               );
             })}
+            {group.title === DAILY_REPORT.group && onDailyReport && (
+              <button type="button" className="nav-item nav-action" aria-haspopup="dialog" title={DAILY_REPORT.label} ref={dailyRef} onClick={onDailyReport}>
+                <FileText size={18} strokeWidth={1.5} aria-hidden="true" />
+                <span className="nav-label nav-more">{DAILY_REPORT.label}</span>
+              </button>
+            )}
           </div>
         ))}
         <span className="menu-indicator" ref={mark.bar} aria-hidden="true" />

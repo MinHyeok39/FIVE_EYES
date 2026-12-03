@@ -141,8 +141,11 @@ test('the window opens on yesterday with the download waiting for a preview', ()
   assert.ok(!/LAB/.test(page));
 });
 
-test('the report button is on the dashboard only', () => {
+// 12/3: the report opens from the sidebar on every screen (tests/dashLayout.test.mjs); the dashboard's filter row has no button.
+test('the report item is in the sidebar on every screen, and no longer in the filter row', () => {
   const layout = path => renderToStaticMarkup(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname: path, search: '', onLogout: () => {}}));
-  assert.ok(layout('/console').includes('일일 보고서</button>'));
-  assert.ok(!layout('/console/firewall').includes('일일 보고서</button>'));
+  for (const path of ['/console', '/console/firewall', '/console/tickets', '/console/mdr']) {
+    assert.equal(layout(path).split('일일 보고서</span></button>').length, 2, path);
+    assert.ok(!layout(path).includes('일일 보고서</button>'), path);
+  }
 });
