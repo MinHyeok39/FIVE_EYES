@@ -2,7 +2,7 @@ import {Donut, Legend, StackBar, StackedArea} from '../components/Charts';
 import Link from '../components/Link';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
-import {CHART, display, num, replyBlockNote, stamp} from '../lib/format';
+import {CHART, display, num, replyBlockNote, ruleName, stamp} from '../lib/format';
 
 const colorOf = a => (a === 'block' ? CHART.block : a === 'pass' ? CHART.pass : CHART.other);
 const donutItems = actions => Object.entries(actions).map(([label, count]) => ({label: display(label), count, color: colorOf(label)}));
@@ -56,7 +56,7 @@ export default function FirewallPage() {
       </Panel>
       <div className="three-even">
         <Panel title="Top 차단 출발지"><Load state={state}>{d => <TopBlockRows rows={d.top_block_sources} />}</Load></Panel>
-        <Panel title="Top 목적지 포트·서비스">
+        <Panel title="Top 목적지 포트·서비스" subtitle="응답 패킷 차단 제외">
           <Load state={state}>{d => (d.top_ports.length ? (
             <table className="compact">
               <thead><tr><th>포트</th><th>서비스</th><th className="right">건수</th></tr></thead>
@@ -67,8 +67,8 @@ export default function FirewallPage() {
         <Panel title="규칙별 건수" subtitle="pfSense tracker">
           <Load state={state}>{d => (d.top_rules.length ? (
             <table className="compact">
-              <thead><tr><th>Tracker</th><th className="right">건수</th></tr></thead>
-              <tbody>{d.top_rules.map(r => <tr key={r.tracker}><td className="mono"><Link to={eventsHref({}, {source: 'fiveeyes_fw', q: r.tracker})}>{r.tracker}</Link></td><td className="mono num right">{num(r.count)}</td></tr>)}</tbody>
+              <thead><tr><th>Tracker</th><th>규칙 이름</th><th className="right">건수</th></tr></thead>
+              <tbody>{d.top_rules.map(r => <tr key={r.tracker}><td className="mono"><Link to={eventsHref({}, {source: 'fiveeyes_fw', q: r.tracker})}>{r.tracker}</Link></td><td className={r.name ? 'ellipsis-cell' : 'muted'} title={r.name || undefined}>{ruleName(r.name)}</td><td className="mono num right">{num(r.count)}</td></tr>)}</tbody>
             </table>
           ) : <p className="empty">규칙 기록이 없습니다.</p>)}</Load>
         </Panel>

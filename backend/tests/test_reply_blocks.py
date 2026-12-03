@@ -150,8 +150,11 @@ def test_counts_do_not_move():
     fw_split = group_rows('fw_cube', events)
     fw_merged = group_rows('fw_cube', [dict(e, fw_scope=None, fw_peer=None, fw_peer_id=None) for e in events])
     x, y = analytics.firewall(fw_split, f), analytics.firewall(fw_merged, f)
-    for key in ('interfaces', 'action_ratio', 'top_ports', 'top_rules'):
+    for key in ('interfaces', 'action_ratio', 'top_rules'):
         assert x[key] == y[key], key
+    # 12/3: a blocked reply's destination port (the client's own port) is left out of the port ranking.
+    ports = lambda view: [(p['port'], p['count']) for p in view['top_ports']]
+    assert ports(x) == [('80', 4), ('22', 3), ('47900', 2)] and ports(y) == [('47900', 8), ('80', 4), ('22', 3)]
     assert x['reply_blocks'] == dict(blocks=15, reply=6) and y['reply_blocks'] == dict(blocks=15, reply=0)
 
 

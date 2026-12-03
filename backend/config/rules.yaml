@@ -27,6 +27,12 @@ services:
   5355: llmnr
   9997: splunk-uf
 
+# Names of pfSense rules by tracker id, shown next to the tracker in the firewall screen's "규칙별 건수" (2026-12-03). A tracker
+# that is not listed, or listed with an empty value, reads "이름 미등록". Take each name from the firewall itself (the rule's
+# description in Firewall > Rules, or the label in pfctl -vvsr); none is filled in yet. A change needs a service restart.
+# Written like { "1770000000": "WAN → Victim 80 허용" }.
+firewall_rule_names: {}
+
 # Drop is the value in the Suricata log. The sensor runs in Inline IPS mode (wording set by the team lead, 2026-12-02).
 actions:
   pass: { label: pass }

@@ -23,8 +23,10 @@ export const AI_MENU = ['/console/ai-candidates', '탐지 개선 후보', '탐�
 // A line under a screen's title that says what the screen counts (2026-12-03). Only the screens named here have one;
 // the menu name, the title and the filter's name of such a screen are as they were.
 export const ATTACKERS_PATH = '/console/attackers';
+export const FIREWALL_PATH = '/console/firewall';
 export const SCREEN_NOTES = {
   [ATTACKERS_PATH]: '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동) 기준 · 등록되지 않은 출발지는 기타',
+  [FIREWALL_PATH]: 'FW1(외부) 방화벽 로그 기준',
 };
 /** The note of a screen's address, '' when it has none. */
 export const screenNote = pathname => (Object.hasOwn(SCREEN_NOTES, pathname) ? SCREEN_NOTES[pathname] : '');

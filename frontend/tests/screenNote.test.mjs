@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {AI_MENU, ATTACKERS_PATH, MENU, SCREEN_NOTES, screenNote} from '../src/lib/menu.js';
+import {AI_MENU, ATTACKERS_PATH, FIREWALL_PATH, MENU, SCREEN_NOTES, screenNote} from '../src/lib/menu.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const NOTE = '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동) 기준 · 등록되지 않은 출발지는 기타';
@@ -15,8 +15,9 @@ const NOTE = '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동)
 test('the attackers screen has the note, word for word; no other address has one', () => {
   assert.equal(ATTACKERS_PATH, '/console/attackers');
   assert.equal(screenNote(ATTACKERS_PATH), NOTE);
-  assert.deepEqual(SCREEN_NOTES, {'/console/attackers': NOTE});
-  for (const [path] of [...MENU, AI_MENU]) if (path !== ATTACKERS_PATH) assert.equal(screenNote(path), '', path);
+  // 12/3 화면 점검: 방화벽 화면에도 한 줄이 생겼다(tests/screenReview.test.mjs). 그 밖의 주소에는 없다.
+  assert.deepEqual(SCREEN_NOTES, {'/console/attackers': NOTE, '/console/firewall': 'FW1(외부) 방화벽 로그 기준'});
+  for (const [path] of [...MENU, AI_MENU]) if (path !== ATTACKERS_PATH && path !== FIREWALL_PATH) assert.equal(screenNote(path), '', path);
   for (const path of ['/console/attackers/', '/console/nowhere', '', 'constructor', 'toString']) assert.equal(screenNote(path), '', path);
 });
 
@@ -40,7 +41,7 @@ test('on the screen: one line at the foot of the title band, under the title row
   assert.equal(page.split(`<p class="screen-note">${NOTE}</p>`).length, 2, 'the note is there once');
   assert.match(page, /<h1>공격자<\/h1><span class="subline">FIVE_EYES · /);
   assert.match(page, /<\/div><p class="screen-note">[^<]+<\/p><\/div>/, 'after the title row, the last thing in the band');
-  for (const path of ['/console', '/console/detections', '/console/firewall', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {
+  for (const path of ['/console', '/console/detections', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {
     assert.ok(!layout(path).includes('screen-note'), path);
   }
   // it reads like the subline above it, and it comes in with the rest of the band (styles/motion.css: every child of the band but the title row)

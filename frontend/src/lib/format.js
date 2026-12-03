@@ -70,6 +70,10 @@ export function idsGapNote(s) {
 export const replyBlockShort = n => (n > 0 ? `이 중 응답 패킷 차단 ${num(n)}건` : '');
 export const replyBlockTip = n => (n > 0 ? `이 중 응답 패킷 차단 ${num(n)}건: 상태 없는 응답이며 공격 요청 차단이 아님(방화벽 화면과 같은 기준)` : '');
 
+/** A pfSense rule's name on the firewall screen (rules.yaml firewall_rule_names); a tracker without one says so. */
+export const RULE_NAME_MISSING = '이름 미등록';
+export const ruleName = name => name || RULE_NAME_MISSING;
+
 const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱'};
 /** Placeholders from the API read as words on screen. */
 export const display = v => RAW_VALUES[v] ?? v;

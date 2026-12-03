@@ -5,15 +5,18 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {idsGapNote, replyBlockShort, replyBlockTip} from '../src/lib/format.js';
+import {RULE_NAME_MISSING, idsGapNote, replyBlockShort, replyBlockTip, ruleName} from '../src/lib/format.js';
+import {FIREWALL_PATH, MENU, screenNote} from '../src/lib/menu.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-let server, overview;
+let server, overview, ConsoleLayout;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
   overview = await server.ssrLoadModule('/src/pages/OverviewPage.jsx');
+  ConsoleLayout = (await server.ssrLoadModule('/src/components/ConsoleLayout.jsx')).default;
 });
+const layout = pathname => renderToStaticMarkup(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname, search: '', onLogout: () => {}}));
 after(() => server.close());
 
 // ── 2. 메인 KPI ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -60,4 +63,24 @@ test('2: the FW block card says how many of its blocks are blocked replies, in t
     assert.match(plain, /<small>제외된 시스템 이벤트 1,402건<\/small>/);
     assert.match(plain, /^ title="기준">/);
   }
+});
+
+// ── 3. 방화벽 화면 ─────────────────────────────────────────────────────────────────────────────────────────────────
+test('3: the firewall screen says under its title which firewall it shows; its menu name and title stay', () => {
+  assert.equal(FIREWALL_PATH, '/console/firewall');
+  assert.equal(screenNote(FIREWALL_PATH), 'FW1(외부) 방화벽 로그 기준');
+  assert.deepEqual(MENU.find(([path]) => path === FIREWALL_PATH), ['/console/firewall', '방화벽', '방화벽']);
+  const page = layout(FIREWALL_PATH);
+  assert.equal(page.split('<p class="screen-note">FW1(외부) 방화벽 로그 기준</p>').length, 2, 'the note is there once');
+  assert.match(page, /<h1>방화벽<\/h1>/);
+});
+
+test('3: the port ranking says that blocked replies are left out; a rule without a name says so', () => {
+  const page = read('../src/pages/FirewallPage.jsx');
+  assert.match(page, /<Panel title="Top 목적지 포트·서비스" subtitle="응답 패킷 차단 제외">/);
+  assert.match(page, /<thead><tr><th>Tracker<\/th><th>규칙 이름<\/th><th className="right">건수<\/th><\/tr><\/thead>/);
+  assert.match(page, /<td className=\{r\.name \? 'ellipsis-cell' : 'muted'\} title=\{r\.name \|\| undefined\}>\{ruleName\(r\.name\)\}<\/td>/);
+  assert.equal(RULE_NAME_MISSING, '이름 미등록');
+  assert.equal(ruleName('WAN 기본 차단'), 'WAN 기본 차단');
+  for (const none of [undefined, null, '']) assert.equal(ruleName(none), '이름 미등록');
 });
