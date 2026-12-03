@@ -17,8 +17,8 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 test('the menu item, the screen title and the path say 탐지 개선 후보; the address is the one it was', () => {
   assert.deepEqual(AI_MENU, ['/console/ai-candidates', '탐지 개선 후보', '탐지 개선 후보']);
   assert.equal(AI_CANDIDATES_PATH, AI_MENU[0]);
-  assert.deepEqual(crumbsOf(AI_MENU[0], [...MENU, AI_MENU]), {group: 'AI', label: '탐지 개선 후보'});
-  assert.deepEqual(menuGroups([...MENU, AI_MENU]).at(-1), {title: 'AI', items: [AI_MENU]});
+  assert.deepEqual(crumbsOf(AI_MENU[0], [...MENU, AI_MENU]), {group: '개선', label: '탐지 개선 후보'});
+  assert.deepEqual(menuGroups([...MENU, AI_MENU]).at(-1), {title: '개선', items: [AI_MENU]});
   // one source for the three places: the layout's title and the panel's title read the menu's
   assert.match(read('../src/components/ConsoleLayout.jsx'), /aiCandidatesRoute \? AI_MENU\[2\] :/);
   assert.match(read('../src/pages/AiCandidatesPage.jsx'), /<Panel title=\{AI_MENU\[2\]\} subtitle=\{CANDIDATE_NOTE\}>/);
@@ -90,4 +90,19 @@ test('on the screen: the sidebar\'s link and the screen\'s panel carry the new w
   assert.match(page, /<h2 class="panel-title">탐지 개선 후보<span class="sep">\|<\/span>/);
   assert.match(page, /<button type="button" aria-pressed="true">룰 후보<\/button><button type="button" aria-pressed="false">오탐 모음 · 재학습 후보<\/button>/);
   assert.ok(!page.includes('AI 후보') && !page.includes('의심 요청') && !page.includes('재학습 정상 후보'));
+});
+
+// 2026-12-03, later the same day: the sidebar's last group is titled '개선' (it was 'AI'). The title only — the groups'
+// order, the items, their names and their addresses are as they were. The top bar's path shows the same group name.
+test('the sidebar\'s last group is titled 개선; the order, the items\' names and the addresses are as they were', () => {
+  const groups = menuGroups([...MENU, AI_MENU]);
+  assert.deepEqual(groups.map(g => g.title), ['현황', '분석', '단말', '대응', '개선']);
+  assert.deepEqual(groups.flatMap(g => g.items), [...MENU, AI_MENU], 'every item once, in the menu\'s order');
+  assert.deepEqual([...MENU, AI_MENU].map(([path, label]) => `${path} ${label}`), [
+    '/console Dashboard', '/console/attackers 공격자', '/console/detections 탐지', '/console/firewall 방화벽', '/console/web 웹', '/console/events 이벤트',
+    '/console/mdr 단말 탐지(MDR)', '/console/tickets 티켓', '/console/escalations CERT 이관', '/console/ai-candidates 탐지 개선 후보']);
+  const side = html(Sidebar, {pathname: '/console', query: '', aiMenu: true});
+  assert.match(side, /<div class="nav-group" role="group" aria-label="개선"><span class="nav-group-title" aria-hidden="true"><span class="nav-more">개선<\/span><\/span>/);
+  assert.ok(!/aria-label="AI"|<span class="nav-more">AI<\/span>/.test(side), 'the old title is gone');
+  assert.ok(!html(Sidebar, {pathname: '/console', query: '', aiMenu: false}).includes('aria-label="개선"'), 'no group without its item');
 });

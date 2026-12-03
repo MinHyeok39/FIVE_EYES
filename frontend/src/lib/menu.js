@@ -24,13 +24,14 @@ export const isCurrent = (pathname, path) => pathname === path || (path === TICK
 /** The menu item a console address belongs to (a ticket's detail belongs to 티켓); null when it has none. */
 export const menuKey = (pathname, menu = MENU) => menu.find(([path]) => isCurrent(pathname, path))?.[0] ?? null;
 
-// The sidebar's groups, in menu order: [group name, addresses].
+// The sidebar's groups, in menu order: [group name, addresses]. The top bar's path shows the same group name.
+// The last group is named '개선' (2026-12-03, before that 'AI'); its item, order and address are as they were.
 export const MENU_GROUPS = [
   ['현황', ['/console']],
   ['분석', ['/console/attackers', '/console/detections', '/console/firewall', '/console/web', '/console/events']],
   ['단말', ['/console/mdr']],
   ['대응', [TICKETS_PATH, ESCALATIONS_PATH]],
-  ['AI', [AI_MENU[0]]],
+  ['개선', [AI_MENU[0]]],
 ];
 
 /** The menu as groups: [{title, items}] with the items of `menu` in their order; a group with no item in the menu is left out. */

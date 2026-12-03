@@ -32,10 +32,10 @@ const bar = props => screen(createElement(ConsoleContext.Provider, {value: {auth
   createElement(TopBar, {pathname: '/console', query: '', status: 'live', username: 'analyst', onLogout: () => {}, ...props})));
 const text = html => html.replace(/<[^>]*>/g, '');
 
-test('the menu in groups: every item in one group, in the menu\'s order; AI only when its menu item is there', () => {
+test('the menu in groups: every item in one group, in the menu\'s order; 개선 only when its menu item is there', () => {
   const titles = menu => menuGroups(menu).map(g => `${g.title}: ${g.items.map(([, label]) => label).join(', ')}`);
   assert.deepEqual(titles(MENU), ['현황: Dashboard', '분석: 공격자, 탐지, 방화벽, 웹, 이벤트', '단말: 단말 탐지(MDR)', '대응: 티켓, CERT 이관']);
-  assert.deepEqual(titles([...MENU, AI_MENU]).at(-1), 'AI: 탐지 개선 후보');
+  assert.deepEqual(titles([...MENU, AI_MENU]).at(-1), '개선: 탐지 개선 후보');
   const grouped = MENU_GROUPS.flatMap(([, paths]) => paths);
   assert.deepEqual(grouped, [...MENU, AI_MENU].map(([path]) => path), 'the groups hold the whole menu once, in its order');
 });
@@ -46,7 +46,7 @@ test('the top bar\'s path is the group and the menu name of the screen; a ticket
   assert.deepEqual(crumbsOf('/console/tickets/T-20261201-001'), {group: '대응', label: '티켓'});
   assert.deepEqual(crumbsOf('/console/escalations'), {group: '대응', label: 'CERT 이관'});
   assert.equal(crumbsOf(AI_MENU[0]), null, 'no path for a screen whose menu item is off');
-  assert.deepEqual(crumbsOf(AI_MENU[0], [...MENU, AI_MENU]), {group: 'AI', label: '탐지 개선 후보'});
+  assert.deepEqual(crumbsOf(AI_MENU[0], [...MENU, AI_MENU]), {group: '개선', label: '탐지 개선 후보'});
   assert.equal(crumbsOf('/console/nowhere'), null);
 });
 
@@ -98,7 +98,7 @@ test('Sidebar, folded: the logo button, the groups with an icon and the name for
   assert.equal(new Set(items.map(m => /class="lucide ([^"]*)"/.exec(m[2])[1])).size, MENU.length, 'no two items share an icon');
   assert.ok(!/menu-count|nav-dot/.test(html), 'no count, no dot');
   assert.match(html, /<button type="button" class="nav-pin" aria-pressed="false">/);
-  assert.match(side({aiMenu: true}), /<div class="nav-group" role="group" aria-label="AI">.*?<a href="\/console\/ai-candidates" class="nav-item">/s);
+  assert.match(side({aiMenu: true}), /<div class="nav-group" role="group" aria-label="개선">.*?<a href="\/console\/ai-candidates" class="nav-item">/s);
 });
 
 test('Sidebar: open counts show as a dot on the icon and as the number with the names; none at zero', () => {
@@ -130,7 +130,7 @@ test('TopBar: the path on the left and the tools it always had on the right; the
   assert.match(tools, /^<a href="\/intro" class="world-link">.*?World view<\/a><span class="status [a-z]*"><i><\/i>[^<]+<\/span>/s);
   assert.match(tools, /<span class="user"><span class="avatar">AN<\/span>analyst<\/span><button class="icon-button" aria-label="로그아웃" title="로그아웃">.*?<\/button>$/s);
   assert.match(bar({pathname: '/console/nowhere'}), /<p class="crumbs"><\/p>/, 'no path for an address with no menu item');
-  assert.match(bar({pathname: AI_MENU[0], aiMenu: true}), /<span>AI<\/span><i aria-hidden="true">›<\/i><b>탐지 개선 후보<\/b>/);
+  assert.match(bar({pathname: AI_MENU[0], aiMenu: true}), /<span>개선<\/span><i aria-hidden="true">›<\/i><b>탐지 개선 후보<\/b>/);
   assert.match(bar({pathname: AI_MENU[0]}), /<p class="crumbs"><\/p>/);
 });
 
