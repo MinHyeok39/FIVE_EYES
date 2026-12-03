@@ -5,6 +5,8 @@ each other, nor with the dashboard's custom range for the same day. Every senten
 no guessed cause, no external service. A failed search is shown as a failure, never as 0.
 """
 import asyncio
+import hashlib
+import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time as dtime, timedelta
@@ -31,6 +33,11 @@ FAILED = '조회 실패'
 NOT_COMPARABLE = '비교 불가'
 COMMENT_MAX = 2000
 NO_COMMENT = '특이사항 없음'
+# One number for one target day (report_id); when a copy was made is a line of its own, and the body's hash leaves it out.
+GENERATED_LABEL = '생성 시각'
+HASH_LABEL = '본문 해시'
+HASH_NOTE = '생성 시각을 뺀 본문의 SHA-256 앞 8자'
+HASH_LENGTH = 8
 SYSLOG = ('fiveeyes_fw', 'fiveeyes_ids')
 TOP = 5
 WEEKDAYS = '월화수목금토일'
@@ -699,6 +706,23 @@ def definitions(wait_minutes, period):
 
 
 # The whole report
+def report_id(day):
+    """The report's number is its target day's: the preview, the Markdown file and the PDF of one day carry the same one,
+    however often and whenever they are made."""
+    return f'DR-{day:%Y%m%d}'
+
+
+def body_hash(report, comment=''):
+    """The first digits of the sha256 of what a copy says, less when it was made (generated_at and the GENERATED_LABEL
+    lines). Two copies of one day with the same values and the same comment show the same digits; any other value, the
+    account, the app version or the comment changes them. From the structure, so both file formats show the same digits."""
+    body = {name: value for name, value in report.items() if name != 'generated_at'}
+    body['header'] = [row for row in report['header'] if row[0] != GENERATED_LABEL]
+    body['appendix'] = {**report['appendix'], 'generation': [row for row in report['appendix']['generation'] if row[0] != GENERATED_LABEL]}
+    text = json.dumps([body, comment or ''], ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:HASH_LENGTH]
+
+
 def assemble(period, data, records, wait_minutes, generated_at, account, app_version, store_error=None):
     """Plain values for every renderer. data: fetch() output; records: TicketStore.day_records() or None with store_error."""
     minimum = RULES.daily_report.compare_min_count
@@ -712,21 +736,20 @@ def assemble(period, data, records, wait_minutes, generated_at, account, app_ver
         ticket_section(records, period, wait_minutes, store_error),
     ]
     status = collection(period, get('day', 'cube'), get('day', 'event_ts'), get('compare', 'event_ts'), get('day', 'web_excluded'))
-    made = datetime.fromtimestamp(generated_at, KST)
-    report_id = f'DR-{period.day:%Y%m%d}-{made:%Y%m%d%H%M%S}'
+    number, made = report_id(period.day), f'{stamp(generated_at)} (KST)'
     compare_failed = [name for name in CUBE_NAMES if not get('compare', name).ok]
     failed = [s['title'] for s in sections if s['failed']]
     return dict(
-        id=report_id, grade=GRADE, title=TITLE, date=period.day.isoformat(), today=period.today, as_of=period.end,
+        id=number, grade=GRADE, title=TITLE, date=period.day.isoformat(), today=period.today, as_of=period.end,
         earliest=period.start, latest=period.end, compare_earliest=period.compare_start, compare_latest=period.compare_end,
         compare_label=period.compare_label, generated_at=generated_at,
         header=[['대상일', day_text(period.day)], ['집계 범위', span_text(period.start, period.end, period.today)],
                 ['비교 대상', f'{period.compare_label} ' + span_text(period.compare_start, period.compare_end, period.today)],
-                ['작성 시각', f'{stamp(generated_at)} (KST)'], ['작성 계정', f'{account} ({ACCOUNT_NOTE})'],
+                [GENERATED_LABEL, made], ['작성 계정', f'{account} ({ACCOUNT_NOTE})'],
                 ['데이터 출처', SOURCES], ['적용 필터', FILTER_TEXT]],
         collection=status, sections=sections, failed=failed, compare_failed=compare_failed,
         appendix=dict(definitions=definitions(wait_minutes, period),
-                      generation=[['보고서 ID', report_id], ['생성 시각', f'{stamp(generated_at)} (KST)'],
+                      generation=[['보고서 ID', number], [GENERATED_LABEL, made],
                                   ['앱 버전', f'{app_version} (서비스 시작 시점 커밋, 작업 트리 변경 여부는 알 수 없음)' if app_version else '확인 불가']]),
     )
 

@@ -15,6 +15,12 @@ def clean_comment(comment):
     return (comment or '').strip()[:dr.COMMENT_MAX]
 
 
+def generation_rows(report, comment=''):
+    """The 생성 정보 lines of a file: what assemble gives, then the body's hash as the file's last line. The comment is part
+    of the body, so the hash is worked out here, where the comment is known."""
+    return report['appendix']['generation'] + [[dr.HASH_LABEL, f'{dr.body_hash(report, clean_comment(comment))} ({dr.HASH_NOTE})']]
+
+
 def file_name(day, export_format):
     return f'FIVE_EYES-일일관제보고서-{day}.{export_format}', f'FIVE_EYES-daily-report-{day}.{export_format}'
 
@@ -51,7 +57,7 @@ def render_markdown(report, comment=''):
             parts.append(inline(' '.join(item['text'])))
     parts += [f'## {COMMENT_TITLE}', quote(clean_comment(comment), dr.NO_COMMENT), '## 부록', '### 지표 정의',
               md_table(('항목', '정의'), report['appendix']['definitions']), '### 생성 정보',
-              '\n'.join(f'- {name}: {inline(value)}' for name, value in report['appendix']['generation'])]
+              '\n'.join(f'- {name}: {inline(value)}' for name, value in generation_rows(report, comment))]
     return '\n\n'.join(parts) + '\n'
 
 
@@ -117,6 +123,6 @@ def _render(report, comment):
     flow += [Paragraph(COMMENT_TITLE, h1), Paragraph(_text(clean_comment(comment), dr.NO_COMMENT), body),
              Paragraph('부록', h1), Paragraph('지표 정의', h2), table(dict(headers=['항목', '정의'], rows=report['appendix']['definitions'])),
              Paragraph('생성 정보', h2)]
-    flow += [Paragraph(f'{_text(name)}: {_text(value)}', body) for name, value in report['appendix']['generation']]
+    flow += [Paragraph(f'{_text(name)}: {_text(value)}', body) for name, value in generation_rows(report, comment)]
     return build(flow, title=f"{report['title']} {report['date']}", subject=report['grade'],
                  header_left=f"{report['grade']} · {report['title']} {report['date']}", header_right=f"{report['id']}")

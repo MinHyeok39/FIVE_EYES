@@ -11,8 +11,8 @@ import pytest
 from pypdf import PdfReader
 
 from app import daily_report as dr, daily_report_render as render, main
-from test_daily_report import (ARTEX, AUTH, KALI, OUTSIDE_SERVER, START, VICTIM, build, by_id, fake_splunk, fw, ids, records, web,
-                               yesterday)
+from test_daily_report import (ARTEX, AUTH, KALI, MADE, OUTSIDE_SERVER, START, VICTIM, build, by_id, fake_splunk, fw, ids, made_at, records,
+                               web, yesterday)
 from test_daily_report import clean_cache, live_client  # noqa: F401  (fixtures)
 
 WRITE = {**AUTH, 'X-FE-Request': '1'}
@@ -192,3 +192,51 @@ def test_today_download_uses_the_preview_window(live_client, capsys):
     assert len(calls) == 9                                               # same window, so the cached searches
     assert download(live_client, today, as_of=preview['earliest'] - 10).status_code == 422
     assert download(live_client, today, as_of=int(time.time()) + 600).status_code == 422
+
+
+# The number, the time of making and the body's hash in the files (2026-12-03)
+HASH_LINE = r'- 본문 해시: ([0-9a-f]{8}) \(생성 시각을 뺀 본문의 SHA-256 앞 8자\)'
+
+
+def test_both_files_carry_the_days_number_and_end_with_the_same_body_hash():
+    report = sample()
+    digits = dr.body_hash(report, '관제 의견 한 줄')
+    md = render.render_markdown(report, '  관제 의견 한 줄\n')
+    assert md.endswith(f'- 본문 해시: {digits} (생성 시각을 뺀 본문의 SHA-256 앞 8자)\n') and re.search(HASH_LINE + r'\n$', md)
+    assert md.count('- 보고서 ID: DR-20261107\n') == 1 and md.count('- 생성 시각: 2026-11-08 01:00:00 (KST)\n') == 2
+    assert md.index('- 생성 시각: ') < md.index('## 수집 상태'), 'the time of making is in the head'
+    assert '작성 시각' not in md and 'DR-20261107-' not in md
+    text = flat(pdf_text(render.render_pdf(report, '관제 의견 한 줄')))
+    assert f'본문해시:{digits}(생성시각을뺀본문의SHA-256앞8자)' in text
+    assert '보고서ID:DR-20261107' in text and text.count('생성시각:2026-11-0801:00:00(KST)') == 2 and 'DR-20261107-' not in text
+    # another comment is another body; no comment is a body too
+    assert dr.body_hash(report) != digits and render.render_markdown(report).endswith(f'- 본문 해시: {dr.body_hash(report)} (생성 시각을 뺀 본문의 SHA-256 앞 8자)\n')
+    assert render.generation_rows(report, '관제 의견 한 줄')[:3] == report['appendix']['generation'] and len(report['appendix']['generation']) == 3
+
+
+def test_copies_of_one_day_made_at_other_times_differ_in_the_time_lines_only():
+    events = [fw(START + 3600 + i, ARTEX, VICTIM) for i in range(4)]
+    first, later = render.render_markdown(made_at(MADE, events), '의견').splitlines(), render.render_markdown(made_at(MADE + 4321, events), '의견').splitlines()
+    assert len(first) == len(later)
+    assert [pair for pair in zip(first, later) if pair[0] != pair[1]] == [('- 생성 시각: 2026-11-09 00:00:00 (KST)', '- 생성 시각: 2026-11-09 01:12:01 (KST)')] * 2
+    assert first[-1] == later[-1] and re.fullmatch(HASH_LINE, first[-1])
+    fewer = render.render_markdown(made_at(MADE, events[:3]), '의견').splitlines()
+    assert fewer[-1] != first[-1] and re.fullmatch(HASH_LINE, fewer[-1]), 'another count, another hash under the same number'
+
+
+def test_preview_and_both_downloads_carry_one_number(live_client, capsys):
+    day = yesterday()
+    start = dr.day_start(day)
+    fake_splunk(day, {start: [fw(start + 3600, ARTEX, VICTIM)]}, [])
+    number = f'DR-{day:%Y%m%d}'
+    preview = live_client.get(f'/api/reports/daily?date={day}', headers=AUTH).json()
+    assert preview['id'] == number and re.fullmatch(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(KST\)', dict(preview['header'])['생성 시각'])
+    capsys.readouterr()
+    md = download(live_client, day, comment='같은 의견').text
+    pdf = flat(pdf_text(download(live_client, day, 'pdf', comment='같은 의견').content))
+    assert f'- 보고서 ID: {number}\n' in md and f'보고서ID:{number}' in pdf
+    digits = re.search(HASH_LINE + r'\n$', md).group(1)
+    assert f'본문해시:{digits}(' in pdf, 'the same values and the same comment: the same digits in both files'
+    assert digits == dr.body_hash(preview, '같은 의견'), 'and they are the digits of what the preview showed'
+    lines = [line for line in capsys.readouterr().err.splitlines() if 'daily report id=' in line]
+    assert len(lines) == 2 and all(f'id={number} date={day} ' in line for line in lines)

@@ -510,9 +510,64 @@ def test_header_and_appendix():
     definitions = dict(report['appendix']['definitions'])
     assert definitions['웹 오류 로그'] == '웹 오류 로그(apache_error)는 시각이 9시간 이르게 저장되므로, 지난 날짜의 제외 건수가 나중에 늘 수 있다. 웹 요청 수에는 영향 없음'
     assert definitions['공격 관련 이벤트'] == analytics.ATTACK_BASIS and '5분 구간' in definitions['수집 공백 판정']
-    assert re.fullmatch(r'DR-20261107-\d{14}', report['id']) and report['appendix']['generation'][2][1].startswith('abc1234 ')
+    assert report['id'] == 'DR-20261107' and report['appendix']['generation'][2][1].startswith('abc1234 ')
     assert [s['id'] for s in report['sections']] == ['fw', 'detect', 'top_attackers', 'top_signatures', 'top_blocks', 'tickets']
     json.dumps(report)
+
+
+# The number, the time of making and the body's hash (2026-12-03): the number is the target day's, so every copy of a day
+# carries the same one; when a copy was made is a line of its own; the hash tells whether two copies say the same.
+MADE = START + 2 * 86400  # 2026-11-09 00:00:00 KST
+
+
+def made_at(generated_at, day_events=(), account='analyst', version='abc1234', p=None, records=EMPTY_RECORDS):
+    p = p or period()
+    return dr.assemble(p, data_for(list(day_events), [], p), records, 30, generated_at, account, version)
+
+
+def test_report_number_is_the_target_day_whenever_the_copy_is_made():
+    first, later = made_at(MADE), made_at(MADE + 4321)
+    assert first['id'] == later['id'] == dr.report_id(DAY) == 'DR-20261107'
+    assert first['appendix']['generation'][0] == ['보고서 ID', 'DR-20261107']
+    assert dr.report_id(date(2026, 1, 5)) == 'DR-20260105'
+    # today's report carries today's number as well; its window and its time of making tell its copies apart
+    now = START + 10 * 3600
+    today = period(DAY, now)
+    assert today.today and dr.assemble(today, data_for([], [], today), EMPTY_RECORDS, 30, now, 'analyst', 'abc1234')['id'] == 'DR-20261107'
+
+
+def test_time_of_making_is_its_own_line_at_the_head():
+    first, later = made_at(MADE), made_at(MADE + 4321)
+    assert [name for name, _ in first['header']] == ['대상일', '집계 범위', '비교 대상', '생성 시각', '작성 계정', '데이터 출처', '적용 필터']
+    assert ['생성 시각', '2026-11-09 00:00:00 (KST)'] in first['header'] and ['생성 시각', '2026-11-09 01:12:01 (KST)'] in later['header']
+    assert first['appendix']['generation'][1] == ['생성 시각', '2026-11-09 00:00:00 (KST)']
+    assert [name for name, _ in first['appendix']['generation']] == ['보고서 ID', '생성 시각', '앱 버전']
+    assert (first['generated_at'], later['generated_at']) == (MADE, MADE + 4321)
+    assert '20261109' not in first['id'] and '000000' not in first['id']
+
+
+def test_body_hash_leaves_out_the_time_of_making_and_nothing_else():
+    events = [fw(START + 3600 + i, ARTEX, VICTIM) for i in range(4)]
+    first, later = made_at(MADE, events), made_at(MADE + 4321, events)
+    digits = dr.body_hash(first)
+    assert re.fullmatch(r'[0-9a-f]{8}', digits) and dr.body_hash(later) == digits
+    assert dr.body_hash(first, '') == digits and dr.body_hash(first, None) == digits
+    # anything else a copy says changes the digits: a count, the comment, the account, the app version, the day
+    assert dr.body_hash(made_at(MADE, events[:3])) != digits
+    assert dr.body_hash(first, '의견') != digits and dr.body_hash(first, '의견') == dr.body_hash(later, '의견')
+    assert dr.body_hash(made_at(MADE, events, account='other')) != digits
+    assert dr.body_hash(made_at(MADE, events, version='def5678')) != digits
+    other_day = period(DAY - timedelta(days=1))
+    assert dr.body_hash(made_at(MADE, events, p=other_day)) != digits
+    assert len({digits, dr.body_hash(first, '의견'), dr.body_hash(made_at(MADE, events[:3]))}) == 3
+
+
+def test_body_hash_reads_the_report_without_changing_it():
+    report = made_at(MADE, [fw(START + 3600, ARTEX, VICTIM)], records=records())
+    before = json.dumps(report, ensure_ascii=False, sort_keys=True)
+    assert dr.body_hash(report, 'x') == dr.body_hash(json.loads(before), 'x'), 'the same digits from the JSON the API sends'
+    assert json.dumps(report, ensure_ascii=False, sort_keys=True) == before
+    assert ['생성 시각', '2026-11-09 00:00:00 (KST)'] in report['header'] and report['generated_at'] == MADE
 
 
 def test_no_sentence_guesses_a_cause_or_says_victim_reply_for_outside_traffic():

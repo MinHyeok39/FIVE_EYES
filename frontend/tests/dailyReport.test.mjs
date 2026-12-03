@@ -97,8 +97,8 @@ test('the daily report menu has its own names and waits for the preview', () => 
 });
 
 const report = {
-  id: 'DR-20261107-20261110140000', date: '2026-11-07', today: false, as_of: 1794063600, failed: ['2-2. 탐지 시그니처'],
-  header: [['대상일', '2026-11-07 (토)'], ['집계 범위', '2026-11-07 00:00:00 ~ 23:59:59 (KST)']],
+  id: 'DR-20261107', date: '2026-11-07', today: false, as_of: 1794063600, failed: ['2-2. 탐지 시그니처'],
+  header: [['대상일', '2026-11-07 (토)'], ['집계 범위', '2026-11-07 00:00:00 ~ 23:59:59 (KST)'], ['생성 시각', '2026-11-10 14:00:00 (KST)']],
   collection: {lines: [{level: 'info', text: '가동 구간 09:17:53 ~ 17:41:46'}, {level: 'warning', text: '수집 공백 10:00:18 ~ 11:24:27(84.2분)'}],
                devices: {caption: null, headers: ['장비', '수신 건수', '파싱률', '마지막 수신·경보'], rows: [['방화벽(pfSense)', '5,773', '100.0%', '17:41:46']]}},
   sections: [
@@ -119,6 +119,17 @@ test('the preview shows every part as text', () => {
   }
   assert.ok(page.includes('&lt;b&gt;제목&lt;/b&gt;') && !page.includes('<b>제목</b>'));
   assert.ok(!/LAB/.test(page));
+});
+
+// 2026-12-03: the report's number is its target day's (DR-YYYYMMDD) and when a copy was made is a line of the head.
+// Both come from the server as they are; the window shows them and makes up neither.
+test('the preview shows when it was made in its head, and the window names the report by the number the server gave', () => {
+  const page = renderToStaticMarkup(createElement(Dialog.ReportPreview, {report}));
+  assert.ok(page.includes('<dt>생성 시각</dt><dd>2026-11-10 14:00:00 (KST)</dd>'));
+  assert.ok(!page.includes('DR-'), 'the number is under the preview, not in it');
+  const code = readFileSync(new URL('../src/components/DailyReportDialog.jsx', import.meta.url), 'utf8');
+  assert.match(code, /\{state\.data \? `보고서 \$\{state\.data\.id\}` : '미리보기가 나오면 내려받을 수 있습니다\.'\}/);
+  assert.ok(!/DR-/.test(code) && !/DR-/.test(readFileSync(new URL('../src/lib/dailyReport.js', import.meta.url), 'utf8')), 'no number is made in the browser');
 });
 
 test('the window opens on yesterday with the download waiting for a preview', () => {
