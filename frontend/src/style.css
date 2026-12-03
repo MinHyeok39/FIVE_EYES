@@ -784,7 +784,9 @@ table.compact.fit td.ellipsis-cell { width: 100%; max-width: 0; }
 .ml-badge { display: inline-block; padding: 0 6px; line-height: 18px; border: 1px solid var(--sep); border-radius: var(--radius); color: var(--text-2); font-size: var(--fs-11); white-space: nowrap; }
 .ml-badge.ml-unpaired { border-color: #d9822b; color: #f0b27a; }
 .ml-badge.ml-paired, .ml-badge.ml-ref { border-color: var(--sep); color: var(--text-2); }
-.ml-block { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--sep); border-radius: var(--radius); }
+/* The AI blocks (ticket detail, event detail, same-source record) are boxes like .panel: the same plate and line
+   (2026-12-03). Until then they had no plate and a grey line, so the ticket detail's block let the ground through. */
+.ml-block { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
 .ml-block h3 { margin: 0 0 6px; font-size: var(--fs-13); }
 .ml-block p { margin: 4px 0; font-size: var(--fs-12); }
 .ml-small { font-size: var(--fs-11); }

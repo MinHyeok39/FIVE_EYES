@@ -69,3 +69,15 @@ test('8: the intro\'s ground is the console\'s, one definition; its boxes take t
   // the help panel keeps the intro's own line, which it had through --panel-border until now
   assert.match(intro, /\n\.hud-help \{[^}]*border: 1px solid var\(--hud-border\);/);
 });
+
+// ── 9. AI 블록 배경 ────────────────────────────────────────────────────────────────────────────────────────────────
+test('9: the AI blocks take the console box\'s plate and line', () => {
+  assert.match(css, /\n\.ml-block \{ margin: 10px 0; padding: 10px 12px; border: 1px solid var\(--panel-border\); border-radius: var\(--radius\); background: var\(--panel-bg\); \}/);
+  assert.ok(!/\.ml-block \{[^}]*var\(--sep\)/.test(css));
+  // the three places that draw one: the event detail's AI block, the ticket detail's AI panel, the same-source record
+  const sources = {'../src/components/AiPanel.jsx': 2, '../src/components/AiSourceDialog.jsx': 1};
+  for (const [file, n] of Object.entries(sources)) assert.equal(read(file).split('className="ml-block"').length - 1, n, file);
+  for (const file of ['../src/components/MdrForm.jsx', '../src/pages/DetectionsPage.jsx', '../src/pages/MdrDetectionsPage.jsx', '../src/components/TicketForm.jsx']) {
+    assert.ok(!read(file).includes('ml-block'), `${file}: no AI block`);
+  }
+});
