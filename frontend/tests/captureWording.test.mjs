@@ -120,14 +120,14 @@ test('every trend chart says "빈 구간은 0으로 표시", none keeps the shor
   }
 });
 
-test('the AI notes and the ticket summary line say IPS; "IDS/IPS" and "Snort 경계 IDS" stay', async () => {
+test('the AI notes and the ticket summary line say IPS; "Snort 경계 IDS" stays (the source name is "IPS(Suricata)" since 12/3)', async () => {
   const {footnote, labelInfo, sourceSummaryText} = await server.ssrLoadModule('/src/lib/ml.js');
   const {names, ENGINES} = await server.ssrLoadModule('/src/lib/format.js');
   assert.match(footnote(null)[1], /이 요청을 IPS가 잡았다는 뜻이 아닙니다\.$/);
   assert.match(labelInfo('suspect_paired', null, {ids: {count: 2}}).tip, /이 요청을 IPS가 잡았는지는 알 수 없음/);
   assert.match(sourceSummaryText(1, null, 'ticket'), /\(IPS 근거 시각 ±\d+초, 요청 단위 대조 아님\)$/);
   assert.doesNotMatch(read('../src/lib/ml.js'), /IDS가 잡았|IDS 근거 시각/);
-  assert.equal(names.fiveeyes_ids, 'IDS/IPS');
+  assert.equal(names.fiveeyes_ids, 'IPS(Suricata)');
   assert.equal(ENGINES.snort[0], 'Snort 경계 IDS');
 });
 

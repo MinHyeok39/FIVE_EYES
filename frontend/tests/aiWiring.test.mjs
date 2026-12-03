@@ -105,7 +105,7 @@ test('the ticket panel reads the stored scores as the backend returns them', () 
   const panel = html(TicketPanel, {ticket, scores: [score], meta: null});
   assert.match(panel, /<td class="mono">11\/25 10:00:00<\/td>/);
   assert.match(panel, /경보 출발지의 AI 고위험/);
-  assert.match(panel, /있음 3건 \(11\/25 10:02:00\)/);
+  assert.match(panel, /있음 3건 · 10:02:00 조회/);
   assert.match(panel, /href="\/console\/ai-candidates\?kind=rule"/);
   assert.equal(ml.candidateKind({...ticket, verdict: 'benign'}), 'normal');
   assert.equal(ml.candidateKind({...ticket, verdict: 'pending'}), '');

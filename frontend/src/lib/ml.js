@@ -157,7 +157,7 @@ export function verdictNote(ticket) {
   return '';
 }
 
-export const CANDIDATE_NOTE = '사람이 판정한 티켓에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.';
+export const CANDIDATE_NOTE = 'AI 미탐 의심 티켓 중 사람이 판정한 것에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.';
 // 탭 이름(2026-12-03): 둘째 탭은 '오탐 모음 · 재학습 후보'(앞 이름 '재학습 정상 후보'). 첫 탭은 정탐으로 판정이 끝난 티켓만 나오므로 그대로다.
 export const CANDIDATE_KINDS = {rule: '룰 후보', normal: '오탐 모음 · 재학습 후보'};
 

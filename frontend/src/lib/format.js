@@ -9,7 +9,7 @@ export const typeColor = type => TYPE_COLORS[type] || '#64748B';
 export const ATTACKER_COLORS = ['#B7ABD9', '#8FBAD6', '#A9C2A4', '#D1B48C'];
 // The chart tooltip is a plate like the menus: it follows the same tokens (the series colors above do not change).
 export const TOOLTIP_STYLE = {background: 'var(--surface)', border: '1px solid var(--panel-border)', borderRadius: 'var(--radius)'};
-export const names = {fiveeyes_fw: 'pfSense 방화벽', fiveeyes_ids: 'IDS/IPS', fiveeyes_web: 'Apache 웹'};
+export const names = {fiveeyes_fw: 'pfSense 방화벽', fiveeyes_ids: 'IPS(Suricata)', fiveeyes_web: 'Apache 웹'};
 export const pct = rate => (rate == null ? '—' : (rate * 100).toFixed(1) + '%');
 export const num = n => Number(n || 0).toLocaleString();
 const KST = {timeZone: 'Asia/Seoul', hour12: false};
@@ -21,6 +21,8 @@ export const stamp = t => (t ? part(t, {month: '2-digit', day: '2-digit'}).repla
 export const axisTime = t => part(t, {month: '2-digit', day: '2-digit'}).replace('-', '/') + ' ' + part(t, {hour: '2-digit', minute: '2-digit'});
 export const ENGINES = {snort: ['Snort 경계 IDS', 'engine-snort'], suricata: ['Suricata 내부 IPS', 'engine-suricata']};
 export const ACTIONS = {Drop: ['Drop 판정', 'action-drop', 'Suricata 로그의 Drop 표시. Inline IPS 모드'], wDrop: ['차단 룰(미차단)', 'action-wdrop'], alert: ['경보만', 'action-alert']};
+/** 'HH:MM:SS' (KST): the time of day alone, where the day is already clear from the row. */
+export const clock = t => (t ? part(t, {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—');
 // Splunk exports a single value as a string and several values as an array.
 // SID numbers repeat between generators; show gid:sid unless it is the default rule generator 1.
 const hasGid = r => r.gid && r.gid !== '1' && r.gid !== 'unparsed';

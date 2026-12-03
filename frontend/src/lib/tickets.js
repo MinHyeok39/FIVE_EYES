@@ -155,6 +155,9 @@ export function socCloseStageText(ticket) {
 /** What datetime-local shows, in KST whatever the browser's zone. */
 export const kstInputValue = (now = new Date()) => new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 16);
 
+/** CERT 이관 현황의 접수 확인·회신 칸에 기록이 없을 때: 완료(종결)된 행은 더 기다리는 것이 아니므로 '기록 없음', 그 밖에는 '대기'. */
+export const certMissingText = stage => (stage === 'closed' ? '기록 없음' : '대기');
+
 export const RESPONSE_KINDS = {
   ack: {label: '접수 확인', path: '/cert-ack', toast: '접수 확인 기록', recordedField: 'cert_ack_at', maxLength: 2000},
   reply: {label: '회신', path: '/cert-reply', toast: '회신 기록', recordedField: 'cert_reply_at', maxLength: 4000},

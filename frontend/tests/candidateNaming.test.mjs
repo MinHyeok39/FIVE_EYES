@@ -33,7 +33,7 @@ test('why the first tab is not a waiting list: both tabs hold judged tickets onl
   const store = read('../../backend/app/tickets.py');
   assert.match(store, /^AI_CANDIDATE_VERDICTS = dict\(rule=\('true_positive',\), normal=\('false_positive', 'benign'\)\)$/m);
   assert.match(store, /WHERE t\.origin=\? AND t\.verdict IN \(\{marks\}\) ORDER BY t\.updated_at DESC/);
-  assert.equal(CANDIDATE_NOTE, '사람이 판정한 티켓에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.');
+  assert.equal(CANDIDATE_NOTE, 'AI 미탐 의심 티켓 중 사람이 판정한 것에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.');
 });
 
 test('not renamed: the API, the CSV file, the code\'s names and the other AI words', () => {

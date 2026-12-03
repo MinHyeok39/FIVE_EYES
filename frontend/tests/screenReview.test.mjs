@@ -5,16 +5,19 @@ import {after, before, test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
-import {RULE_NAME_MISSING, display, idsGapNote, replyBlockShort, replyBlockTip, ruleName} from '../src/lib/format.js';
+import {RULE_NAME_MISSING, clock, display, idsGapNote, names, replyBlockShort, replyBlockTip, ruleName} from '../src/lib/format.js';
 import {FIREWALL_PATH, MENU, screenNote} from '../src/lib/menu.js';
+import {CANDIDATE_NOTE} from '../src/lib/ml.js';
+import {certMissingText} from '../src/lib/tickets.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-let server, overview, ConsoleLayout;
+let server, overview, ConsoleLayout, aiPanel;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
   overview = await server.ssrLoadModule('/src/pages/OverviewPage.jsx');
   ConsoleLayout = (await server.ssrLoadModule('/src/components/ConsoleLayout.jsx')).default;
+  aiPanel = await server.ssrLoadModule('/src/components/AiPanel.jsx');
 });
 const layout = pathname => renderToStaticMarkup(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname, search: '', onLogout: () => {}}));
 after(() => server.close());
@@ -91,4 +94,37 @@ test('4: a request line that was only a line break reads "빈 요청줄" in the 
   assert.equal(display('\n'), '\n');                  // 진짜 줄바꿈 문자는 아니다
   assert.deepEqual(['GET', 'OPTIONS', '-', 'unknown', 'unparsed', '404'].map(display), ['GET', 'OPTIONS', '미파싱', '미상', '미파싱', '404']);
   assert.match(read('../src/pages/WebPage.jsx'), /\{d\.methods\.map\(m => <th key=\{m\} className="right">\{display\(m\)\}<\/th>\)\}/);
+});
+
+// ── 5. 이벤트 화면 소스 선택 ───────────────────────────────────────────────────────────────────────────────────────
+test('5: the events screen\'s source list says "IPS(Suricata)"; the values it sends and the other two names stay', () => {
+  assert.deepEqual(names, {fiveeyes_fw: 'pfSense 방화벽', fiveeyes_ids: 'IPS(Suricata)', fiveeyes_web: 'Apache 웹'});
+  const page = read('../src/pages/EventsPage.jsx');
+  assert.match(page, /<option value="all">모든 소스<\/option>\n\s*\{Object\.entries\(names\)\.map\(\(\[k, v\]\) => <option key=\{k\} value=\{k\}>\{v\}<\/option>\)\}/);
+});
+
+// ── 6. 탐지 개선 후보 설명 ─────────────────────────────────────────────────────────────────────────────────────────
+test('6: the candidates screen says which tickets its rows come from', () => {
+  assert.equal(CANDIDATE_NOTE, 'AI 미탐 의심 티켓 중 사람이 판정한 것에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.');
+});
+
+// ── 7. CERT 이관 현황 ──────────────────────────────────────────────────────────────────────────────────────────────
+test('7: a finished row with no receipt or reply on record says "기록 없음"; a row still open keeps "대기"', () => {
+  assert.equal(certMissingText('closed'), '기록 없음');
+  for (const stage of ['ack_wait', 'acked', 'replied', undefined]) assert.equal(certMissingText(stage), '대기');
+  const page = read('../src/pages/EscalationsPage.jsx');
+  assert.equal(page.split('<span className="muted">{certMissingText(row.stage)}</span>').length, 3, 'both cells');
+  assert.ok(!page.includes('<span className="muted">대기</span>'));
+});
+
+// ── 9. 티켓 AI 패널의 IPS 경보 칸 ──────────────────────────────────────────────────────────────────────────────────
+test('9: the IPS column says when it was looked up, not a bare time in brackets', () => {
+  assert.equal(clock(1795568522), '10:02:02');
+  assert.equal(clock(0), '—');
+  const at = '2026-11-25T10:02:00+09:00';
+  assert.equal(aiPanel.idsCell({ids_state: 'none', ids_checked_at: at}), '없음 · 10:02:00 조회');
+  assert.equal(aiPanel.idsCell({ids_state: 'found', ids_count: 3, ids_checked_at: at}), '있음 3건 · 10:02:00 조회');
+  assert.equal(aiPanel.idsCell({ids_state: 'unknown', ids_checked_at: at}), '확인 불가 · 10:02:00 조회');
+  assert.equal(aiPanel.idsCell({ids_state: 'none'}), '없음');
+  assert.equal(aiPanel.idsCell({ids_state: 'none', ids_checked_at: '2026-11-25T00:00:05+09:00'}), '없음 · 00:00:05 조회');
 });

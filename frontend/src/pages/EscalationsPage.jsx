@@ -8,7 +8,7 @@ import {SeverityBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
 import {navigate} from '../lib/router';
-import {ESCALATION_STAGES, REPLY_TIME_LABEL, RESPONSE_KINDS, elapsedText, kstText, newResponseDraft, responseBody, responseBlock, ticketHref} from '../lib/tickets';
+import {ESCALATION_STAGES, REPLY_TIME_LABEL, RESPONSE_KINDS, certMissingText, elapsedText, kstText, newResponseDraft, responseBody, responseBlock, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
 
 const COLUMNS = ['티켓 ID', '제목', '심각도', '이관 시각', '경과 시간', '접수 확인', '회신', '차단 요청 처리', '작업'];
@@ -35,8 +35,8 @@ function Row({row, highlighted, search, recordButton, draft, busy, onToggle, onC
         <td><SeverityBadge value={row.severity} /></td>
         <td className="mono">{kstText(row.escalated_at)}</td>
         <td className={'mono' + (row.overdue ? ' overdue' : '')} title={row.overdue ? `기준 ${row.wait_minutes}분 초과` : undefined}>{elapsedText(row.elapsed_seconds)}</td>
-        <td>{row.cert_ack_at ? <span title={kstText(row.cert_ack_at)}>{row.cert_ack_by}</span> : <span className="muted">대기</span>}</td>
-        <td>{row.cert_reply_at ? <span className="mono" title={`${REPLY_TIME_LABEL} ${kstText(row.cert_reply_at)}`}>수신</span> : <span className="muted">대기</span>}</td>
+        <td>{row.cert_ack_at ? <span title={kstText(row.cert_ack_at)}>{row.cert_ack_by}</span> : <span className="muted">{certMissingText(row.stage)}</span>}</td>
+        <td>{row.cert_reply_at ? <span className="mono" title={`${REPLY_TIME_LABEL} ${kstText(row.cert_reply_at)}`}>수신</span> : <span className="muted">{certMissingText(row.stage)}</span>}</td>
         <td>{row.requests_open ? <span className="overdue-text">{requestText(row)}</span> : requestText(row)}</td>
         <td>
           <div className="esc-actions">

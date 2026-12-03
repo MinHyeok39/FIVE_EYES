@@ -4,7 +4,7 @@ import {
   AI_CANDIDATES_PATH, IDS_COLUMN, SCORE_LABEL_TEXT, canCreateAiTicket, candidateKind, cleanText, epochOf, evidenceText, footnote, idsColumnTip,
   idsText, labelInfo, modelText, verdictNote,
 } from '../lib/ml';
-import {stamp} from '../lib/format';
+import {clock, stamp} from '../lib/format';
 
 // AI 위험도 블록(이벤트 상세 창)과 패널(AI 미탐 의심 티켓 상세). 점수는 참고용이며 심각도가 아니다.
 
@@ -40,7 +40,8 @@ const IDS_TEXT = {none: '없음', found: '있음', pending: '확인 중', unknow
 export function idsCell(score) {
   const base = IDS_TEXT[score.ids_state] || '—';
   const count = score.ids_state === 'found' && score.ids_count != null ? ` ${score.ids_count}건` : '';
-  const when = score.ids_checked_at ? ` (${stamp(epochOf(score.ids_checked_at))})` : '';
+  // '없음 · 10:02:00 조회': 괄호 안의 시각이 경보 시각으로 읽히지 않게, 확인한 시각임을 적는다(2026-12-03).
+  const when = score.ids_checked_at ? ` · ${clock(epochOf(score.ids_checked_at))} 조회` : '';
   return base + count + when;
 }
 
