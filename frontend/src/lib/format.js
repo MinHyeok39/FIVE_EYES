@@ -57,6 +57,19 @@ export function leftOutNotes(leftOut) {
 /** Blocked reply packets are part of the blocks, never added to them. Empty when there are none. Same words as the daily report. */
 export const replyBlockNote = r => (r?.reply ? `차단 ${num(r.blocks)}건 — 이 중 응답 패킷 차단 ${num(r.reply)}건(상태 없는 응답, 공격 요청 차단 아님)` : '');
 
+/** The attack events card counts IPS alerts from an attacker or external source only; the IPS card counts every alert. This
+ *  line, for the card's tooltip, names the gap. s: the API's cards.attack_attempts.ids_sources; '' when the API has none. */
+export function idsGapNote(s) {
+  if (!s) return '';
+  const parts = [`출발지 불명(NAT) ${num(s.nat_unknown)}`, `Victim 응답 ${num(s.victim)}`, s.other > 0 && `기타 출발지 ${num(s.other)}`].filter(Boolean);
+  return `IPS ${num(s.attacker)}건은 공격자 출발 경보만 센 값. IPS 탐지 카드 ${num(s.total)}건과의 차이 ${num(s.total - s.attacker)}건: ${parts.join(' · ')}`;
+}
+
+/** The FW block card's words for blocked reply packets: part of the card's number, counted the way the firewall screen does.
+ *  Both are '' when there are none. */
+export const replyBlockShort = n => (n > 0 ? `이 중 응답 패킷 차단 ${num(n)}건` : '');
+export const replyBlockTip = n => (n > 0 ? `이 중 응답 패킷 차단 ${num(n)}건: 상태 없는 응답이며 공격 요청 차단이 아님(방화벽 화면과 같은 기준)` : '');
+
 const RAW_VALUES = {unknown: '미상', unparsed: '미파싱', '-': '미파싱'};
 /** Placeholders from the API read as words on screen. */
 export const display = v => RAW_VALUES[v] ?? v;

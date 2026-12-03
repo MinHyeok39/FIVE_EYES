@@ -10,7 +10,7 @@ import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
 import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
 import {SEVERITIES, STAGES, STATUSES, socDuration} from '../lib/tickets';
-import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, num, pct, sidTerm, stamp, typeColor, NOT_COMPARABLE} from '../lib/format';
+import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, deltaText, idsGapNote, num, pct, replyBlockShort, replyBlockTip, sidTerm, stamp, typeColor, NOT_COMPARABLE} from '../lib/format';
 
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
@@ -62,11 +62,16 @@ export function Kpis({state, excludeSystem}) {
   const d = state.data, cards = d?.cards;
   const suricata = d?.suricata_actions || [];
   const action = id => suricata.find(a => a.action === id)?.count ?? 0;
+  // 공격 관련 이벤트의 IPS는 공격자 출발 경보만 센 값이다: IPS 탐지 카드(모든 경보)와의 차이는 카드 툴팁에 적는다.
+  // FW 차단의 보조 문구는 응답 패킷 차단이 있을 때 그 건수로 시작한다(방화벽 화면과 같은 기준, 차단 수의 일부).
+  const systemSub = excludeSystem ? `제외된 시스템 이벤트 ${num(d?.excluded_system_events)}건` : '시스템 트래픽 포함';
+  const replyBlocks = cards?.fw_block.reply_blocks;
+  const tips = {attack_attempts: idsGapNote(cards?.attack_attempts.ids_sources), fw_block: replyBlockTip(replyBlocks)};
   const items = [
-    [Crosshair, 'attack_attempts', '공격 관련 이벤트', cards && `계층별 로그 합계 · FW ${num(cards.attack_attempts.by_layer.fw)} · IPS ${num(cards.attack_attempts.by_layer.ids)} · 웹 ${num(cards.attack_attempts.by_layer.web)}`, '계층별 로그 합계 · FW 888 · IPS 888 · 웹 888'],
+    [Crosshair, 'attack_attempts', '공격 관련 이벤트', cards && `계층별 로그 합계 · FW ${num(cards.attack_attempts.by_layer.fw)} · IPS ${num(cards.attack_attempts.by_layer.ids)}(공격자 출발) · 웹 ${num(cards.attack_attempts.by_layer.web)}`, '계층별 로그 합계 · FW 888 · IPS 888(공격자 출발) · 웹 888'],
     [Shield, 'ids_detections', 'IPS 탐지', 'Suricata 내부 IPS 경보'],
     [ShieldAlert, 'ips_drop_verdict', 'IPS Drop 판정', cards && verdictSub(action('wDrop'), action('alert')), '경보만 88'],
-    [Network, 'fw_block', excludeSystem ? 'FW 차단 · 잡음 제외' : 'FW 차단', d && (excludeSystem ? `제외된 시스템 이벤트 ${num(d.excluded_system_events)}건` : '시스템 트래픽 포함'), excludeSystem ? '제외된 시스템 이벤트 888건' : '시스템 트래픽 포함'],
+    [Network, 'fw_block', excludeSystem ? 'FW 차단 · 잡음 제외' : 'FW 차단', d && [replyBlockShort(replyBlocks), systemSub].filter(Boolean).join(' · '), excludeSystem ? '제외된 시스템 이벤트 888건' : '시스템 트래픽 포함'],
     [Activity, 'active_attacker_ips', '활성 공격자 IP', '공격 관련 이벤트 출발지 · 선택 기간'],
   ];
   const shown = useRef({});
@@ -81,7 +86,7 @@ export function Kpis({state, excludeSystem}) {
         const noCompare = key === 'active_attacker_ips' && delta.text === NOT_COMPARABLE;
         const held = shown.current[key] || {sub: usual, delta: USUAL_DELTA};
         return (
-          <article className="kpi" key={key} title={cards?.[key]?.basis}>
+          <article className="kpi" key={key} title={[cards?.[key]?.basis, tips[key]].filter(Boolean).join('\n') || undefined}>
             <span className="kpi-tile"><Icon size={22} strokeWidth={1.5} /></span>
             <div className="kpi-body">
               <CountUp as="strong" value={state.error || !cards ? null : Number(cards[key].value || 0)} format={num} />

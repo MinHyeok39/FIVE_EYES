@@ -102,6 +102,18 @@ KPI_BASIS = dict(
 )
 
 
+def ids_sources(rows):
+    """IDS alerts of already selected cube rows: all of them (the IPS card) against those from an attacker or external source (the
+    IPS part of the attack events card), and who the rest is recorded from. nat_unknown + victim + other is always the gap. The
+    Victim's part is counted the way the attacker status panel does (alert_sources)."""
+    alerts = [r for r in rows if r.get('index') == 'fiveeyes_ids']
+    rest = [r for r in alerts if not is_attacker_source(r)]
+    hidden = total(r for r in rest if r.get('attacker_id') == NAT_UNKNOWN)
+    victim = total(r for r in rest if r.get('attacker_id') != NAT_UNKNOWN and r.get('n_src') == RULES.victim)
+    everything, gap = total(alerts), total(rest)
+    return dict(total=everything, attacker=everything - gap, nat_unknown=hidden, victim=victim, other=gap - hidden - victim)
+
+
 def _change(value, before):
     """before=None: the previous period cannot be searched, which is different from a previous period of zero."""
     if before is None:
@@ -120,7 +132,12 @@ def kpi(current, previous, f, estimates):
     for key, value in now_counts.items():
         cards[key] = dict(_change(value, None if old_counts is None else old_counts[key]), basis=basis[key])
     cards['attack_attempts']['by_layer'] = attack_breakdown([r for r in now_rows if is_attacker_source(r)])
+    # by_layer.ids counts alerts from an attacker or external source only; the IPS card counts every alert. The card says so
+    # and its tooltip names the gap (2026-12-03).
+    cards['attack_attempts']['ids_sources'] = ids_sources(now_rows)
     cards['fw_block']['victim_targeted'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and str(r.get('to_victim')) == '1')
+    # Part of the blocks, not more blocks: the same rows the firewall screen counts (firewall() reply_blocks).
+    cards['fw_block']['reply_blocks'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and is_reply_block(r))
     events_now, events_before = total(now_rows), None if old_rows is None else total(old_rows)
     suricata = Counter()
     for row in now_rows:
@@ -141,7 +158,7 @@ FUNNEL_STEPS = (
     ('fw_pass', 'FW 통과(포트포워딩)', '공격자·외부 출발지의 Victim 대상 방화벽 pass 이벤트. 상태 유지 연결은 첫 패킷만 기록될 수 있음'),
     ('suricata', 'Suricata 탐지', 'Suricata 경보 건수, NAT 이후'),
     ('suricata_drop', 'Suricata Drop 판정', 'Suricata 로그의 Drop 표시 건수. Inline IPS 모드'),
-    ('web', '웹 응답', 'Apache 접근 로그 건수와 상태 코드'),
+    ('web', '웹 요청', 'Apache 접근 로그 건수와 상태 코드'),
 )
 
 

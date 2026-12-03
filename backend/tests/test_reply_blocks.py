@@ -138,7 +138,10 @@ def test_counts_do_not_move():
     events = day_events()
     split, merged = group_rows('cube', events), group_rows('cube', [dict(e, fw_scope=None) for e in events])
     f = Filters(exclude_system=True)
-    assert analytics.kpi(split, split, f, ESTIMATES) == analytics.kpi(merged, merged, f, ESTIMATES)
+    now, plain = analytics.kpi(split, split, f, ESTIMATES), analytics.kpi(merged, merged, f, ESTIMATES)
+    # 12/3: the FW block card also says how many of its blocks are blocked replies. Every count stays as it is.
+    assert now['cards']['fw_block'].pop('reply_blocks') == 6 and plain['cards']['fw_block'].pop('reply_blocks') == 0
+    assert now == plain
     assert analytics.funnel(split, f) == analytics.funnel(merged, f)
     assert analytics.data_quality(split, []) == analytics.data_quality(merged, [])
     assert analytics.attacker_ip_top(split) == analytics.attacker_ip_top(merged)

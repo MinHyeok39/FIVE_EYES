@@ -43,7 +43,7 @@ test('"차단 룰(미차단)" is left out of the KPI line and of the verdict leg
 
 test('KPI cards: 공격 관련 이벤트 with the layer sum line, IPS 탐지', () => {
   const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69)), excludeSystem: true}));
-  assert.match(cards, /<small>계층별 로그 합계 · FW 690 · IPS 745 · 웹 222<\/small>/);
+  assert.match(cards, /<small>계층별 로그 합계 · FW 690 · IPS 745\(공격자 출발\) · 웹 222<\/small>/);
   for (const title of ['공격 관련 이벤트', 'IPS 탐지', 'IPS Drop 판정', '활성 공격자 IP']) assert.ok(cards.includes(title), title);
   assert.match(cards, /<small>공격 관련 이벤트 출발지 · 선택 기간<\/small>/);
   assert.doesNotMatch(cards, /공격 시도|IDS/);
