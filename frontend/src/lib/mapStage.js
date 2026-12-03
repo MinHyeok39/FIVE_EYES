@@ -176,8 +176,8 @@ export class MapStage {
   drawSky() {
     const c = this.sky.getContext('2d'), w = this.width, h = this.height, d = this.dpr, m = Math.max(w, h);
     c.setTransform(d, 0, 0, d, 0, 0);
-    c.fillStyle = DARK.sky;
-    c.fillRect(0, 0, w, h);
+    // No ground of its own (2026-12-03): the intro's ground (the console's, style.css) shows under the faint haze and the stars.
+    c.clearRect(0, 0, w, h);
     const haze = c.createRadialGradient(w / 2, h / 2, m * 0.35, w / 2, h / 2, m * 0.8);
     haze.addColorStop(0, `rgba(${DARK.haze},0)`);
     haze.addColorStop(1, `rgba(${DARK.haze},.18)`);

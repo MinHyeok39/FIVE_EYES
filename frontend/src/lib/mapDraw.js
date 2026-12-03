@@ -1,15 +1,21 @@
 /**
  * Dark tone of the attack map (P7-1 directives 10-2, 10-4), with a slight blue-grey (14:0x team lead: the grey read poorly;
  * not the old navy). The lit-sphere shading and the land shadow stay as they were.
+ * 2026-12-03 (team lead): the sea and land fills are navy, and 0.8 opaque, so the intro's ground (the console's) shows a
+ * little through the globe and the flat map. Each fill is the old blue-grey turned by NAVY (R×0.72, G×1.05+3, B×1.6+8,
+ * rounded): oceanLight #3A4756, oceanMid #1B2430, oceanEdge #0A0F15, flatOcean #0D141C and land #121A23 before. Lines,
+ * labels, the atmosphere and the shading are as they were. The sky canvas no longer paints the screen (no `sky` colour):
+ * only its faint haze and the stars, over the intro's ground.
  */
+export const NAVY = ([r, g, b]) => [Math.round(r * 0.72), Math.min(255, Math.round(g * 1.05 + 3)), Math.min(255, Math.round(b * 1.6 + 8))];
+export const SEA_LAND_ALPHA = 0.8;
 export const DARK = {
-  sky: '#04070B',
   haze: '30,60,82',
-  // Sphere lit from the upper left: brighter there, darker away from it and at the edge (10-4). Blue-grey sea.
-  oceanLight: '#3A4756', oceanMid: '#1B2430', oceanEdge: '#0A0F15',
+  // Sphere lit from the upper left: brighter there, darker away from it and at the edge (10-4). Navy sea since 12-03.
+  oceanLight: '#2A4E92', oceanMid: '#132955', oceanEdge: '#07132A',
   shadeMid: 'rgba(0,0,0,.5)', shadeEdge: 'rgba(0,0,0,.82)', specular: '255,255,255',
-  flatOcean: '#0D141C',
-  land: '#121A23', landShadow: 'rgba(0,0,0,.7)',
+  flatOcean: '#091835',
+  land: '#0D1E40', landShadow: 'rgba(0,0,0,.7)',
   // Coastline light blue-grey (#8FA3B8), brighter on the lit side.
   coastLit: 'rgba(170,188,208,.78)', coastMid: 'rgba(143,163,184,.6)', coastDark: 'rgba(143,163,184,.28)',
   coast: 'rgba(143,163,184,.6)',

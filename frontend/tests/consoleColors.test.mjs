@@ -57,7 +57,9 @@ test('the chart tooltip is a plate like the menus; the series colors are untouch
 // ── The console's ground, and what lets it through (2026-12-01) ─────────────────────────────────────────────────────
 const styleCss = bare(read('../src/style.css')), shellCss = bare(read('../src/styles/shell.css'));
 const consoleRule = /(?:^|\n)\.console \{([^}]*)\}/.exec(styleCss)[1];
-const groundText = /--console-ground:\s*([^;]+);/.exec(consoleRule)[1].replace(/\s+/g, ' ').trim();
+// 12/3: the ground and the box plate are defined once for the console and the intro (앞에는 .console 규칙 안에 있었다).
+const sharedRule = /(?:^|\n)\.console, \.intro \{([^}]*)\}/.exec(styleCss)[1];
+const groundText = /--console-ground:\s*([^;]+);/.exec(sharedRule)[1].replace(/\s+/g, ' ').trim();
 const LAYERS = [
   // the left glow: 92% at its centre, lowered from full so that Drop red holds 4.5:1 on the folded sidebar (2026-12-01)
   'radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185 / .92) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed',
@@ -66,25 +68,28 @@ const LAYERS = [
   '#000a14',
 ];
 
-test('the console ground: the four layers as given, top to bottom, fixed to the window, with no address key; on the console only', () => {
+test('the console ground: the four layers as given, top to bottom, fixed to the window, with no address key; shared with the intro since 12/3', () => {
   assert.equal(groundText, LAYERS.join(', '));
   assert.match(consoleRule, /min-height: 100vh; background: var\(--console-ground\);/);
   // the two bands that stay at the top carry the same ground, fixed the same way: nothing shows through and no seam shows
   assert.match(styleCss, /\.console-head \{ position: sticky; top: 64px; z-index: 4; padding: 18px 0 10px; background: var\(--console-ground\); \}/);
   assert.match(shellCss, /\.topbar \{ position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var\(--gutter\) 8px 0; background: var\(--console-ground\); \}/);
-  assert.equal((styleCss + shellCss).match(/var\(--console-ground\)/g).length, 3, 'the console, its top band and its title row, and nothing else');
+  // 12/3: 앞에는 3곳(콘솔·상단 띠·제목 줄)이었고 인트로 화면이 넷째가 됐다.
+  assert.equal((styleCss + shellCss).match(/var\(--console-ground\)/g).length, 4, 'the console, its top band, its title row, and the intro');
   // not the document's: the intro and the login screen are on the plain black they had
   assert.match(styleCss, /^:root \{[^}]*background: var\(--bg\);/);
   assert.match(styleCss, /\nbody \{ margin: 0; background: var\(--bg\); \}/);
   assert.equal(tokens['--bg'], '#000000');
   assert.match(bare(read('../src/styles/login.css')), /\.login \{[^}]*min-height: 100vh; background: #000; \}/);
-  assert.ok(!/console-ground/.test(style.slice(introStart, introEnd + 1).join('\n')), 'the intro does not use it');
-  assert.ok(!/blur|backdrop-filter|filter\s*:/.test(consoleRule), 'nothing is blurred');
-  assert.ok(!/animation|transition/.test(consoleRule), 'the ground is still');
+  // 12/3: 인트로도 같은 바탕을 쓴다(앞에는 '인트로는 쓰지 않음'을 확인했다). 값은 한 곳에만 있다.
+  assert.match(style.slice(introStart, introEnd + 1).join('\n'), /overflow: hidden; background: var\(--console-ground\); \}/, 'the intro paints its screen with it');
+  assert.equal(styleCss.match(/--console-ground:/g).length, 1, 'defined once');
+  assert.ok(!/blur|backdrop-filter|filter\s*:/.test(consoleRule + sharedRule), 'nothing is blurred');
+  assert.ok(!/animation|transition/.test(consoleRule + sharedRule), 'the ground is still');
 });
 
 test('panels and the folded sidebar let the ground through at 62%; the open plate, the modal, the path map, borders and corners are what they were', () => {
-  assert.match(consoleRule, /--panel-bg: rgb\(3 7 11 \/ \.62\);/);
+  assert.match(sharedRule, /--panel-bg: rgb\(3 7 11 \/ \.62\);/);          // 12/3: the console's and the intro's (앞에는 consoleRule)
   assert.equal(tokens['--panel-bg'], '#03070bd9', 'outside the console (the login screen\'s error box) the token keeps its value');
   assert.match(shellCss, /\.sidebar \{[^}]*border: 1px solid var\(--panel-border\); border-radius: 12px; background: var\(--panel-bg\); \}/);
   assert.match(shellCss, /\.sidebar::before \{[^}]*border: 1px solid var\(--panel-border\); border-radius: 12px; background: var\(--surface\);/);
@@ -114,7 +119,7 @@ const groundAt = (x, y, w, h) => [...glows].reverse().reduce((under, glow) => la
 const channel = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-const fill = colorOf(/--panel-bg: ([^;]+);/.exec(consoleRule)[1]);
+const fill = colorOf(/--panel-bg: ([^;]+);/.exec(sharedRule)[1]);
 const filled = (x, y, w, h) => lay(fill, groundAt(x, y, w, h));
 
 test('Drop red over the ground (calculated): 4.5:1 or more on the folded sidebar and on every box, in a window up to 2560px wide', () => {

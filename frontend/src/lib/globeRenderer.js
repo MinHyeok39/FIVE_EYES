@@ -1,7 +1,7 @@
 import {geoOrthographic, geoPath} from 'd3-geo';
 import {CENTER_Y_RATIO, INITIAL_ROTATE, RADIUS_RATIO, ROUTE_SEGMENTS, liftOf, projectVector, unitVector, viewCos, viewRotation} from './globeMath';
 import {LABEL_ALPHA, limbAlpha, placeLabels} from './mapLabels';
-import {ArcBatch, DARK, drawMarker, drawRegion, labBox, lineStep, regionBox, rippleStep} from './mapDraw';
+import {ArcBatch, DARK, SEA_LAND_ALPHA, drawMarker, drawRegion, labBox, lineStep, regionBox, rippleStep} from './mapDraw';
 
 export const MIN_ZOOM = 0.55, MAX_ZOOM = 1.75;
 // Land sits on its own shadow, offset away from the light (upper left), so it looks slightly raised (10-4).
@@ -59,6 +59,13 @@ export class GlobeView {
     const base = layer(size * d, size * d), b = base.getContext('2d');
     b.scale(d, d);
     // Atmosphere: an even thin ring, and a second one moved towards the light, so it is thicker on the lit side.
+    // It is drawn outside the sphere only (even-odd clip): the sea over it is 0.8 opaque since 12-03, and the glow's inner
+    // disk, hidden under an opaque sea until then, would tint it. Outside the sphere it is what it was.
+    b.save();
+    b.beginPath();
+    b.rect(0, 0, size, size);
+    b.arc(half, half, r, 0, Math.PI * 2);
+    b.clip('evenodd');
     for (const [ox, oy, inner, outer, alpha] of [[0, 0, 0.97, 1.13, 0.2], [-0.06, -0.07, 0.95, 1.18, 0.16]]) {
       const x = half + ox * r, y = half + oy * r;
       const glow = b.createRadialGradient(x, y, r * inner, x, y, r * outer);
@@ -69,14 +76,17 @@ export class GlobeView {
       b.arc(x, y, r * outer, 0, Math.PI * 2);
       b.fill();
     }
+    b.restore();
     const ocean = b.createRadialGradient(lx, ly, 0, lx, ly, r * 1.55);
     ocean.addColorStop(0, DARK.oceanLight);
     ocean.addColorStop(0.45, DARK.oceanMid);
     ocean.addColorStop(1, DARK.oceanEdge);
     b.fillStyle = ocean;
+    b.globalAlpha = SEA_LAND_ALPHA;
     b.beginPath();
     b.arc(half, half, r, 0, Math.PI * 2);
     b.fill();
+    b.globalAlpha = 1;
     // Over land and sea: darker away from the light and at the edge, a faint highlight near the light, a thin rim.
     const shade = layer(size * d, size * d), s = shade.getContext('2d');
     s.scale(d, d);
@@ -124,7 +134,9 @@ export class GlobeView {
     c.fill(land);
     c.translate(-LAND_SHADOW_PX, -LAND_SHADOW_PX);
     c.fillStyle = DARK.land;
+    c.globalAlpha = SEA_LAND_ALPHA;
     c.fill(land);
+    c.globalAlpha = 1;
     c.strokeStyle = coast;
     c.lineWidth = 0.8;
     c.stroke(land);

@@ -1,7 +1,7 @@
 import {geoNaturalEarth1, geoPath} from 'd3-geo';
 import {FLAT_CENTRE_LON, fitFlat, flatRoute, insideOutline} from './flatMath';
 import {LABEL_ALPHA, labelCount, placeLabels} from './mapLabels';
-import {ArcBatch, DARK, drawMarker, drawRegion, labBox, lineStep, regionBox, rippleStep} from './mapDraw';
+import {ArcBatch, DARK, SEA_LAND_ALPHA, drawMarker, drawRegion, labBox, lineStep, regionBox, rippleStep} from './mapDraw';
 
 export const MIN_FLAT_ZOOM = 0.8, MAX_FLAT_ZOOM = 2.5;
 const SPHERE = {type: 'Sphere'};
@@ -69,14 +69,18 @@ export class FlatView {
     b.beginPath();
     path(SPHERE);
     b.fillStyle = DARK.flatOcean;
+    b.globalAlpha = SEA_LAND_ALPHA;
     b.fill();
+    b.globalAlpha = 1;
     b.strokeStyle = DARK.rim;
     b.lineWidth = 1;
     b.stroke();
     b.beginPath();
     path(this.map.land);
     b.fillStyle = DARK.land;
+    b.globalAlpha = SEA_LAND_ALPHA;
     b.fill();
+    b.globalAlpha = 1;
     b.strokeStyle = DARK.coast;
     b.lineWidth = 0.8;
     b.stroke();

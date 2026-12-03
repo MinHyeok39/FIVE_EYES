@@ -40,13 +40,18 @@ input, select { min-height: 32px; padding: 0 8px; border: 1px solid var(--sep); 
    The left glow is 92% at its centre, not full: with that, Drop red stays at 4.5:1 or more on the folded sidebar and
    on the leftmost box in a window up to 2560px wide. The faintest text color is raised here for the same ground
    (5.7:1 or more where the old one fell to 3.5:1); the intro has its own and the login screen keeps the token's. */
-.console {
+/* The ground and the box plate are shared with the intro (2026-12-03): one definition for both screens, so changing it
+   here changes both. The intro paints its whole screen with it (.intro, in its block below) and its boxes (.hud-panel)
+   take the same plate and line as the console's .panel. */
+.console, .intro {
   --console-ground:
     radial-gradient(ellipse 48vw 62vh at 0% 54%, rgb(30 66 185 / .92) 0%, rgb(30 66 185 / .22) 70%, rgb(30 66 185 / 0) 100%) fixed,
     radial-gradient(ellipse 55vw 75vh at 100% 40%, rgb(8 58 112 / .95) 0%, rgb(6 54 98 / .5) 50%, rgb(6 54 98 / 0) 100%) fixed,
     radial-gradient(ellipse 30vw 22vh at 55% 100%, rgb(14 44 48 / .75) 0%, rgb(14 44 48 / 0) 100%) fixed,
     #000a14;
   --panel-bg: rgb(3 7 11 / .62);
+}
+.console {
   --text-3: #8b9aab;
   min-height: 100vh; background: var(--console-ground);
 }
@@ -361,15 +366,17 @@ td.summary .badge { margin-right: 4px; }
   /* 10-11: the console button (36px) with its top on the toolbar top, and the right sidebar 12px below it. */
   --hud-enter-gap: 12px; --hud-side-top: calc(var(--hud-top) + 36px + var(--hud-enter-gap));
   /* Colours matched to the globe, in this scope only: the console keeps its tokens. A slight blue-grey (14:0x team lead),
-     not the old navy. Ratios are at worst, the panel over the lit sea; meaningful colours stay as they are. */
+     not the old navy. Ratios are at worst, the panel over the lit sea; meaningful colours stay as they are.
+     2026-12-03: the ground, the box plate (--panel-bg) and the box line (--panel-border) are the console's now (the shared
+     rule above, the token); the intro's own line colour is --hud-border, for its tabs, toggles and help panel. */
   --accent: #5ab4d6; /* neutral accent: SIEM, status dot, console button, toolbar, pressed buttons. 7.1:1 */
-  --btn-bg: rgb(90 180 214 / .14); --panel-border: rgb(148 170 200 / .16);
+  --btn-bg: rgb(90 180 214 / .14);
   --text-2: #a3b1c2; /* secondary text, a step lighter than the console's #94a3b8. 7.7:1 */
   --text-3: #8b9aab; /* empty states. 5.8:1 */
   --hud-faint: #8b9aab; /* footnote, on the sky. 7.0:1 */
   --hud-tick: #8b9aab; /* chart axis labels, intro only (the console's #64748b is 3.9:1 here). 5.8:1 */
   --hud-bg: rgb(15 23 34 / .85); --hud-border: rgb(148 170 200 / .16); --hud-rule: rgb(130 160 195 / .38); --hud-ink: rgb(10 16 24 / .78);
-  position: relative; width: 100%; height: 100vh; min-height: 680px; overflow: hidden; background: #04070b; }
+  position: relative; width: 100%; height: 100vh; min-height: 680px; overflow: hidden; background: var(--console-ground); }
 /* The attack map (P7-1 A): the globe turns by dragging; the views cross-fade (MapStage sets the opacity). */
 .globe-stage { position: absolute; inset: 0; touch-action: none; }
 .globe-stage.view-globe { cursor: grab; }
@@ -411,7 +418,7 @@ td.summary .badge { margin-right: 4px; }
 .intro.side-closed .hud-col-right > * { pointer-events: auto; }
 .hud-shown-right { animation: hud-shown-right .16s ease-out; }
 @keyframes hud-shown-right { from { opacity: 0; transform: translateX(6px); } }
-.hud-panel { min-width: 0; padding: 10px 14px 12px; border: 1px solid var(--hud-border); border-radius: var(--radius); background: var(--hud-bg); }
+.hud-panel { min-width: 0; padding: 10px 14px 12px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: var(--panel-bg); }
 /* Chart axis labels: recharts writes the fill as an attribute, which a CSS rule outranks. Intro only. */
 .intro .recharts-cartesian-axis-tick-value { fill: var(--hud-tick); }
 /* The heading stays in the panel's flow and wraps rather than being cut: no part of a title is hidden. */
@@ -515,7 +522,7 @@ td.summary .badge { margin-right: 4px; }
 .intro.presenting .hud-enter:hover, .intro.presenting .hud-enter:focus-visible { opacity: 1; }
 .enter-button:hover { background: color-mix(in srgb, var(--accent) 24%, #000); }
 /* Opens towards the globe, left of the right column, so the Top5 lists stay visible. */
-.hud-help { position: absolute; top: var(--hud-top); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + var(--hud-gap)); z-index: 3; width: calc(var(--hud-col) + 60px); padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius); background: rgb(13 20 30 / .96); color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.hud-help { position: absolute; top: var(--hud-top); right: calc(var(--hud-side) + var(--hud-tool) + var(--hud-gap) + var(--hud-col) + var(--hud-gap)); z-index: 3; width: calc(var(--hud-col) + 60px); padding: 12px 14px; border: 1px solid var(--hud-border); border-radius: var(--radius); background: rgb(13 20 30 / .96); color: var(--text-2); font-size: 12px; line-height: 1.6; }
 .hud-help p { margin: 0 0 6px; }
 .hud-help dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; margin: 0; }
 .hud-help dd { margin: 0; color: var(--text-1); }
