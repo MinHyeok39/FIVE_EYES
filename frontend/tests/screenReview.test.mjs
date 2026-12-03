@@ -9,6 +9,7 @@ import {RULE_NAME_MISSING, clock, display, idsGapNote, names, replyBlockShort, r
 import {FIREWALL_PATH, MENU, screenNote} from '../src/lib/menu.js';
 import {CANDIDATE_NOTE} from '../src/lib/ml.js';
 import {certMissingText} from '../src/lib/tickets.js';
+import {outlineKey, stackOutlines} from '../src/lib/consoleCharts.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -127,4 +128,38 @@ test('9: the IPS column says when it was looked up, not a bare time in brackets'
   assert.equal(aiPanel.idsCell({ids_state: 'unknown', ids_checked_at: at}), '확인 불가 · 10:02:00 조회');
   assert.equal(aiPanel.idsCell({ids_state: 'none'}), '없음');
   assert.equal(aiPanel.idsCell({ids_state: 'none', ids_checked_at: '2026-11-25T00:00:05+09:00'}), '없음 · 00:00:05 조회');
+});
+
+// ── 8. 누적 영역 차트 ──────────────────────────────────────────────────────────────────────────────────────────────
+const line = (rows, keys, key) => stackOutlines(rows, keys).map(r => r[outlineKey(key)]);
+const table = columns => columns[Object.keys(columns)[0]].map((_, i) => Object.fromEntries([['t', i * 300], ...Object.entries(columns).map(([k, v]) => [k, v[i]])]));
+
+test('8: a series that is 0 draws no line on the series under it; where it has a thickness the line is the stack\'s top', () => {
+  const rows = table({pass: [4, 4, 0, 0, 2, 2, 2, 2], block: [0, 0, 0, 3, 0, 0, 0, 0]});
+  // 첫 계열은 축 위에 있으므로(다른 계열 위가 아니므로) 선이 끝까지 있다: 빈 구간은 0으로 보인다.
+  assert.deepEqual(line(rows, ['pass', 'block'], 'pass'), [4, 4, 0, 0, 2, 2, 2, 2]);
+  // 둘째 계열은 값이 있는 칸과 그 양옆(면이 0으로 좁아지는 칸)에만 선이 있다. 높이는 그 칸까지 쌓인 값이다.
+  assert.deepEqual(line(rows, ['pass', 'block'], 'block'), [null, null, 0, 3, 2, null, null, null]);
+  assert.deepEqual(stackOutlines([], ['pass', 'block']), []);
+});
+
+test('8: a series that is 0 all the way has no line at all; one that is never 0 has all of it; ends and string counts are read', () => {
+  const rows = table({fw: [5, 5, 5, 5], ids: [0, 0, 0, 0], web: [1, 2, 3, 4]});
+  assert.deepEqual(line(rows, ['fw', 'ids', 'web'], 'ids'), [null, null, null, null]);
+  assert.deepEqual(line(rows, ['fw', 'ids', 'web'], 'web'), [6, 7, 8, 9]);
+  const ends = table({pass: ['2', '0', '0', '0', '0'], block: ['7', '0', '0', '0', '1']});
+  assert.deepEqual(line(ends, ['pass', 'block'], 'block'), [9, 0, null, 0, 1]);
+  // 값이 없는 칸(undefined)은 0으로 읽는다.
+  assert.deepEqual(line([{t: 0, a: 1}, {t: 1, a: 1, b: 2}, {t: 2, a: 1}, {t: 3, a: 1}], ['a', 'b'], 'b'), [1, 3, 1, null]);
+});
+
+test('8: the stacked areas are fills, and the lines stay out of the stack, the tooltip and the hover dots', () => {
+  const chart = read('../src/components/Charts.jsx');
+  const area = /export function StackedArea[\s\S]*?\n}\n/.exec(chart)[0];
+  assert.match(area, /<Area key=\{key\} name=\{label\} dataKey=\{key\} stackId="a" type="linear" stroke="none" fill=\{color\} fillOpacity=\{\.45\} dot=\{false\} isAnimationActive=\{false\} \/>/);
+  assert.match(area, /<Area key=\{outlineKey\(key\)\} dataKey=\{outlineKey\(key\)\} type="linear" stroke=\{color\} strokeWidth=\{1\} fill="none" connectNulls=\{false\} dot=\{false\} activeDot=\{false\} legendType="none" tooltipType="none" isAnimationActive=\{false\} \/>/);
+  assert.equal(area.split('stackId=').length, 2, 'only the fills are stacked');
+  // 세 화면이 같은 컴포넌트를 쓴다: 인트로의 두 추이, 방화벽 화면의 세션 추이(탐지 화면의 엔진별 추이도).
+  assert.ok(read('../src/pages/IntroPage.jsx').includes('{drawn && <StackedArea trend={pick(state.data)} series={series} height="100%" />}'));
+  assert.ok(read('../src/pages/FirewallPage.jsx').includes("<StackedArea trend={d.firewall} series={[['pass', 'pass', CHART.pass], ['block', 'block', CHART.block]]}"));
 });

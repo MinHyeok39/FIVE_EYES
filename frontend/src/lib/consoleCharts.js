@@ -36,6 +36,29 @@ export function anomalySpans(times, periods) {
   });
 }
 
+/**
+ * The lines of a stacked area chart (2026-12-03). A stacked series' own line runs along the top of the whole stack up to it,
+ * so a series that is 0 drew its line on the top of the series under it. Each series gets a line of its own instead, at
+ * the same height, but only where the series has a thickness: at a bucket where it is above 0, and at the buckets next to
+ * one (where its area narrows to nothing). Elsewhere the value is null and no line is drawn there. The first series lies on
+ * the axis, on no other series: its line is kept everywhere, so an empty stretch still reads as a flat 0.
+ * rows: [{t, [key]: n}] in time order; keys: the series in stacking order. Returns one {[outlineKey(key)]: n | null} per row.
+ */
+export const outlineKey = key => `_line_${key}`;
+export function stackOutlines(rows, keys) {
+  const value = (row, key) => Number(row?.[key]) || 0;
+  return rows.map((row, i) => {
+    const out = {};
+    let top = 0;
+    keys.forEach((key, k) => {
+      top += value(row, key);
+      const thick = value(row, key) > 0 || value(rows[i - 1], key) > 0 || value(rows[i + 1], key) > 0;
+      out[outlineKey(key)] = k === 0 || thick ? top : null;
+    });
+    return out;
+  });
+}
+
 /** Colour of the grouped slice: apart from every type colour, including the existing "미분류" type. */
 export const REST_COLOR = '#475569';
 

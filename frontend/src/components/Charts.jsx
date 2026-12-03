@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {CHART, TOOLTIP_STYLE, num, stamp} from '../lib/format';
 import {tickLabel, tickStep, timeTicks} from '../lib/timeTicks';
-import {anomalySpans} from '../lib/consoleCharts';
+import {anomalySpans, outlineKey, stackOutlines} from '../lib/consoleCharts';
 
 const tick = {fill: CHART.tick, fontSize: 11};
 const tooltipProps = {contentStyle: TOOLTIP_STYLE, labelFormatter: stamp, labelStyle: {color: '#F1F5F9'}, isAnimationActive: false};
@@ -43,9 +43,15 @@ export function Legend({items}) {
   return <div className="legend">{items.map(([label, color]) => <span key={label}><i style={{background: color}} />{label}</span>)}</div>;
 }
 
-/** Stacked straight-line area over fixed buckets: an empty bucket is drawn as a flat 0, never bridged by a curve. */
+/**
+ * Stacked straight-line area over fixed buckets: an empty bucket is drawn as a flat 0, never bridged by a curve.
+ * The stacked areas are fills only; each series' line is drawn apart (lib/consoleCharts stackOutlines), so a series that is
+ * 0 puts no line on the top of the series under it. The lines take no part in the stack, the tooltip or the hover dots.
+ */
 export function StackedArea({trend, series, height = 200, marks}) {
-  const data = rows(trend);
+  const base = rows(trend);
+  const lines = stackOutlines(base, series.map(([key]) => key));
+  const data = base.map((row, i) => ({...row, ...lines[i]}));
   const time = useTimeAxis(data.map(r => r.t), 44);
   return (
     <ResponsiveContainer width="100%" height={height} onResize={time.onResize}>
@@ -55,7 +61,8 @@ export function StackedArea({trend, series, height = 200, marks}) {
         <YAxis tick={tick} width={44} allowDecimals={false} stroke={CHART.grid} {...countAxis} />
         <Tooltip {...countTooltip} />
         {anomalyBands(data, marks)}
-        {series.map(([key, label, color]) => <Area key={key} name={label} dataKey={key} stackId="a" type="linear" stroke={color} fill={color} fillOpacity={.45} strokeWidth={1} dot={false} isAnimationActive={false} />)}
+        {series.map(([key, label, color]) => <Area key={key} name={label} dataKey={key} stackId="a" type="linear" stroke="none" fill={color} fillOpacity={.45} dot={false} isAnimationActive={false} />)}
+        {series.map(([key, , color]) => <Area key={outlineKey(key)} dataKey={outlineKey(key)} type="linear" stroke={color} strokeWidth={1} fill="none" connectNulls={false} dot={false} activeDot={false} legendType="none" tooltipType="none" isAnimationActive={false} />)}
       </AreaChart>
     </ResponsiveContainer>
   );
