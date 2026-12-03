@@ -40,10 +40,10 @@ export function anomalySpans(times, periods) {
 export const REST_COLOR = '#475569';
 
 /**
- * Donut slices of the threat types, most first. Up to six types are drawn one by one; above six, the first five stay
+ * Donut slices of the threat types, most first. Up to eight types are drawn one by one; above eight, the first seven stay
  * and the others become one "나머지 N개" slice (N types, the existing "미분류" type among them if it falls there).
  */
-export function typeSlices(distribution, maxSlices = 6) {
+export function typeSlices(distribution, maxSlices = 8) {
   const sorted = distribution.filter(x => x.count > 0).sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
   if (sorted.length <= maxSlices) return sorted.map(x => ({type: x.type, count: x.count}));
   const kept = sorted.slice(0, maxSlices - 1), rest = sorted.slice(maxSlices - 1);

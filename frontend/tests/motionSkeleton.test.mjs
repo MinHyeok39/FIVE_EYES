@@ -181,7 +181,7 @@ test('the type list ghost never makes its column taller than the map: one row th
   assert.match(page, /let typeRows = 1;/);
   assert.match(page, /<Load state=\{threats\} ghost=\{typesGhost\(typeRows\)\}>/);
   assert.match(page, /const slices = typeSlices\(distribution\)[^\n]*\n[^\n]*\n  useEffect\(\(\) => \{ typeRows = slices\.length; \}\);/, 'the list remembers how many rows it showed');
-  assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 6\)/, 'one to six rows, by the data');
+  assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 8\)/, 'one to eight rows, by the data');
   assert.ok(!/TYPE_ROWS/.test(page));
   // the panel is the last of the right column, and the last panel of a column stretches to the row's height
   const right = page.slice(page.indexOf('function Right('), page.indexOf('function TypeDonut('));

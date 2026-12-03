@@ -1,4 +1,4 @@
-// P7-2 dashboard threat type donut: grouping above six types. The time axis tests are in timeTicks.test.mjs.
+// P7-2 dashboard threat type donut: grouping above eight types. The time axis tests are in timeTicks.test.mjs.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {REST_COLOR, anomalySpans, rhythm, typeSlices} from '../src/lib/consoleCharts.js';
@@ -14,27 +14,56 @@ test('up to six types: one slice each, most first', () => {
   assert.ok(slices.every(s => !s.members));
 });
 
-test('above six types: the first five, then "나머지 N개" holding the rest, the existing 기타 type among them', () => {
-  const eight = dist([['Scan / Recon', 300], ['SQL Injection', 120], ['XSS', 60], ['Protocol Anomaly', 40], ['Brute Force', 30],
-    ['기타', 7], ['Exploit (CVE)', 2], ['RFI / Command Injection', 1]]);
+const EIGHT = [['Scan / Recon', 300], ['SQL Injection', 120], ['XSS', 60], ['Protocol Anomaly', 40], ['Brute Force', 30],
+  ['기타', 7], ['Exploit (CVE)', 2], ['RFI / Command Injection', 1]];
+
+test('eight types: still one slice each, no "나머지" (the list showed five and "나머지 3개" for these before)', () => {
+  const eight = dist(EIGHT);
   const slices = typeSlices(eight);
-  assert.equal(slices.length, 6);
-  assert.deepEqual(slices.slice(0, 5).map(s => s.type), ['Scan / Recon', 'SQL Injection', 'XSS', 'Protocol Anomaly', 'Brute Force']);
-  const rest = slices[5];
+  assert.deepEqual(slices.map(s => s.type), EIGHT.map(([type]) => type));
+  assert.deepEqual(slices.map(s => s.count), EIGHT.map(([, count]) => count));
+  assert.ok(slices.every(s => !s.members && !s.label));
+});
+
+test('nine types is where grouping starts: the first seven, then "나머지 2개"', () => {
+  const nine = dist([...EIGHT, ['SSRF', 50]]);
+  const slices = typeSlices(nine);
+  assert.equal(slices.length, 8);
+  assert.deepEqual(slices.slice(0, 7).map(s => s.type), ['Scan / Recon', 'SQL Injection', 'XSS', 'SSRF', 'Protocol Anomaly', 'Brute Force', '기타']);
+  assert.equal(slices[7].label, '나머지 2개');
+  assert.deepEqual(slices[7].members, dist([['Exploit (CVE)', 2], ['RFI / Command Injection', 1]]));
+});
+
+test('above eight types: the first seven, then "나머지 N개" holding the rest, the existing 기타 type among them', () => {
+  const ten = dist([['Scan / Recon', 300], ['SQL Injection', 120], ['XSS', 60], ['SSRF', 50], ['Protocol Anomaly', 40], ['Brute Force', 30], ['SSTI', 20],
+    ['기타', 7], ['Exploit (CVE)', 2], ['RFI / Command Injection', 1]]);
+  const slices = typeSlices(ten);
+  assert.equal(slices.length, 8);
+  assert.deepEqual(slices.slice(0, 7).map(s => s.type), ['Scan / Recon', 'SQL Injection', 'XSS', 'SSRF', 'Protocol Anomaly', 'Brute Force', 'SSTI']);
+  const rest = slices[7];
   assert.equal(rest.type, null);
   assert.equal(rest.label, '나머지 3개');
   assert.equal(rest.count, 10);
   assert.deepEqual(rest.members, dist([['기타', 7], ['Exploit (CVE)', 2], ['RFI / Command Injection', 1]]));
   // Nothing is lost or counted twice.
-  assert.equal(slices.reduce((a, s) => a + s.count, 0), eight.reduce((a, x) => a + x.count, 0));
+  assert.equal(slices.reduce((a, s) => a + s.count, 0), ten.reduce((a, x) => a + x.count, 0));
 });
 
 test('the grouped slice never takes the 기타 name or colour', () => {
-  const seven = dist([['기타', 500], ['A', 6], ['B', 5], ['C', 4], ['D', 3], ['E', 2], ['F', 1]]);
-  const slices = typeSlices(seven);
+  const nine = dist([['기타', 500], ['A', 8], ['B', 7], ['C', 6], ['D', 5], ['E', 4], ['F', 3], ['G', 2], ['H', 1]]);
+  const slices = typeSlices(nine);
   assert.equal(slices[0].type, '기타');
-  assert.equal(slices[5].label, '나머지 2개');
+  assert.equal(slices[7].label, '나머지 2개');
   assert.ok(!Object.values(TYPE_COLORS).includes(REST_COLOR));
+});
+
+test('the overview draws the donut and the list from the same slices, with the default of eight', () => {
+  const page = readFileSync(new URL('../src/pages/OverviewPage.jsx', import.meta.url), 'utf8');
+  const body = page.slice(page.indexOf('function TypeDonut('), page.indexOf('export function DataQuality('));
+  assert.match(body, /const slices = typeSlices\(distribution\)\.map\(/);
+  assert.match(body, /<Donut items=\{slices\} size=\{DONUT\} \/>/);
+  assert.match(body, /\{slices\.map\(s => \{/);
+  assert.equal(typeSlices(dist(EIGHT)).length, 8);
 });
 
 test('ties keep a fixed order, zero counts are left out, the input is not reordered', () => {
