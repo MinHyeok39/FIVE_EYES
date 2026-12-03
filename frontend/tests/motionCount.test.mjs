@@ -187,13 +187,13 @@ test('entranceLeft: what is left of the entrance around a number — its box and
   assert.deepEqual([MOTION.countFirst, MOTION.countUpdate, MOTION.easeOut], [600, 300, [0.2, 0.8, 0.2, 1]], 'the times and the curve are as decided');
 });
 
-test('Dashboard: the five KPI numbers and the seven ticket numbers count; the average time and every other screen do not', () => {
+test('Dashboard: the KPI numbers count; every other screen does not', () => {
+  // 12/3 배치 개편: 티켓 처리 현황이 Dashboard에서 빠져 세는 숫자는 수치 칸뿐이다(앞에는 CountUp 4곳: KPI, 단계별, 이관 회신 대기, Critical·High).
   const page = read('../src/pages/OverviewPage.jsx');
   const uses = page.match(/<CountUp [^>]*\/>/g);
-  assert.equal(uses.length, 4, 'one in the KPI loop (5 cards), one in the stage loop (5), 이관 회신 대기, Critical·High');
+  assert.equal(uses.length, 1, 'the one in the KPI loop');
   for (const use of uses) assert.match(use, /format=\{num\}/);
   assert.match(page, /<CountUp as="strong" value=\{state\.error \|\| !cards \? null : Number\(cards\[key\]\.value \|\| 0\)\} format=\{num\} \/>/);
-  assert.match(page, /<b className="mono">\{s\.avg_close_seconds == null \? '기록 없음' : socDuration\(s\.avg_close_seconds\)\}<\/b>/);
   const others = [...readdirSync(new URL('../src/pages/', import.meta.url)).map(f => `../src/pages/${f}`), ...readdirSync(new URL('../src/components/', import.meta.url)).map(f => `../src/components/${f}`)]
     .filter(f => f.endsWith('.jsx') && !f.endsWith('/OverviewPage.jsx') && !f.endsWith('/CountUp.jsx'));
   for (const file of others) assert.ok(!read(file).includes('CountUp'), file);

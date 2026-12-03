@@ -10,12 +10,17 @@ import {DAILY_REPORT, MENU_GROUPS, TICKETS_PATH, ESCALATIONS_PATH} from '../src/
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-let server, Sidebar, ConsoleLayout;
+let server, Sidebar, ConsoleLayout, Overview, ConsoleContext;
 before(async () => {
   server = await createServer({appType: 'custom', logLevel: 'silent', server: {middlewareMode: true, watch: null}, optimizeDeps: {noDiscovery: true, include: []}});
   Sidebar = (await server.ssrLoadModule('/src/components/Sidebar.jsx')).default;
   ConsoleLayout = (await server.ssrLoadModule('/src/components/ConsoleLayout.jsx')).default;
+  Overview = await server.ssrLoadModule('/src/pages/OverviewPage.jsx');
+  ({ConsoleContext} = await server.ssrLoadModule('/src/lib/console.js'));
 });
+const context = (excludeSystem = true) => ({auth: 'x', tick: 0, query: 'range=24h', report: () => {}, filters: {excludeSystem}, eventsHref: () => '/console/events', search: '?range=7d',
+  options: {attackers: [{id: 'artex', name: 'Artex', label: '자동 공격'}], threat_groups: []}});
+const dashboard = excludeSystem => renderToStaticMarkup(createElement(ConsoleContext.Provider, {value: context(excludeSystem)}, createElement(Overview.default, {onDetail: () => {}})));
 after(() => server.close());
 const sidebar = props => renderToStaticMarkup(createElement(Sidebar, {pathname: '/console', query: '', pin: {pinned: false, canPin: false, toggle() {}}, external: {}, ...props}));
 const layout = (pathname, search = '') => renderToStaticMarkup(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname, search, onLogout: () => {}}));
@@ -53,4 +58,55 @@ test('4: every screen has it in the sidebar; the filter row has no report button
   assert.ok(!source.includes('extra={pathname === DASHBOARD_PATH && <button'));
   assert.match(source, /onDailyReport=\{openDaily\} dailyRef=\{dailyButton\}/);
   assert.match(source, /const closeDaily = useCallback\(\(\) => \{ setDailyOpen\(false\); dailyButton\.current\?\.focus\(\); \}, \[\]\);/);
+});
+
+// ── 1. 메인 대시보드 배치 ──────────────────────────────────────────────────────────────────────────────────────────
+test('1: first row is the path map and a side column; the side column holds the numbers, 탐지 유형 and 공격자·출발지, in that order', () => {
+  const page = dashboard();
+  assert.match(page, /^<div class="dash-top"><article class="panel center-panel">/);
+  const [map, side] = page.slice(0, page.indexOf('<h2 class="panel-title">실시간 로그')).split('<div class="col dash-side">');
+  for (const part of ['공격 경로 맵', '공격 피드', '계층별 도달', 'class="path-map"', 'class="map-legend"']) assert.ok(map.includes(part), part);
+  const order = ['<section class="kpis"', '<h2 class="panel-title">탐지 유형', '<h2 class="panel-title">공격자·출발지'].map(mark => side.indexOf(mark));
+  assert.ok(order[0] === 0 && order[0] < order[1] && order[1] < order[2], String(order));
+  // 둘째 줄은 실시간 로그 하나(전체 폭), 맨 아래는 수집 상태 줄
+  const rest = page.slice(page.indexOf('</div></div><article class="panel ">') + '</div></div>'.length);
+  assert.match(rest, /^<article class="panel "><div class="panel-head"><h2 class="panel-title">실시간 로그/);
+  assert.ok(rest.indexOf('class="quality"') > rest.indexOf('실시간 로그') && rest.split('<article').length === 2, 'one panel, then the quality line');
+});
+
+test('1: gone from the dashboard are the row of five numbers, 티켓 처리 현황 and IPS 판정 분포; two pairs of panels are one each', () => {
+  const page = dashboard();
+  for (const gone of ['티켓 처리 현황', 'IPS 판정 분포', '위협 추이', '유형별 분포', '<span class="kpi-name">공격 관련 이벤트</span>', 'FW 차단', 'IPS Drop 판정', 'class="three-col"', 'class="bottom-row"']) assert.ok(!page.includes(gone), gone);
+  assert.equal(page.split('<article class="panel').length - 1, 4, '공격 경로 맵, 탐지 유형, 공격자·출발지, 실시간 로그');
+  assert.equal(page.split('<article class="kpi"').length - 1, 2);
+});
+
+test('1: 탐지 유형 has the trend on the left, the donut and the type list on the right, and no legend over the chart', () => {
+  const source = read('../src/pages/OverviewPage.jsx');
+  const panel = source.slice(source.indexOf('function ThreatPanel('), source.indexOf('/** Name, count and share next to every slice'));
+  assert.match(panel, /<div className="split">\n\s*<TrendLines trend=\{d\.trend\} series=\{d\.trend\.series\.map\(s => \[s, s, typeColor\(s\)\]\)\} height=\{TREND_HEIGHT\} marks=\{options\?\.anomaly_periods\} \/>\n\s*<TypeDonut distribution=\{d\.distribution\} eventsHref=\{eventsHref\} \/>\n\s*<\/div>/);
+  assert.ok(!panel.includes('<Legend'), 'the type list is the legend: the same colours (typeColor)');
+  assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 8\)/, 'the rule of eight types is kept');
+  assert.match(dashboard(), /<h2 class="panel-title">탐지 유형<span class="sep">\|<\/span><span class="sub">빈 구간은 0으로 표시 · 경보 기준<\/span><\/h2>/);
+});
+
+test('1: 공격자·출발지 has 공격자 현황 on the left and Top 차단 출발지 on the right, with its note and the 전체 보기 link', () => {
+  const page = dashboard();
+  const panel = page.slice(page.indexOf('<h2 class="panel-title">공격자·출발지'), page.indexOf('<h2 class="panel-title">실시간 로그'));
+  assert.match(panel, /^<h2 class="panel-title">공격자·출발지<\/h2><a href="\/console\/attackers\?range=7d" class="panel-link">전체 보기<\/a><\/div><div class="split"><div><h3 class="sub-title">공격자 현황<\/h3>/);
+  assert.match(panel, /<\/div><div><h3 class="sub-title">Top 차단 출발지 <span class="muted">FW · 잡음 제외<\/span><\/h3>/);
+  assert.ok(panel.indexOf('공격자 현황') < panel.indexOf('Top 차단 출발지'));
+  assert.match(panel, /<small class="footnote">사설 IP라 국가·도시 정보 없음<\/small><\/div><\/div><\/article>/);
+  assert.match(dashboard(false), /<h3 class="sub-title">Top 차단 출발지 <span class="muted">FW<\/span><\/h3>/);
+});
+
+test('1: widths — the side column is 40%, it goes under the map at 1431px, a split box stacks under 640px of its own width, the map never under 420px', () => {
+  const css = read('../src/style.css');
+  assert.match(css, /^\.dash-top \{ display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 40%\); gap: 14px; align-items: stretch; \}$/m);
+  assert.match(css, /^@media \(max-width: 1431px\) \{ \.dash-top \{ grid-template-columns: minmax\(0, 1fr\); \} \}$/m);
+  assert.match(css, /^\.split-panel \{ container: split-panel \/ inline-size; \}$/m);
+  assert.match(css, /^@container split-panel \(width < 640px\) \{ \.split \{ grid-template-columns: minmax\(0, 1fr\); \} \}$/m);
+  assert.match(css, /^\.center-panel \{ display: flex; flex-direction: column; \}$/m);
+  assert.match(css, /^\.center-panel > \.path-map \{ flex: 1 1 auto; height: auto; min-height: 420px; \}$/m);
+  assert.match(css, /\.col > \.panel:last-child \{ flex: 1; \}/, 'the last box of the side column takes what the map leaves');
 });

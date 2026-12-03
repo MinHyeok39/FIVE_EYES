@@ -75,10 +75,12 @@ test('ticketRules: a ticket closed after escalation reads "CERT 완료된 티켓
   assert.ok(plain.requestBlock.includes('종결된 티켓') && !plain.requestBlock.includes('CERT 완료'));
 });
 
-test('Dashboard CERT 이관·종결 use soc_by_kind, and the average uses socDuration', () => {
+test('the Dashboard no longer shows ticket numbers; the sidebar still counts open tickets and waiting escalations', () => {
+  // 12/3 배치 개편: 티켓 처리 현황 박스를 없앴다(앞에는 soc_by_kind와 socDuration으로 여덟 칸을 그렸다).
   const s = read('../src/pages/OverviewPage.jsx');
-  assert.ok(s.includes('soc_by_kind.escalated') && s.includes('soc_by_kind.closed'));  // same numbers as the list tabs
-  assert.ok(s.includes('socDuration(s.avg_close_seconds)') && s.includes("'기록 없음'"));
+  for (const gone of ['soc_by_kind', 'socDuration', 'ticketStats', '<Panel title="티켓 처리 현황"']) assert.ok(!s.includes(gone), gone);
+  const layout = read('../src/components/ConsoleLayout.jsx');
+  assert.ok(layout.includes('openTickets={ticketStats.data?.open_total}') && layout.includes('escalationsWaiting={ticketStats.data?.escalations_waiting}'));
 });
 
 test('detail: header badge follows soc kind, and the close card titles read CERT 완료', () => {

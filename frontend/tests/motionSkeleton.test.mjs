@@ -94,7 +94,8 @@ test('only the Dashboard passes ghosts; no screen names a fixed height any more'
     assert.ok(!/<Load [^>]*shape=/.test(text), `${file}: shape`);
     if (!file.endsWith('/OverviewPage.jsx')) assert.ok(!/<Load [^>]*ghost=/.test(text), `${file}: ghost`);
   }
-  assert.equal(count(read('../src/pages/OverviewPage.jsx'), /<Load [^>]*ghost=/g), 10, 'nine panels and the feed box inside the path panel');
+  // 12/3 배치 개편: 앞에는 10곳(박스 아홉과 공격 피드)이었다.
+  assert.equal(count(read('../src/pages/OverviewPage.jsx'), /<Load [^>]*ghost=/g), 7, 'the path panel and its feed box, 탐지 유형, the two halves of 공격자·출발지, the log, the quality line');
   assert.ok(!read('../src/components/Panel.jsx').includes('role="status"'));
 });
 
@@ -110,23 +111,15 @@ const ghostWith = (page, mark) => { const found = ghosts(page).filter(g => g.inc
 
 test('Dashboard, loading: every panel is a held skeleton with the words once each, nothing has role="status", nothing throws', () => {
   const page = dashboard();
-  assert.equal(ghosts(page).length, 9);
-  assert.equal(count(page, /조회 중…/g), 9);
+  assert.equal(ghosts(page).length, 6);          // 12/3 배치 개편: 앞에는 9
+  assert.equal(count(page, /조회 중…/g), 6);
   assert.ok(!page.includes('role="status"'));
   for (const ghost of ghosts(page)) assert.ok(ghost.startsWith('<div class="skeleton-ghost" aria-hidden="true" inert="">'), 'hidden from assistive tech and from the keyboard');
 });
 
 test('Dashboard, loading: each ghost is the panel\'s own structure with the rows the panel shows', () => {
   const page = dashboard();
-  const tickets = ghostWith(page, 'class="ticket-summary"');
-  for (const label of ['접수', '분석 중', 'CERT 이관', '종결', '이관 회신 대기', 'Critical·High 관제 미종결', '평균 처리 시간(접수 → 관제 종결)', '기록 없음']) assert.ok(tickets.includes(label), label);
-  assert.equal(count(tickets, /<small>/g), 8, 'the same eight cells as the content');
-
-  const verdicts = ghostWith(page, 'class="verdict-list"');
-  assert.equal(count(verdicts, /<span><i><\/i>/g), 3);
-  assert.match(verdicts, /<div class="donut" style="width:130px;height:130px"><\/div>/);
-  assert.match(verdicts, /<small class="footnote">Drop 판정은 Suricata 로그 기준 · Inline IPS 모드<\/small>/);
-
+  // 12/3 배치 개편: 티켓 처리 현황과 IPS 판정 분포 박스가 없어져 그 둘의 골격 확인도 뺐다.
   const attackers = ghostWith(page, 'class="attacker-list"');
   assert.equal(count(attackers, /class="attacker-row"/g), 2);
   assert.ok(attackers.includes('Artex') && attackers.includes('수동 공격'), 'names and labels from the settings');
@@ -139,10 +132,10 @@ test('Dashboard, loading: each ghost is the panel\'s own structure with the rows
   assert.match(path, /<div class="path-map"><\/div>/, 'the map box takes its height from style.css');
   assert.ok(path.includes('class="map-legend"') && path.includes('주입'), 'the real legend');
 
-  const trend = ghostWith(page, 'style="height:170px"');
-  assert.equal(count(trend, /<div class="legend">/g), 1);
-
+  // 12/3 배치 개편: 추이와 유형 목록이 한 박스다. 차트 위 범례가 없어져 골격에도 없다(앞에는 범례 한 줄이 있었다).
   const types = ghostWith(page, 'class="type-list"');
+  assert.match(types, /<div class="split"><div style="height:170px"><\/div><div class="type-donut">/);
+  assert.equal(count(types, /<div class="legend">/g), 0);
   assert.match(types, /<div class="donut" style="width:130px;height:130px"><\/div>/);
   assert.equal(count(types, /<div> <\/div>/g), 1, 'one row the first time: see the test below');
 
@@ -169,7 +162,7 @@ test('the counts in the ghosts are the ones the screen itself uses', () => {
   assert.match(page, /const BLOCK_ROWS = 10;/);
   assert.match(read('../../backend/app/analytics.py'), /^TOP = 10$/m, 'the API lists ten block sources at most');
   assert.match(page, /height=\{TREND_HEIGHT\}/);
-  assert.equal(count(page, /size=\{DONUT\}/g), 2);
+  assert.equal(count(page, /size=\{DONUT\}/g), 1);          // 12/3 배치 개편: IPS 판정 분포의 도넛이 없어졌다(앞에는 2)
 });
 
 // Second screen check (11-30, 1440 wide): the map's ghost was right (the map box is 340px, 420px from 1600px — 1652px
@@ -179,20 +172,18 @@ test('the counts in the ghosts are the ones the screen itself uses', () => {
 test('the type list ghost never makes its column taller than the map: one row the first time, then the rows last shown', () => {
   const page = read('../src/pages/OverviewPage.jsx'), common = read('../src/style.css');
   assert.match(page, /let typeRows = 1;/);
-  assert.match(page, /<Load state=\{threats\} ghost=\{typesGhost\(typeRows\)\}>/);
+  assert.match(page, /<Load state=\{threats\} ghost=\{<div className="split">\{TREND_GHOST\}\{typesGhost\(typeRows\)\}<\/div>\}>/);
   assert.match(page, /const slices = typeSlices\(distribution\)[^\n]*\n[^\n]*\n  useEffect\(\(\) => \{ typeRows = slices\.length; \}\);/, 'the list remembers how many rows it showed');
   assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 8\)/, 'one to eight rows, by the data');
   assert.ok(!/TYPE_ROWS/.test(page));
-  // the panel is the last of the right column, and the last panel of a column stretches to the row's height
-  const right = page.slice(page.indexOf('function Right('), page.indexOf('function TypeDonut('));
-  assert.match(right, /<Panel title="유형별 분포"[^\n]*\n[^\n]*\n\s*<\/Panel>\n\s*<\/>/);
-  assert.match(page, /<div className="col"><Right threats=\{threats\} eventsHref=\{eventsHref\} \/><\/div>\n\s*<\/div>/);
+  // 12/3 배치 개편: 오른쪽 열의 마지막 박스(공격자·출발지)가 줄 높이까지 늘어나고, 맵 박스는 남는 높이를 가져간다(최소 420px).
+  assert.match(page, /<div className="col dash-side">\n\s*<Kpis state=\{kpi\} \/>\n\s*<ThreatPanel [^\n]*\n\s*<SourcesPanel [^\n]*\n\s*<\/div>/);
   assert.match(common, /\.col > \.panel:last-child \{ flex: 1; \}/);
   // the map box: one class for the ghost and the map, its height only in style.css
   assert.match(page, /map=\{<div className="path-map" \/>\}/);
   assert.match(common, /\.path-map \{ position: relative; height: 340px;/);
-  assert.match(common, /@media \(min-width: 1652px\) \{[^}]*\}[^}]*\}\s*\.path-map \{ height: 420px; \}/);
-  assert.ok(!/path-map/.test(rules), 'motion.css writes no height for the map');
+  assert.match(common, /^\.center-panel > \.path-map \{ flex: 1 1 auto; height: auto; min-height: 420px; \}$/m);
+  assert.ok(!common.includes('.three-col') && !common.includes('.bottom-row'));
 });
 
 // ── KPI cards: the same lines before and after the numbers ────────────────────────────────────────────────────────

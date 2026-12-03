@@ -8,20 +8,18 @@ import Panel, {Load} from '../components/Panel';
 import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
 import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
-import {SEVERITIES, STAGES, STATUSES, socDuration} from '../lib/tickets';
 import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
 
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
 // data loads, so the panel already has its height at any width. Only these counts are fixed, each the most the panel shows
 // (the type list is the exception: see typeRows).
-const DONUT = 130;
+const DONUT = 130;     // the loading ghost's donut and the type donut
 const TREND_HEIGHT = 170;
 const FEED_ROWS = 4;     // the feed box shows the four latest alerts
 const LOG_ROWS = 20;     // the live log asks for 20 rows, and a busy console shows them all
 const BLOCK_ROWS = 10;   // the API lists ten sources at most (backend analytics TOP)
 const rows = (count, row) => Array.from({length: count}, (_, i) => row(i));
-const VERDICT_NOTE = 'Drop 판정은 Suricata 로그 기준 · Inline IPS 모드';
 // 계층 번호는 비는 번호 없이: L1 방화벽, L2 Suricata, L3 Victim 웹(Snort 중지 뒤). 서버의 줄 id(l3_suricata·l4_web_error)는 그대로다.
 const LAYERS = [['L0', '공격 관련 이벤트'], ['L1', 'FW 통과 (포트포워딩)'], ['L2', 'Suricata 탐지 / Drop'], ['L3', 'Victim 웹 4xx·5xx (전체)']];
 const LAYERS_UNIT = '단위: 로그 건수 · 요청 1건에 경보 여러 개';
@@ -31,25 +29,11 @@ export const verdictParts = actions => ['Drop', 'wDrop', 'alert']
   .map(id => ({id, label: ACTIONS[id][0], count: Number((actions || []).find(a => a.action === id)?.count || 0), color: VERDICT_COLORS[id]}))
   .filter(part => part.id !== 'wDrop' || part.count > 0);
 export const verdictLine = parts => parts.map(part => `${part.label} ${num(part.count)}`).join(' · ');
-// IPS 판정 분포의 도넛과 범례: '차단 룰(미차단)'은 0건이면 뺀다.
-export const shownVerdicts = actions => (actions || []).filter(a => a.action !== 'wDrop' || a.count > 0);
-const NO_TICKETS = {by_status: {}, soc_by_kind: {}, escalations_waiting: 0, open_critical_high: 0, avg_close_seconds: null};
-const VERDICTS_GHOST = (
-  <>
-    <div className="verdicts">
-      <div className="donut" style={{width: DONUT, height: DONUT}} />
-      <div className="verdict-list">{Object.entries(ACTIONS).map(([action, [label]]) => <span key={action}><i />{label}<b>0</b></span>)}</div>
-    </div>
-    <small className="footnote">{VERDICT_NOTE}</small>
-  </>
-);
 const FEED_GHOST = rows(FEED_ROWS, i => <div className="feed-row" key={i}><span className="feed-text"><span className="ellipsis">&nbsp;</span><span className="mono muted">&nbsp;</span></span></div>);
 const LAYERS_GHOST = LAYERS.map(([tag, label]) => <div className="layer-row" key={tag}><span className="mono muted">{tag}</span><span>{label}</span><b>0</b></div>);
-const TREND_GHOST = <><Legend items={[['\u00a0', 'transparent']]} /><div style={{height: TREND_HEIGHT}} /></>;
-// The type list has one row per type in the data (one to eight), and below 1652px it sits under its donut, in the last
-// panel of the right column. Six placeholder rows made that column taller than the map there, so the whole row was too
-// tall while loading and dropped back when the data came. The ghost has the rows the list last showed, and one the
-// first time: the panel then stretches, like the last panel of the left column, to the height the map gives the row.
+const TREND_GHOST = <div style={{height: TREND_HEIGHT}} />;
+// The type list has one row per type in the data (one to eight). The ghost has the rows the list last showed, and one
+// the first time, so the loading panel is not taller than the list will be.
 let typeRows = 1;
 const typesGhost = count => <div className="type-donut"><div className="donut" style={{width: DONUT, height: DONUT}} /><div className="type-list">{rows(count, i => <div key={i}>&nbsp;</div>)}</div></div>;
 const QUALITY_GHOST = <div className="quality"><span>&nbsp;</span></div>;
@@ -83,44 +67,41 @@ export function Kpis({state}) {
   );
 }
 
-function Verdicts({state}) {
-  return (
-    <Panel title="IPS 판정 분포" subtitle="경보 기준">
-      <Load state={state} ghost={VERDICTS_GHOST}>{d => {
-        const items = shownVerdicts(d.suricata_actions).map(a => ({...a, color: VERDICT_COLORS[a.action]}));
-        return (
-          <>
-            <div className="verdicts">
-              <Donut items={items} size={DONUT} />
-              <div className="verdict-list">{items.map(a => <span key={a.action} title={a.hint || undefined}><i style={{background: a.color}} />{a.label}<b>{num(a.count)}</b></span>)}</div>
-            </div>
-            <small className="footnote">{VERDICT_NOTE}</small>
-          </>
-        );
-      }}</Load>
-    </Panel>
-  );
-}
+// 공격자 현황(공격자·출발지 박스의 왼쪽): 공격자별 웹 요청·IPS 탐지·마지막 시각과, 공격자의 것으로 세지 않는 경보의 출발지.
+const attackerBody = (d, quality) => (
+  <div className="attacker-list">
+    {d.profiles.map((p, i) => (
+      <div className="attacker-row" key={p.id}>
+        <div className="attacker-name"><i className={p.active ? 'dot on' : 'dot'} title={p.active ? '최근 5분 내 활동' : '최근 5분 활동 없음'} /><b style={{color: ATTACKER_COLORS[i]}}>{p.name}</b><span className="muted">{p.label}</span><span className="mono muted">{p.ip}</span></div>
+        <div className="attacker-numbers"><span>웹 요청<b>{num(p.attack_events.web)}</b></span><span>IPS 탐지<b>{num(p.attack_events.ids)}</b></span><span>마지막<b>{stamp(p.last_seen)}</b></span></div>
+      </div>
+    ))}
+    <div className="attacker-nat" title="출발지가 NAT로 변환되어 공격자를 구분할 수 없는 Suricata 경보. 공격자 순위에 넣지 않음">출발지 불명(NAT 변환됨)<b>{d.alert_sources ? `${num(d.alert_sources.nat_unknown)} / ${num(d.alert_sources.total)}` : quality?.data ? `${num(quality.data.nat_unknown.suricata)} / ${num(quality.data.nat_unknown.suricata_total)}` : '—'}</b></div>
+    {/* 공격자별 IPS 탐지 + 출발지 불명 + Victim 응답 경보 + 기타 출발지 = 전체 경보. 기타는 0건이면 줄을 두지 않는다. */}
+    {d.alert_sources && <div className="attacker-nat" title="출발지가 Victim으로 기록된 Suricata 경보(서버 응답에서 난 경보). 공격자의 IPS 탐지에 넣지 않음">Victim 응답 경보<b>{`${num(d.alert_sources.victim)} / ${num(d.alert_sources.total)}`}</b></div>}
+    {d.alert_sources?.other > 0 && <div className="attacker-nat" title="공격자·출발지 불명·Victim이 아닌 출발지의 Suricata 경보">기타 출발지<b>{`${num(d.alert_sources.other)} / ${num(d.alert_sources.total)}`}</b></div>}
+  </div>
+);
 
-function AttackerStatus({state, quality, search}) {
+/**
+ * 공격자·출발지(2026-12-03): 공격자 현황과 Top 차단 출발지를 한 박스에. 왼쪽이 공격자 현황, 오른쪽이 Top 차단 출발지이고
+ * 박스가 좁으면 위아래로 놓인다(style.css .split). 두 쪽은 저마다의 조회 결과를 기다린다.
+ */
+function SourcesPanel({attackers, quality, firewall, search, excludeSystem}) {
   const {options} = useConsole();
-  const body = d => (
-        <div className="attacker-list">
-          {d.profiles.map((p, i) => (
-            <div className="attacker-row" key={p.id}>
-              <div className="attacker-name"><i className={p.active ? 'dot on' : 'dot'} title={p.active ? '최근 5분 내 활동' : '최근 5분 활동 없음'} /><b style={{color: ATTACKER_COLORS[i]}}>{p.name}</b><span className="muted">{p.label}</span><span className="mono muted">{p.ip}</span></div>
-              <div className="attacker-numbers"><span>웹 요청<b>{num(p.attack_events.web)}</b></span><span>IPS 탐지<b>{num(p.attack_events.ids)}</b></span><span>마지막<b>{stamp(p.last_seen)}</b></span></div>
-            </div>
-          ))}
-          <div className="attacker-nat" title="출발지가 NAT로 변환되어 공격자를 구분할 수 없는 Suricata 경보. 공격자 순위에 넣지 않음">출발지 불명(NAT 변환됨)<b>{d.alert_sources ? `${num(d.alert_sources.nat_unknown)} / ${num(d.alert_sources.total)}` : quality.data ? `${num(quality.data.nat_unknown.suricata)} / ${num(quality.data.nat_unknown.suricata_total)}` : '—'}</b></div>
-          {/* 공격자별 IPS 탐지 + 출발지 불명 + Victim 응답 경보 + 기타 출발지 = 전체 경보. 기타는 0건이면 줄을 두지 않는다. */}
-          {d.alert_sources && <div className="attacker-nat" title="출발지가 Victim으로 기록된 Suricata 경보(서버 응답에서 난 경보). 공격자의 IPS 탐지에 넣지 않음">Victim 응답 경보<b>{`${num(d.alert_sources.victim)} / ${num(d.alert_sources.total)}`}</b></div>}
-          {d.alert_sources?.other > 0 && <div className="attacker-nat" title="공격자·출발지 불명·Victim이 아닌 출발지의 Suricata 경보">기타 출발지<b>{`${num(d.alert_sources.other)} / ${num(d.alert_sources.total)}`}</b></div>}
-        </div>
-  );
   return (
-    <Panel title="공격자 현황" action={<Link className="panel-link" to={'/console/attackers' + search}>전체 보기</Link>}>
-      <Load state={state} ghost={body({profiles: ghostProfiles(options?.attackers)})}>{body}</Load>
+    <Panel title="공격자·출발지" className="split-panel" action={<Link className="panel-link" to={'/console/attackers' + search}>전체 보기</Link>}>
+      <div className="split">
+        <div>
+          <h3 className="sub-title">공격자 현황</h3>
+          <Load state={attackers} ghost={attackerBody({profiles: ghostProfiles(options?.attackers)})}>{d => attackerBody(d, quality)}</Load>
+        </div>
+        <div>
+          <h3 className="sub-title">Top 차단 출발지 <span className="muted">{excludeSystem ? 'FW · 잡음 제외' : 'FW'}</span></h3>
+          <Load state={firewall} ghost={<TopBlocks rows={rows(BLOCK_ROWS, i => ({ip: String(i), label: '', count: 0}))} />}>{d => <TopBlocks rows={d.top_block_sources} />}</Load>
+          <small className="footnote">사설 IP라 국가·도시 정보 없음</small>
+        </div>
+      </div>
     </Panel>
   );
 }
@@ -186,22 +167,21 @@ function MapLegend() {
   return <div className="map-legend"><Legend items={items} /><span className="legend-extra"><i className="drop-dot" />Drop 판정 지점</span><span className="legend-extra"><i className="gray-line" />방화벽·웹(유형 없음)</span></div>;
 }
 
-function Right({threats, eventsHref}) {
+/**
+ * 탐지 유형(2026-12-03): 위협 추이와 유형별 분포를 한 박스에. 왼쪽이 추이 차트, 오른쪽이 도넛과 유형 목록이고 박스가 좁으면
+ * 위아래로 놓인다. 유형 목록이 차트의 범례를 겸하므로(같은 색) 차트 위의 범례는 두지 않는다.
+ */
+function ThreatPanel({threats, eventsHref}) {
   const {options} = useConsole();
   return (
-    <>
-      <Panel title="위협 추이" subtitle="유형별 · 빈 구간은 0으로 표시">
-        <Load state={threats} ghost={TREND_GHOST}>{d => {
-          const series = d.trend.series.map(s => [s, s, typeColor(s)]);
-          return series.length
-            ? <><Legend items={series.map(([, label, color]) => [label, color])} /><TrendLines trend={d.trend} series={series} height={TREND_HEIGHT} marks={options?.anomaly_periods} /></>
-            : <p className="empty">선택 기간에 경보가 없습니다.</p>;
-        }}</Load>
-      </Panel>
-      <Panel title="유형별 분포" subtitle="경보 기준">
-        <Load state={threats} ghost={typesGhost(typeRows)}>{d => (d.distribution.length ? <TypeDonut distribution={d.distribution} eventsHref={eventsHref} /> : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
-      </Panel>
-    </>
+    <Panel title="탐지 유형" subtitle="빈 구간은 0으로 표시 · 경보 기준" className="split-panel">
+      <Load state={threats} ghost={<div className="split">{TREND_GHOST}{typesGhost(typeRows)}</div>}>{d => (d.distribution.length || d.trend.series.length ? (
+        <div className="split">
+          <TrendLines trend={d.trend} series={d.trend.series.map(s => [s, s, typeColor(s)])} height={TREND_HEIGHT} marks={options?.anomaly_periods} />
+          <TypeDonut distribution={d.distribution} eventsHref={eventsHref} />
+        </div>
+      ) : <p className="empty">선택 기간에 경보가 없습니다.</p>)}</Load>
+    </Panel>
   );
 }
 
@@ -241,28 +221,11 @@ export function DataQuality({state}) {
   );
 }
 
-/** Read from the ticket store, not Splunk: it follows no time filter and never feeds the LIVE badge. */
-function TicketSummary() {
-  const {ticketStats, search} = useConsole();
-  const body = s => (
-        <div className="ticket-summary">
-          {STAGES.map(key => {
-            // CERT 이관·종결은 관제 종결 구분(soc_by_kind)으로 — 목록 탭과 같은 값. 접수·분석 중·대응 요청은 by_status.
-            const n = key === 'escalated' ? s.soc_by_kind.escalated : key === 'closed' ? s.soc_by_kind.closed : s.by_status[key];
-            return <div key={key}><small>{STATUSES[key].label}</small><CountUp as="b" className="mono" style={{color: n ? STATUSES[key].color : undefined}} value={Number(n || 0)} format={num} /></div>;
-          })}
-          <div><small>이관 회신 대기</small><CountUp as="b" className="mono" style={{color: s.escalations_waiting ? STATUSES.escalated.color : undefined}} value={Number(s.escalations_waiting || 0)} format={num} /></div>
-          <div><small>Critical·High 관제 미종결</small><CountUp as="b" className="mono" style={{color: s.open_critical_high ? SEVERITIES.critical.color : undefined}} value={Number(s.open_critical_high || 0)} format={num} /></div>
-          <div><small>평균 처리 시간(접수 → 관제 종결)</small><b className="mono">{s.avg_close_seconds == null ? '기록 없음' : socDuration(s.avg_close_seconds)}</b></div>
-        </div>
-  );
-  return (
-    <Panel title="티켓 처리 현황" subtitle="티켓 저장소 기준 · 기간 필터 무관" action={<Link className="panel-link" to={'/console/tickets' + search}>티켓 보기 →</Link>}>
-      <Load state={ticketStats} ghost={body(NO_TICKETS)}>{body}</Load>
-    </Panel>
-  );
-}
-
+/**
+ * 배치(2026-12-03). 첫 줄은 2열: 왼쪽 공격 경로 맵, 오른쪽 열(폭 40%)에 위에서부터 수치 칸 · 탐지 유형 · 공격자·출발지.
+ * 맵 박스의 높이는 오른쪽 열에 맞고, 남는 높이는 맵 영역이 가져간다(최소 420px). 둘째 줄은 실시간 로그, 맨 아래는 수집 상태 줄.
+ * 창이 좁으면(1431px 이하) 오른쪽 열이 맵 아래로 내려간다. 맨 위 수치 5칸 줄, 티켓 처리 현황, IPS 판정 분포는 없앴다.
+ */
 export default function OverviewPage({onDetail}) {
   const {filters, eventsHref, search} = useConsole();
   const kpi = useData('/api/kpi');
@@ -275,22 +238,17 @@ export default function OverviewPage({onDetail}) {
   const events = useData('/api/events', `focus=attack&limit=${LOG_ROWS}&source=all`);
   return (
     <>
-      <Kpis state={kpi} />
-      <TicketSummary />
-      <div className="three-col">
-        <div className="col"><Verdicts state={kpi} /><AttackerStatus state={attackers} quality={quality} search={search} /></div>
+      <div className="dash-top">
         <Center funnel={funnel} feed={feed} />
-        <div className="col"><Right threats={threats} eventsHref={eventsHref} /></div>
+        <div className="col dash-side">
+          <Kpis state={kpi} />
+          <ThreatPanel threats={threats} eventsHref={eventsHref} />
+          <SourcesPanel attackers={attackers} quality={quality} firewall={firewall} search={search} excludeSystem={filters.excludeSystem} />
+        </div>
       </div>
-      <div className="bottom-row">
-        <Panel title="실시간 로그" subtitle="공격 관련(공격자 출발·IPS·Drop) · 최근 20건" action={<Link className="panel-link" to={eventsHref({})}>이벤트 탐색에서 전체 보기 →</Link>}>
-          <Load state={events} ghost={<EventTable compact rows={rows(LOG_ROWS, () => ({}))} onDetail={() => {}} />}>{d => (d.rows.length ? <EventTable compact rows={d.rows} onDetail={onDetail} /> : <p className="empty">선택 기간에 공격 관련 이벤트가 없습니다. 전체 이벤트는 이벤트 탐색에서 볼 수 있습니다.</p>)}</Load>
-        </Panel>
-        <Panel title="Top 차단 출발지" subtitle={filters.excludeSystem ? 'FW · 잡음 제외' : 'FW'}>
-          <Load state={firewall} ghost={<TopBlocks rows={rows(BLOCK_ROWS, i => ({ip: String(i), label: '', count: 0}))} />}>{d => <TopBlocks rows={d.top_block_sources} />}</Load>
-          <small className="footnote">사설 IP라 국가·도시 정보 없음</small>
-        </Panel>
-      </div>
+      <Panel title="실시간 로그" subtitle="공격 관련(공격자 출발·IPS·Drop) · 최근 20건" action={<Link className="panel-link" to={eventsHref({})}>이벤트 탐색에서 전체 보기 →</Link>}>
+        <Load state={events} ghost={<EventTable compact rows={rows(LOG_ROWS, () => ({}))} onDetail={() => {}} />}>{d => (d.rows.length ? <EventTable compact rows={d.rows} onDetail={onDetail} /> : <p className="empty">선택 기간에 공격 관련 이벤트가 없습니다. 전체 이벤트는 이벤트 탐색에서 볼 수 있습니다.</p>)}</Load>
+      </Panel>
       <DataQuality state={quality} />
     </>
   );

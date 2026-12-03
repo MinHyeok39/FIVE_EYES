@@ -232,7 +232,9 @@ test('the page beside the rail is 52px narrower, so the console\'s layout widths
   const consoleCss = css.replace(intro, '');
   const widths = text => [...text.matchAll(/@media \((max|min)-width: (\d+)px\)/g)].map(m => `${m[1]} ${m[2]}`);
   // 900, 1100 (twice), 1180, 1379, 1439, 1599 and 1600 before the sidebar: each plus 52
-  assert.deepEqual(widths(consoleCss), ['max 1152', 'max 1431', 'max 1152', 'max 952', 'max 1491', 'max 1232', 'min 1652', 'max 1651']);
+  // 12/3 배치 개편: Dashboard의 2열 기준(max 1431)이 하나 생기고, 3열 배치의 넓은 화면 규칙(min 1652)과 유형 목록의
+  // 좁은 화면 규칙(max 1651)이 없어졌다. 앞 목록: max 1152, max 1431, max 1152, max 952, max 1491, max 1232, min 1652, max 1651.
+  assert.deepEqual(widths(consoleCss), ['max 1152', 'max 1431', 'max 1431', 'max 1152', 'max 952', 'max 1491', 'max 1232']);
   assert.deepEqual(widths(shell), ['max 1152', `min ${NAV_PUSH_MIN}`, `min ${NAV_PIN_MIN}`]);
   const rail = 56 + 2 * 12, gutter = 28;
   assert.equal(rail - gutter, 52, 'what the rail takes from the page: 80px on the left where the gutter was 28px');

@@ -24,7 +24,8 @@ test('the action that only raised an alert reads "경보만", and the Drop note 
   assert.equal(ACTIONS.alert[0], '경보만');
   assert.equal(ACTIONS.Drop[2], 'Suricata 로그의 Drop 표시. Inline IPS 모드');
   const source = read('../src/pages/OverviewPage.jsx');
-  assert.ok(source.includes("const VERDICT_NOTE = 'Drop 판정은 Suricata 로그 기준 · Inline IPS 모드';"));
+  // 12/3 배치 개편: IPS 판정 분포 박스가 없어져 그 아래 줄(VERDICT_NOTE)도 없다. 같은 뜻은 IPS 탐지 칸의 툴팁에 있다.
+  assert.ok(source.includes('const VERDICT_TIP = ACTIONS.Drop[2];') && !source.includes('VERDICT_NOTE'));
   assert.ok(!source.includes('Inline 차단 여부 확인 전') && !read('../src/lib/format.js').includes('Inline 설정 확인 필요'));
 });
 
@@ -94,7 +95,8 @@ test('no card has a "직전 기간 대비" line: a number, a name and one small 
 test('path map caption, trend subtitle, the web row service and the excluded sourcetype line', async () => {
   assert.ok(read('../src/components/PathMap.jsx').includes('<span className="map-caption">pfSense · 방어 계층</span>'));
   const source = read('../src/pages/OverviewPage.jsx');
-  assert.ok(source.includes('<Panel title="위협 추이" subtitle="유형별 · 빈 구간은 0으로 표시">'));
+  // 12/3 배치 개편: 위협 추이와 유형별 분포가 '탐지 유형' 한 박스가 됐다(앞 제목 '위협 추이', 부제 '유형별 · 빈 구간은 0으로 표시').
+  assert.ok(source.includes('<Panel title="탐지 유형" subtitle="빈 구간은 0으로 표시 · 경보 기준" className="split-panel">'));
   assert.ok(source.includes('{d.excluded_web.short_text || d.excluded_web.text}') && source.includes('d.excluded_web.reason].filter(Boolean)'));
   const {PortService} = await server.ssrLoadModule('/src/components/EventTable.jsx');
   const cell = row => renderToStaticMarkup(createElement(PortService, {row}));
