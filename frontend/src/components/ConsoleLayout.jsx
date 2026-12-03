@@ -127,7 +127,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const storeRoute = Boolean(ticketRoute) || escalationRoute || aiCandidatesRoute;
   const mdrRoute = pathname === MDR_PATH;
   const status = storeRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
-  const title = escalationRoute ? 'CERT 이관 현황' : aiCandidatesRoute ? 'AI 후보' : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
+  const title = escalationRoute ? 'CERT 이관 현황' : aiCandidatesRoute ? AI_MENU[2] : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   // Staged entrance (styles/motion.css): while it runs the title is split into letters that rise one by one, and the
   // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
   // there is no window, the title is its plain text.

@@ -1,11 +1,15 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {X} from 'lucide-react';
 import {api, apiSend} from '../api';
+import ExternalLink from '../components/ExternalLink';
 import Link from '../components/Link';
 import MdrSimilarDialog from '../components/MdrSimilarDialog';
 import Panel, {Load} from '../components/Panel';
 import {useConsole, useData} from '../lib/console';
+import {EXTERNAL} from '../lib/externalConfig';
+import {falconDetectionsUrl} from '../lib/externalTools';
 import {num} from '../lib/format';
+import {scrollToBox} from '../lib/pageScroll';
 import {navigate} from '../lib/router';
 import {STATUSES, ticketHref} from '../lib/tickets';
 import {useApi} from '../lib/useApi';
@@ -86,8 +90,18 @@ function LinkedTickets({tickets, search}) {
   );
 }
 
-function DetailPanel({row, auth, showToast, search, onClose}) {
+/** jump: counts the presses of 상세 in the list; each one brings the page to this panel and puts the focus on its title
+ * (also a press on the row already shown). onBack: 목록으로 — back to the row that was pressed; the panel stays, and so
+ * does the row's mark. external: the build's outside addresses (lib/externalConfig); a test hands in its own. */
+export function DetailPanel({row, auth, showToast, search, onClose, onBack, jump = 0, external = EXTERNAL}) {
   const key = row.detection_key;
+  const title = useRef(null);
+  useEffect(() => {
+    const heading = title.current;
+    if (!heading) return;
+    scrollToBox(heading.closest('.panel') || heading);
+    heading.focus({preventScroll: true});
+  }, [key, jump]);
   const [busy, setBusy] = useState(false);
   const [attach, setAttach] = useState(false);
   const [linkTo, setLinkTo] = useState(null);
@@ -137,8 +151,11 @@ function DetailPanel({row, auth, showToast, search, onClose}) {
     }
   }
   return (
-    <Panel title="탐지 상세" subtitle="CrowdStrike Falcon · fiveeyes_mdr"
-           action={<button aria-label="닫기" className="icon-btn" onClick={onClose}><X size={16} /></button>}>
+    <Panel title="탐지 상세" subtitle="CrowdStrike Falcon · fiveeyes_mdr" titleRef={title}
+           action={<span className="mdr-detail-head-actions">
+             {onBack && <button type="button" className="link-btn" onClick={onBack}>목록으로</button>}
+             <button aria-label="닫기" className="icon-btn" onClick={onClose}><X size={16} /></button>
+           </span>}>
       <dl className="mdr-detail">
         <DetailField label="탐지명" value={detectionLabel(row)} />
         <DetailField label="원본 탐지명(API)" value={row.detection_name} />
@@ -169,6 +186,8 @@ function DetailPanel({row, auth, showToast, search, onClose}) {
         <button className="primary" disabled={busy || linked.length > 0} onClick={createTicket}>{busy && !check ? '확인 중…' : '티켓 생성'}</button>
         <button disabled={busy || linked.length > 0} onClick={() => setAttach(a => !a)}>기존 티켓에 추가</button>
         {linkTo && <Link className="panel-link" to={ticketHref(linkTo)}>그 티켓 보기 →</Link>}
+        {/* The console's detection list, its first screen only: nothing of this detection goes into the address. */}
+        <ExternalLink href={falconDetectionsUrl(external.falcon)}>Falcon 콘솔 열기</ExternalLink>
       </div>
       {attach && !linked.length && <AttachExisting detectionKey={key} auth={auth} showToast={showToast}
                                  onDone={id => { setAttach(false); navigate(ticketHref(id, search)); }} />}
@@ -190,6 +209,17 @@ export default function MdrDetectionsPage() {
   const [hostInput, setHostInput] = useState(host);
   const [tacticInput, setTacticInput] = useState(tactic);
   const [selected, setSelected] = useState(null);
+  // 상세: the row is marked and the page goes to the detail panel (DetailPanel, by `jump`). 목록으로: the page comes
+  // back to that row and its 상세 button has the focus; the row keeps its mark and the panel stays.
+  const [jump, setJump] = useState(0);
+  const selectedRow = useRef(null);
+  const openDetail = key => { setSelected(key); setJump(n => n + 1); };
+  const backToRow = () => {
+    const row = selectedRow.current;
+    if (!row) return;
+    scrollToBox(row);
+    row.querySelector('button')?.focus({preventScroll: true});
+  };
   useEffect(() => setHostInput(host), [host]);
   useEffect(() => setTacticInput(tactic), [tactic]);
 
@@ -242,7 +272,7 @@ export default function MdrDetectionsPage() {
             <table className="event-table mdr-detections-table">
               <thead><tr><th>탐지 시각</th><th>단말</th><th>심각도</th><th>전술</th><th>기법</th><th>탐지명</th><th>차단</th><th>티켓</th><th></th></tr></thead>
               <tbody>{d.rows.map(r => (
-                <tr key={r.detection_key} className={r.detection_key === selected ? 'selected' : undefined}>
+                <tr key={r.detection_key} ref={r.detection_key === selected ? selectedRow : undefined} className={r.detection_key === selected ? 'selected' : undefined}>
                   <td className="mono">{kstStamp(r._time)}</td>
                   <td>{r.hostname || <span className="muted">—</span>}</td>
                   <td><span className="badge" style={{borderColor: sevColor(r.severity_name), color: sevColor(r.severity_name)}}>{sevLabel(r.severity_name)}</span></td>
@@ -255,7 +285,7 @@ export default function MdrDetectionsPage() {
                   <td className="mdr-ticket-cell">{linkedTickets(r).length
                     ? <Link className="mono" to={ticketHref(linkedTickets(r)[0].id, search)} title={linkedText(linkedTickets(r))}>{linkedTickets(r)[0].id}{linkedTickets(r).length > 1 && <small className="muted"> 외 {linkedTickets(r).length - 1}</small>}</Link>
                     : <span className="muted">—</span>}</td>
-                  <td><button className="link-btn" onClick={() => setSelected(r.detection_key)}>상세</button></td>
+                  <td><button className="link-btn" aria-expanded={r.detection_key === selected} onClick={() => openDetail(r.detection_key)}>상세</button></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -267,7 +297,7 @@ export default function MdrDetectionsPage() {
           <button disabled={!list.data?.has_more} onClick={() => change({offset: String(offset + PAGE)})}>다음</button>
         </div>
       </Panel>
-      {sel && <DetailPanel row={sel} auth={auth} showToast={showToast} search={search} onClose={() => setSelected(null)} />}
+      {sel && <DetailPanel row={sel} auth={auth} showToast={showToast} search={search} jump={jump} onBack={backToRow} onClose={() => setSelected(null)} />}
     </>
   );
 }

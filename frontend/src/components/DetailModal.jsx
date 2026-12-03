@@ -4,7 +4,10 @@ import {AiDetailBlock} from './AiPanel';
 import {AiSourcePanel} from './AiSourceDialog';
 import {EventAction, EventFlags, EngineBadge} from './Badges';
 import {realValue} from './EventTable';
+import ExternalLink from './ExternalLink';
 import {TicketAttachForm, TicketCreateForm} from './TicketForm';
+import {EXTERNAL} from '../lib/externalConfig';
+import {SPLUNK_OPEN_NOTE, splunkSearchUrl} from '../lib/externalTools';
 import {display, stamp} from '../lib/format';
 import {aiTicketDefaults} from '../lib/ml';
 
@@ -18,7 +21,8 @@ const FIELDS = [
 
 const NO_KEY = 'Splunk에서 다시 확인할 수 있는 이벤트만 근거가 됩니다. 이 이벤트는 근거 키가 없습니다(DEMO 데이터 등).';
 
-export default function DetailModal({detail, isCross, evidence, onClose, onSameSource, onSameSid}) {
+/** external: the build's outside addresses (lib/externalConfig); a test hands in its own. */
+export default function DetailModal({detail, isCross, evidence, onClose, onSameSource, onSameSid, external = EXTERNAL}) {
   const [form, setForm] = useState(null), [aiSource, setAiSource] = useState('');
   // 이벤트 탐색에서 연 웹 행만 AI 칸을 함께 받는다(목록이 받은 값, 다시 조회하지 않음). 없으면 이 창은 그대로다.
   const ml = detail.ml_risk;
@@ -48,6 +52,9 @@ export default function DetailModal({detail, isCross, evidence, onClose, onSameS
         <div className="detail-actions">
           <button disabled={!src} onClick={() => onSameSource(src)}>같은 출발지 이벤트 보기</button>
           {isIds && hasSid && <button onClick={() => onSameSid(detail)}>같은 SID 보기</button>}
+          {/* Splunk's search screen for this event's index and source, five minutes either side. No button when the
+              source is not an IPv4 address or Splunk has no address (lib/externalTools splunkSearchUrl). */}
+          <ExternalLink href={splunkSearchUrl(external.splunk, detail)} title={SPLUNK_OPEN_NOTE}>Splunk에서 열기</ExternalLink>
           {!evidence && (
             <>
               <button className="primary" disabled={!detail.event_key} title={detail.event_key ? undefined : NO_KEY} onClick={() => setForm('create')}>티켓 생성</button>

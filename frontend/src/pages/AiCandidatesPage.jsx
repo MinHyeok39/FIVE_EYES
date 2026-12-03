@@ -7,6 +7,7 @@ import {useConsole} from '../lib/console';
 import {useApi} from '../lib/useApi';
 import {CANDIDATE_KINDS, CANDIDATE_NOTE, IDS_COLUMN, cleanText, idsColumnTip} from '../lib/ml';
 import {num, stamp} from '../lib/format';
+import {AI_MENU} from '../lib/menu';
 
 // AI 후보 목록(E4): 사람이 판정한 AI 미탐 의심 티켓에서 자동으로 모인다. DB만 읽는다(Splunk 0회). 학습에 자동으로 쓰지 않는다.
 // 요청은 채점기가 가린 경로·쿼리(민감 파라미터 ***)만 보여 준다. 원본 로그는 싣지 않는다.
@@ -54,7 +55,7 @@ export default function AiCandidatesPage() {
   };
   const rows = view.data?.rows || [];
   return (
-    <Panel title="AI 후보" subtitle={CANDIDATE_NOTE}>
+    <Panel title={AI_MENU[2]} subtitle={CANDIDATE_NOTE}>
       <div className="range-group" role="group" aria-label="후보 종류">
         {Object.entries(CANDIDATE_KINDS).map(([k, label]) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)}>{label}</button>)}
         <button type="button" onClick={download} disabled={!rows.length}><Download size={14} /> CSV 내보내기</button>

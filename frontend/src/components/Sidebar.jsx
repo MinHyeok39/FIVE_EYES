@@ -1,6 +1,8 @@
-import {AppWindow, Bot, BrickWall, Crosshair, LayoutDashboard, MonitorSmartphone, Pin, PinOff, ScrollText, Send, ShieldAlert, Ticket} from 'lucide-react';
+import {AppWindow, ArrowUpRight, Bird, Bot, BrickWall, Crosshair, LayoutDashboard, MonitorSmartphone, Network, Pin, PinOff, Router, ScrollText, Search, Send, ShieldAlert, Ticket} from 'lucide-react';
 import logo from '../assets/fiveeyes-64.png';
 import Link from './Link';
+import {EXTERNAL} from '../lib/externalConfig';
+import {EXTERNAL_GROUP, NEW_TAB_NOTE, sidebarTools} from '../lib/externalTools';
 import {num} from '../lib/format';
 import {AI_MENU, ESCALATIONS_PATH, MENU, TICKETS_PATH, isCurrent, menuGroups, menuKey, navMode} from '../lib/menu';
 import {leaveThen} from '../lib/routeLeave';
@@ -20,6 +22,7 @@ const ICONS = {
   [ESCALATIONS_PATH]: Send,
   [AI_MENU[0]]: Bot,
 };
+const EXTERNAL_ICONS = {splunk: Search, fw1: Router, fw2: Network, falcon: Bird};
 
 /**
  * The console's menu, at the left edge (UI stage 2). Folded it shows the icons in their groups; a count shows as a dot.
@@ -27,8 +30,12 @@ const ICONS = {
  * counts, and the page makes room; the pin (wide windows only) keeps it open (lib/menu, lib/useNav).
  * The names are in the page either way, so the links read the same folded or open.
  * `pin` is the layout's {pinned, canPin, toggle}.
+ * Under the menu, the outside tools that have an address (lib/externalTools): plain links that open in a new tab, an
+ * icon with a small arrow in the rail and the name beside it when open. They are not part of the menu: no selection
+ * mark, no count. `external` is the build's addresses; a test hands in its own.
  */
-export default function Sidebar({pathname, query, openTickets, escalationsWaiting, aiMenu, pin}) {
+export default function Sidebar({pathname, query, openTickets, escalationsWaiting, aiMenu, pin, external = EXTERNAL}) {
+  const tools = sidebarTools(external);
   const menu = aiMenu ? [...MENU, AI_MENU] : MENU;
   const currentKey = menuKey(pathname, menu);
   const mark = useMenuIndicator(currentKey, menu.length);
@@ -75,6 +82,22 @@ export default function Sidebar({pathname, query, openTickets, escalationsWaitin
         ))}
         <span className="menu-indicator" ref={mark.bar} aria-hidden="true" />
       </nav>
+      {tools.length > 0 && (
+        <div className="nav-external" role="group" aria-label={EXTERNAL_GROUP}>
+          <span className="nav-group-title" aria-hidden="true"><span className="nav-more">{EXTERNAL_GROUP}</span></span>
+          {tools.map(({key, label, href}) => {
+            const Icon = EXTERNAL_ICONS[key];
+            return (
+              <a key={key} className="nav-item nav-ext" href={href} target="_blank" rel="noopener noreferrer" title={`${label} · ${NEW_TAB_NOTE}`}>
+                <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+                <span className="nav-label nav-more">{label}</span>
+                <ArrowUpRight className="nav-ext-mark" size={12} strokeWidth={1.5} aria-hidden="true" />
+                <span className="sr-only"> ({NEW_TAB_NOTE})</span>
+              </a>
+            );
+          })}
+        </div>
+      )}
       <button type="button" className="nav-pin" aria-pressed={pinned} onClick={pin?.toggle}>
         {pinned ? <PinOff size={16} strokeWidth={1.5} aria-hidden="true" /> : <Pin size={16} strokeWidth={1.5} aria-hidden="true" />}
         <span className="nav-more">{pinned ? '고정 해제' : '펼친 채 고정'}</span>

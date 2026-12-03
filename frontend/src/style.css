@@ -187,6 +187,13 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding-bottom: 9px; border-bottom: 1px solid color-mix(in srgb, var(--sep) 55%, transparent); }
 .panel-link { color: var(--accent); font-size: 12px; white-space: nowrap; }
 .panel-link:hover { text-decoration: underline; }
+/* A link that opens an outside tool in a new tab (components/ExternalLink): a button's look, with a small arrow.
+   .small is for beside a value in a row (a block target) and for a panel's heading. */
+.ext-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--sep); border-radius: var(--radius); color: var(--text-1); font-size: 13px; white-space: nowrap; }
+.ext-link:hover { border-color: var(--text-2); }
+.ext-link > svg { flex: none; color: var(--text-2); }
+.ext-link.small, .target-tools button { min-height: 26px; padding: 0 8px; font-size: 12px; }
+.target-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .footnote { display: block; margin-top: 10px; color: var(--text-3); font-size: 11px; line-height: 1.5; }
 .load-error { padding: 14px; color: var(--danger); font-size: 13px; }
 .empty.small { padding: 6px 0; text-align: left; font-size: 12px; }

@@ -67,6 +67,14 @@
 .nav-dot { position: absolute; top: 7px; left: 32px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .sidebar[data-nav="open"] .nav-dot, .sidebar[data-nav="pinned"] .nav-dot { display: none; }
 
+/* Outside tools (2026-12-03, lib/externalTools): a group of links under the menu, each opening in a new tab. Its rows
+   are the menu's rows, so the icons stand in the same column. The small arrow says "new tab": at the icon's corner in
+   the rail, at the row's end when the names show. The group is not in the menu's box, so the selection mark and the
+   menu's own scrolling leave it alone; like the logo and the pin it hides what the rail has no room for. */
+.nav-external { margin-top: 4px; overflow: hidden; }
+.nav-item > svg.nav-ext-mark { margin: 0 16px 0 6px; color: var(--text-2); }
+.sidebar[data-nav="rail"] .nav-item > svg.nav-ext-mark { position: absolute; top: 5px; left: 33px; margin: 0; }
+
 /* The pin: only where the window is wide enough for the page beside an open sidebar (lib/menu NAV_PIN_MIN), and only
    when the sidebar is open. */
 .nav-pin { display: none; }

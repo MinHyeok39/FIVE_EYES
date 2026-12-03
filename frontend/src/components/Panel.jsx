@@ -2,20 +2,21 @@
  * The one card heading of the intro and the console: a title, a quieter subtitle, and a rule that parts them from the content.
  * tone="hud" is the intro's thin style; the console uses the default. The tone class is prefixed (panel-head-hud):
  * a bare "hud" would also match the intro's full-screen overlay rule and lift every heading out of its panel.
+ * titleRef — only where a screen moves the reader to the panel (the MDR detail) — makes the title focusable by code.
  */
-export function PanelHead({title, subtitle, action, tone = ''}) {
+export function PanelHead({title, subtitle, action, tone = '', titleRef}) {
   return (
     <div className={'panel-head' + (tone ? ' panel-head-' + tone : '')}>
-      <h2 className="panel-title">{title}{subtitle && <><span className="sep">|</span><span className="sub">{subtitle}</span></>}</h2>
+      <h2 className="panel-title" ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{title}{subtitle && <><span className="sep">|</span><span className="sub">{subtitle}</span></>}</h2>
       {action}
     </div>
   );
 }
 
-export default function Panel({title, subtitle, action, children, className = ''}) {
+export default function Panel({title, subtitle, action, children, className = '', titleRef}) {
   return (
     <article className={'panel ' + className}>
-      <PanelHead title={title} subtitle={subtitle} action={action} />
+      <PanelHead title={title} subtitle={subtitle} action={action} titleRef={titleRef} />
       {children}
     </article>
   );
