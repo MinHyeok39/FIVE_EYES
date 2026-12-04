@@ -187,9 +187,10 @@ const AI = {mode: 'live', value: 12, sources: 3, threshold: 38};
 const MDR = {mode: 'live', value: 4, total: 9, hosts: 2, levels: {critical: 0, high: 0, medium: 4}, tone: 'warn'};
 
 test('3: four cells in order, each number with its name and one line; colour only where something needs doing', () => {
-  const [detect, block, ai, mdr] = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d'});
-  assert.deepEqual([detect, block, ai, mdr].map(c => c.label), ['탐지', '차단', 'AI 의심 요청', '단말 탐지(MDR)']);
-  assert.deepEqual(Object.values(KPI_LABELS), ['탐지', '차단', 'AI 의심 요청', '단말 탐지(MDR)']);
+  // 12/4 셋째 지시: 칸 순서는 탐지, 차단, 단말 탐지(MDR), AI 의심 요청(값·문구·색·이동 화면은 그대로).
+  const [detect, block, mdr, ai] = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d'});
+  assert.deepEqual([detect, block, mdr, ai].map(c => c.label), ['탐지', '차단', '단말 탐지(MDR)', 'AI 의심 요청']);
+  assert.deepEqual(Object.values(KPI_LABELS), ['탐지', '차단', '단말 탐지(MDR)', 'AI 의심 요청']);
   assert.deepEqual([detect.value, detect.tone, detect.sub], [120, '', [{text: 'IPS · 미차단 '}, {text: '36', tone: 'warn'}]]);
   assert.equal(detect.tip, DETECT_TIP);
   assert.equal(detectCell(ok({...KPI, suricata_actions: [{action: 'Drop', count: 3}]}), '').sub[1].tone, '', 'no 경보만, no colour');
@@ -210,7 +211,7 @@ test('3: four cells in order, each number with its name and one line; colour onl
 test('3: each cell opens its own screen with the dashboard\'s filters; the AI cell opens 판정 대기', () => {
   const cells = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d&attacker=a1'});
   assert.deepEqual(cells.map(c => c.href), ['/console/detections?range=7d&attacker=a1', '/console/firewall?range=7d&attacker=a1',
-    '/console/ai-candidates?range=7d&attacker=a1&kind=pending', '/console/mdr?range=7d&attacker=a1']);
+    '/console/mdr?range=7d&attacker=a1', '/console/ai-candidates?range=7d&attacker=a1&kind=pending']);
   assert.equal(candidateTab('?range=7d&kind=pending'), 'pending');
   assert.equal(candidateTab('?kind=normal'), 'normal');
   for (const odd of ['', '?kind=waiting', '?kind=constructor']) assert.equal(candidateTab(odd), 'rule', odd);
@@ -223,12 +224,12 @@ test('3: each cell opens its own screen with the dashboard\'s filters; the AI ce
 test('3: a cell that cannot get its value shows — and why, and the others are untouched', () => {
   const failed = {data: null, error: 'Splunk TLS/network/response failure', loading: false};
   const cells = kpiCells({kpi: ok(KPI), ai: failed, mdr: ok(MDR), excludeSystem: true, search: ''});
-  assert.deepEqual(cells.map(c => c.value), [120, 110, null, 4]);
-  assert.equal(cells[2].tip, '값을 가져오지 못했습니다: Splunk TLS/network/response failure');
-  assert.equal(cells[2].sub, null);
-  assert.equal(cells[2].href, null, 'nothing to open when the AI list is off or unreachable');
+  assert.deepEqual(cells.map(c => c.value), [120, 110, 4, null]);
+  assert.equal(cells[3].tip, '값을 가져오지 못했습니다: Splunk TLS/network/response failure');
+  assert.equal(cells[3].sub, null);
+  assert.equal(cells[3].href, null, 'nothing to open when the AI list is off or unreachable');
   const kpiDown = kpiCells({kpi: failed, ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: ''});
-  assert.deepEqual(kpiDown.map(c => c.value), [null, null, 12, 4]);
+  assert.deepEqual(kpiDown.map(c => c.value), [null, null, 4, 12]);
   const demoAi = aiCell(ok({mode: 'demo', value: null, sources: null, note: 'DEMO 모드에서는 AI 기록을 조회하지 않습니다'}), '');
   assert.deepEqual([demoAi.value, demoAi.sub, demoAi.tip], [null, null, 'DEMO 모드에서는 AI 기록을 조회하지 않습니다']);
   const demo = mdrCell(ok({mode: 'demo', value: null, note: 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다'}), '');

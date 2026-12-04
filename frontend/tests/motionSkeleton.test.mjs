@@ -193,7 +193,7 @@ test('the type list ghost never makes its column taller than the map: one row th
 const KPI = {cards: Object.fromEntries(['attack_attempts', 'ids_detections', 'ips_drop_verdict', 'fw_block', 'active_attacker_ips'].map((key, i) => [key,
   {value: 100 + i, previous: 50, delta: 50 + i, delta_pct: 12.5, basis: '기준', by_layer: {fw: 1, ids: 2, web: 3}}])),
   suricata_actions: [{action: 'Drop', count: 5}, {action: 'wDrop', count: 2}, {action: 'alert', count: 1}], excluded_system_events: 7};
-// 12/4 수치 칸 개편: 네 칸(탐지·차단·AI 의심 요청·단말 탐지(MDR))이 세 API의 답을 따로 받는다. 칸은 링크(<a class="kpi">)다.
+// 12/4 수치 칸 개편: 네 칸(탐지·차단·단말 탐지(MDR)·AI 의심 요청, 순서는 12/4 셋째 지시)이 세 API의 답을 따로 받는다. 칸은 링크(<a class="kpi">)다.
 const AI = {mode: 'live', value: 7, sources: 2, threshold: 38};
 const MDR = {mode: 'live', value: 0, total: 3, hosts: 1, levels: {critical: 0, high: 0, medium: 0}, tone: ''};
 const kpis = (state, ai = state, mdr = state) => renderToStaticMarkup(createElement(Kpis, {kpi: state, ai, mdr}));
@@ -212,6 +212,6 @@ test('KPI cards have the same one small line while loading, after an error and w
   assert.ok(!loaded.join('').includes('kpi-hold'), 'nothing is held once the numbers are there');
   assert.match(loaded[0], /<strong class="countup">101<\/strong><span class="kpi-name">탐지<\/span><small><span>IPS · 미차단 <\/span><span class="kpi-warn">1<\/span><\/small>/);
   assert.match(loaded[1], /<strong class="countup">5<\/strong><span class="kpi-name">차단<\/span><small><span>Drop 5 · FW 0<\/span><\/small>/);
-  assert.match(loaded[2], /<strong class="countup">7<\/strong><span class="kpi-name">AI 의심 요청<\/span><small><span>출발지 2<\/span><\/small>/);
-  assert.match(loaded[3], /<strong class="countup">0<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span><small><span>전체 3 · 단말 1대<\/span><\/small>/);
+  assert.match(loaded[2], /<strong class="countup">0<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span><small><span>전체 3 · 단말 1대<\/span><\/small>/);
+  assert.match(loaded[3], /<strong class="countup">7<\/strong><span class="kpi-name">AI 의심 요청<\/span><small><span>출발지 2<\/span><\/small>/);
 });

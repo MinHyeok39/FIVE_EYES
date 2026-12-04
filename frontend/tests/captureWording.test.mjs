@@ -86,7 +86,9 @@ test('no card has a "직전 기간 대비" line: a number, a name and one small 
   for (const key of Object.keys(data.cards)) data.cards[key] = {...data.cards[key], previous: 2, delta: 0, delta_pct: 0};
   const cards = renderToStaticMarkup(createElement(page.Kpis, {kpi: state(data), ai: state(null), mdr: state(null)})).split('class="kpi"').slice(1);
   assert.equal(cards.length, 4);
-  assert.match(cards[3], /단말 탐지\(MDR\)/);
+  // 12/4 셋째 지시: 순서는 탐지, 차단, 단말 탐지(MDR), AI 의심 요청.
+  assert.match(cards[2], /단말 탐지\(MDR\)/);
+  assert.match(cards[3], /AI 의심 요청/);
   for (const card of cards) {
     assert.doesNotMatch(card, /직전 기간|비교 불가|class="delta/);
     assert.equal((card.match(/<small/g) || []).length, 1);

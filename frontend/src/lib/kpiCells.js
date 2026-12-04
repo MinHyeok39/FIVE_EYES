@@ -2,7 +2,7 @@ import {num} from './format.js';
 import {AI_CANDIDATES_PATH} from './ml.js';
 
 /**
- * Dashboard 수치 칸(2026-12-04): 가로 한 줄 네 칸 — 탐지, 차단, AI 의심 요청, 단말 탐지(MDR). 아이콘·막대 없이 숫자, 이름,
+ * Dashboard 수치 칸(2026-12-04): 가로 한 줄 네 칸 — 탐지, 차단, 단말 탐지(MDR), AI 의심 요청(이 순서는 12/4 팀장 지시). 아이콘·막대 없이 숫자, 이름,
  * 보조 문구 한 줄. 평소 숫자는 무채색이고, 조치가 필요할 때만 색을 쓴다(warn 주황, danger 빨강).
  * 칸마다 자기 API의 답만 본다: 하나를 못 가져오면 그 칸만 '—'와 툴팁(까닭)이고 다른 칸은 그대로다.
  *   탐지·차단  ← /api/kpi?compare=false (화면이 이미 쓰던 집계, 검색 추가 없음)
@@ -10,7 +10,7 @@ import {AI_CANDIDATES_PATH} from './ml.js';
  *   단말 탐지(MDR) ← /api/mdr/summary (fiveeyes_mdr 검색 1회)
  * 각 칸은 {key, label, value, tone, sub: [{text, tone}], usual, tip, href}. value가 null이면 '—'.
  */
-export const KPI_LABELS = {detect: '탐지', block: '차단', ai: 'AI 의심 요청', mdr: '단말 탐지(MDR)'};
+export const KPI_LABELS = {detect: '탐지', block: '차단', mdr: '단말 탐지(MDR)', ai: 'AI 의심 요청'};
 // 수가 오기 전에도 칸이 올 때와 같은 줄을 갖게(보이지 않게) 두는 글. 폭이 가장 넓은 경우에 가깝게.
 const USUAL = {detect: 'IPS · 미차단 88', block: 'Drop 888 · FW 88', ai: '출발지 8', mdr: '전체 88 · 단말 8대'};
 export const DETECT_TIP = 'Suricata IPS 경보 기준\n미차단 = 경보만(Drop 판정 없음)';
@@ -74,7 +74,7 @@ export function mdrCell(mdr, search) {
   return {...cell, value: d.value, tone: d.tone || '', tip, sub: [{text: `전체 ${num(d.total)} · 단말 ${num(d.hosts)}대`}]};
 }
 
-/** 네 칸, 이 순서로. search는 현재 필터의 주소 질의('?…' 또는 ''). */
+/** 네 칸, 이 순서로(탐지, 차단, 단말 탐지(MDR), AI 의심 요청). search는 현재 필터의 주소 질의('?…' 또는 ''). */
 export function kpiCells({kpi, ai, mdr, excludeSystem, search}) {
-  return [detectCell(kpi, search), blockCell(kpi, search, excludeSystem), aiCell(ai, search), mdrCell(mdr, search)];
+  return [detectCell(kpi, search), blockCell(kpi, search, excludeSystem), mdrCell(mdr, search), aiCell(ai, search)];
 }
