@@ -145,29 +145,32 @@ test('3: the Dashboard has a title row like the other screens: Dashboard, the fi
 });
 
 test('3: every other screen keeps its bar and its title row as they were', () => {
-  // 12/4 상단 바 개편: 필터 줄이 있는 화면은 갱신 묶음(⟳ · 시각 · 자동 60초)이 필터 줄 끝에 있고, 제목 아래 줄은 'FIVE_EYES'만이다.
-  // 필터 줄이 없는 화면(티켓, 단말 탐지)은 제목 아래 줄이 전과 같다(마지막 검색·60초 자동 갱신).
+  // 12/4 상단 바 개편: 필터 줄이 있는 화면은 갱신 묶음(⟳ · 시각 · 자동 60초)이 필터 줄 끝에 있다.
+  // 12/4 둘째 지시: 제목 아래 'FIVE_EYES' 줄은 어느 화면에도 없다. 필터 줄이 없는 화면(티켓, 단말 탐지)은 그 줄에 있던 마지막 검색과
+  // 60초 자동 갱신 대신 같은 갱신 묶음을 제목 줄 오른쪽에 둔다(티켓 화면의 시각은 마지막 조회).
   for (const [path, title, filters] of [['/console/attackers', '공격자', true], ['/console/firewall', '방화벽', true], ['/console/events', '이벤트 탐색', true], ['/console/tickets', '관제 티켓', false], ['/console/mdr', '단말 탐지(MDR)', false]]) {
     const page = layout(path);
     assert.match(page, /<header class="topbar"><div class="topbar-bar"><p class="crumbs">.*?<\/p><div class="topbar-right">/s, path);
-    const subline = filters ? '<span class="subline">FIVE_EYES</span>' : '<span class="subline">FIVE_EYES · ';
-    assert.match(page, new RegExp(`<div class="console-head"><div class="title-row"><div><h1>${title.replace(/[()]/g, '\\$&')}</h1>${subline}`), path);
+    const right = filters ? '<div class="filters">' : '<div class="seg refresh-seg" role="group" aria-label="갱신">';
+    assert.match(page, new RegExp(`<div class="console-head"><div class="title-row"><div><h1>${title.replace(/[()]/g, '\\$&')}</h1></div>${right}`), path);
     assert.equal(page.includes('<div class="filters">'), filters, path);
-    assert.equal(page.includes('60초 자동 갱신'), !filters, path);
-    assert.equal(page.includes('자동 60초'), filters, path);
+    assert.ok(!page.includes('60초 자동 갱신') && !page.includes('FIVE_EYES · ') && !page.includes('class="subline"'), path);
+    assert.ok(page.includes('자동 60초'), path);
     assert.ok(!page.includes('sr-only">' + title), path);
   }
+  assert.match(layout('/console/tickets'), /title="조회 중">조회 중<\/button>/, 'the ticket screens read the store, they do not search');
 });
 
-test('3: the last search shows the time of day in the refresh group and the whole date in its tooltip; the screens without a filter row show the whole date', () => {
+test('3: the last search shows the time of day in the refresh group and the whole date in its tooltip, on every screen', () => {
   const source = read('../src/components/ConsoleLayout.jsx');
   // 12/4 상단 바 개편: 시각은 갱신 묶음(components/FilterBar RefreshGroup)의 버튼이고 날짜는 그 툴팁이다. 바의 따로 된 줄(barMeta)은 없다.
-  // 12/4 둘째 지시: Dashboard도 제목 줄의 필터 줄에 갱신 묶음이 있다(상단 바에 넣던 merged·center는 없다).
-  assert.ok(!source.includes('barMeta') && !source.includes('merged') && !source.includes('center='));
-  assert.match(read('../src/components/FilterBar.jsx'), /title=\{lastSearch \? `마지막 검색 \$\{fullStamp\(lastSearch\)\} · 누르면 새로고침` : '검색 중'\} onClick=\{refresh\}>\n\s*\{lastSearch \? clock\(lastSearch\) : '검색 중'\}/);
+  // 12/4 둘째 지시: Dashboard도 제목 줄의 필터 줄에 갱신 묶음이 있다(상단 바에 넣던 merged·center는 없다). 필터 줄이 없는 화면도 갱신 묶음.
+  assert.ok(!source.includes('barMeta') && !source.includes('merged') && !source.includes('center=') && !source.includes('autoSwitch'));
+  assert.match(read('../src/components/FilterBar.jsx'), /title=\{lastSearch \? `\$\{label\} \$\{fullStamp\(lastSearch\)\} · 누르면 새로고침` : waiting\} onClick=\{refresh\}>\n\s*\{lastSearch \? clock\(lastSearch\) : waiting\}/);
   assert.match(source, /const hasFilterBar = !storeRoute && !mdrRoute;/);
+  assert.match(source, /\{hasFilterBar \? filterBar : refreshOnly\}/);
+  assert.match(source, /label=\{storeRoute \? '마지막 조회' : '마지막 검색'\} waiting=\{storeRoute \? '조회 중' : '검색 중'\}/);
   assert.match(source, /<TopBar pathname=\{pathname\} query=\{linkQuery\} siem=\{siem\} username=\{username\} onLogout=\{onLogout\} aiMenu=\{Boolean\(mlMeta\)\} \/>/);
-  assert.match(source, /FIVE_EYES · \{storeRoute \? '티켓 저장소 기록' : lastSearch \? '마지막 검색 ' \+ fullStamp\(lastSearch\) : '검색 중'\} ·/);
 });
 
 test('3: no screen has the merged bar any more; the plain bar is what it was', () => {

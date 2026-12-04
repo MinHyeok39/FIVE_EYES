@@ -56,7 +56,6 @@ main[data-route-motion="enter"][data-route-lead] { --route-lead: var(--motion-ro
 /* The title: its letters rise one after another from the left (the layout splits it into letters only while this runs). */
 main[data-route-motion="enter"] .console-head h1 > span { display: inline-block; white-space: pre; animation: letter-in var(--motion-title-letter) var(--motion-ease-out) calc(var(--route-lead) + var(--c, 0) / var(--n, 1) * var(--motion-title-spread)) backwards; }
 /* What stands beside the title comes with it. */
-main[data-route-motion="enter"] .console-head .subline,
 main[data-route-motion="enter"] .console-head .title-row > :not(:first-child),
 main[data-route-motion="enter"] .console-head > :not(.title-row) { animation: head-in var(--motion-head-item) var(--motion-ease-out) var(--route-lead) backwards; }
 /* The boxes, by the number lib/reveal.js gave them: left to right, top to bottom. */

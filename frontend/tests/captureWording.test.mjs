@@ -75,7 +75,8 @@ test('the last-search time is a full date and time in KST', async () => {
   assert.equal(fullStamp(Date.UTC(2026, 11, 1, 15, 0, 5) / 1000), '2026-12-02 00:00:05');     // 자정은 24시가 아니라 00시
   assert.equal(fullStamp(0), '—');
   assert.equal(deltaText({previous: 2, delta: 0, delta_pct: 0}).text, NOT_COMPARABLE);
-  assert.ok(read('../src/components/ConsoleLayout.jsx').includes("'마지막 검색 ' + fullStamp(lastSearch)"));
+  // 12/4: 날짜·시각은 갱신 묶음 시각의 툴팁(components/FilterBar RefreshGroup). 제목 아래 'FIVE_EYES · 마지막 검색 …' 줄은 없다.
+  assert.ok(read('../src/components/FilterBar.jsx').includes('`${label} ${fullStamp(lastSearch)} · 누르면 새로고침`'));
 });
 
 test('no card has a "직전 기간 대비" line: a number, a name and one small line each', () => {

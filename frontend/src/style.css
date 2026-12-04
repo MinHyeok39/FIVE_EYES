@@ -63,11 +63,10 @@ input, select { min-height: 32px; padding: 0 8px; border: 1px solid var(--sep); 
 main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0 var(--gutter) 40px; }
 .console-head { position: sticky; top: 64px; z-index: 4; padding: 18px 0 10px; background: var(--console-ground); }
 .title-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.subline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; color: var(--text-2); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
-.subline label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-/* What a screen counts, one line under its title row (lib/menu SCREEN_NOTES). It reads like the subline above it. */
+/* What a screen counts, one line under its title row (lib/menu SCREEN_NOTES), in small grey type. (2026-12-04: the 'FIVE_EYES' line
+   that stood under the title is gone on every screen; this line stays.) */
 .screen-note { margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-12); }
-.subline input, .check-field input { width: 15px; min-height: 15px; height: 15px; padding: 0; accent-color: var(--accent); }
+.check-field input { width: 15px; min-height: 15px; height: 15px; padding: 0; accent-color: var(--accent); }
 
 /* Filter bar */
 .filters { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }

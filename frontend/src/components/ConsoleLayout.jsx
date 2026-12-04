@@ -4,7 +4,7 @@ import {api} from '../api';
 import {AlertBoundary} from './AlertCenter';
 import DetailModal from './DetailModal';
 import ErrorBoundary from './ErrorBoundary';
-import FilterBar from './FilterBar';
+import FilterBar, {RefreshGroup} from './FilterBar';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import {ConsoleContext} from '../lib/console';
@@ -12,7 +12,7 @@ import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
 import {connectionStatus, healthStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
-import {fullStamp, sidTerm} from '../lib/format';
+import {sidTerm} from '../lib/format';
 import {AI_MENU, MENU, menuKey, screenNote} from '../lib/menu';
 import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
@@ -133,6 +133,10 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const siemNow = storeRoute ? healthStatus(health) : connectionStatus(states, mode);
   const siemSettled = storeRoute ? !health.loading : !loading;
   const [siem, setSiem] = useState({status: 'connecting', checkedAt: null});
+  const [storeAt, setStoreAt] = useState(null);  // when the ticket store last answered (epoch s), the ticket screens' 마지막 조회
+  useEffect(() => {
+    if (ticketStats.data && !ticketStats.loading) setStoreAt(Math.floor(Date.now() / 1000));
+  }, [ticketStats.data, ticketStats.loading]);
   useEffect(() => {
     if (siemSettled && siemNow !== 'connecting') setSiem({status: siemNow, checkedAt: Date.now()});
   }, [siemSettled, siemNow]);  // a refresh turns siemSettled off and on again, so the time moves with each answer
@@ -141,15 +145,21 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
   // there is no window, the title is its plain text.
   const titleLetters = routeMotion.phase === 'enter' && typeof window !== 'undefined' ? [...title] : null;
-  const autoSwitch = <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>;
   // The filter row (2026-12-04) carries the refresh group too: refresh, the last search's time (the date in its tooltip) and the
-  // 60 s switch. A screen with the filter row has them there and not again in its subline. The Dashboard is such a screen: since
+  // 60 s switch. The Dashboard is such a screen: since
   // 2026-12-04 its head is the other screens' head (title row with the filter row at its right, its line under it), and the bar
   // above the page is the plain bar of every screen.
   const hasFilterBar = !storeRoute && !mdrRoute;
   const filterBar = (
     <FilterBar filters={filters} options={options.data} onChange={changeFilters} loading={loading} onRefresh={() => setTick(t => t + 1)}
                lastSearch={lastSearch} auto={auto} onAuto={setAuto} />
+  );
+  // No 'FIVE_EYES' line under the title any more (2026-12-04). The screens without a filter row (단말 탐지, the ticket screens)
+  // had their last search and the 60 s switch on that line; they get the same refresh group at the right of their title row.
+  // The ticket screens search nothing: their time is when the ticket store was last read (마지막 조회).
+  const refreshOnly = (
+    <RefreshGroup lastSearch={storeRoute ? storeAt : lastSearch} loading={storeRoute ? ticketStats.loading : loading} onRefresh={() => setTick(t => t + 1)}
+                  auto={auto} onAuto={setAuto} label={storeRoute ? '마지막 조회' : '마지막 검색'} waiting={storeRoute ? '조회 중' : '검색 중'} />
   );
   const note = screenNote(pathname);
   const mainEl = useRef(null);
@@ -171,14 +181,8 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
                 <h1 key={routeKey} aria-label={titleLetters ? title : undefined} style={titleLetters ? {'--n': titleLetters.length} : undefined}>
                   {titleLetters ? titleLetters.map((letter, i) => <span key={i} aria-hidden="true" style={{'--c': i}}>{letter}</span>) : title}
                 </h1>
-                {hasFilterBar ? <span className="subline">FIVE_EYES</span> : (
-                  <span className="subline">
-                    FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + fullStamp(lastSearch) : '검색 중'} ·
-                    {autoSwitch}
-                  </span>
-                )}
               </div>
-              {hasFilterBar && filterBar}
+              {hasFilterBar ? filterBar : refreshOnly}
             </div>
             {note && <p className="screen-note">{note}</p>}
           </div>

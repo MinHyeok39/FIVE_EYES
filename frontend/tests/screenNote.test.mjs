@@ -42,7 +42,8 @@ test('on the screen: one line at the foot of the title band, under the title row
   const page = layout(ATTACKERS_PATH);
   assert.equal(page.split(`<p class="screen-note">${NOTE}</p>`).length, 2, 'the note is there once');
   // 12/4 상단 바 개편: 마지막 검색·자동 갱신은 필터 줄의 갱신 묶음으로 옮겨, 제목 아래 줄은 'FIVE_EYES'만이다.
-  assert.match(page, /<h1>공격자<\/h1><span class="subline">FIVE_EYES<\/span>/);
+  // 12/4 둘째 지시: 그 'FIVE_EYES' 줄도 없다. 제목 다음은 곧 필터 줄이고, 설명 줄은 그대로다.
+  assert.match(page, /<h1>공격자<\/h1><\/div><div class="filters">/);
   assert.match(page, /<\/div><p class="screen-note">[^<]+<\/p><\/div>/, 'after the title row, the last thing in the band');
   for (const path of ['/console/detections', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {  // 12/4: '/console'은 이제 설명 줄이 있다
     assert.ok(!layout(path).includes('screen-note'), path);

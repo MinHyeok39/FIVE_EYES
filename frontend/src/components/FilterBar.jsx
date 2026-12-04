@@ -55,16 +55,17 @@ export const AUTO_OFF = '자동 꺼짐';
 /**
  * 갱신 묶음(2026-12-04): 새로고침 · 마지막 검색 시각 · 자동 갱신, 테두리 하나. '마지막 검색'이라는 말과 날짜는 시각의 툴팁에 있다.
  * 시각을 눌러도 새로고침, '자동 60초'를 누르면 자동 갱신을 켜고 끈다(켜짐 초록 점, 꺼짐 회색 점과 '자동 꺼짐').
+ * label·waiting: Splunk를 읽지 않는 티켓 화면은 '마지막 조회'·'조회 중'(티켓 저장소를 마지막으로 읽은 시각).
  */
-export function RefreshGroup({lastSearch, loading, onRefresh, auto, onAuto}) {
+export function RefreshGroup({lastSearch, loading, onRefresh, auto, onAuto, label = '마지막 검색', waiting = '검색 중'}) {
   const refresh = () => { if (!loading) onRefresh(); };
   return (
     <div className="seg refresh-seg" role="group" aria-label="갱신">
       <button type="button" className="seg-icon" aria-label="새로고침" title="새로고침" disabled={loading} onClick={refresh}>
         <RefreshCw size={15} strokeWidth={1.5} className={loading ? 'spin' : ''} />
       </button>
-      <button type="button" className="mono last-search" title={lastSearch ? `마지막 검색 ${fullStamp(lastSearch)} · 누르면 새로고침` : '검색 중'} onClick={refresh}>
-        {lastSearch ? clock(lastSearch) : '검색 중'}
+      <button type="button" className="mono last-search" title={lastSearch ? `${label} ${fullStamp(lastSearch)} · 누르면 새로고침` : waiting} onClick={refresh}>
+        {lastSearch ? clock(lastSearch) : waiting}
       </button>
       <button type="button" className="auto-toggle" aria-pressed={auto} title={auto ? '60초마다 자동 갱신 · 누르면 끔' : '자동 갱신 꺼짐 · 누르면 60초마다 갱신'} onClick={() => onAuto(!auto)}>
         <i className={auto ? 'auto-dot on' : 'auto-dot'} aria-hidden="true" />{auto ? AUTO_ON : AUTO_OFF}
