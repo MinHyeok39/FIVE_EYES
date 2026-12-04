@@ -27,6 +27,10 @@
   --well: #000;
   --line: #1e293b;
   --track: #0f172a;
+  /* 2026-12-04: warn is the amber the console already used as a plain value (#e2a23b: DEMO, wDrop, warnings); ok is the green
+     of a thing that is on and well (the SIEM line's connected dot, the auto refresh's dot). */
+  --warn: #e2a23b;
+  --ok: #34d399;
 }
 
 /* Type sizes (2026-12-03). Every size the console and the shared parts use is one of these steps, named after the size it

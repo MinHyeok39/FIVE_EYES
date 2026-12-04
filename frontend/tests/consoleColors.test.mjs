@@ -25,6 +25,8 @@ test('tokens: the sixteen of the design directive are what they were; the new on
     '--btn-bg': '#06222b', '--danger': '#f43f5e', '--gutter': '28px', '--reading-width': '760px',
     '--font-body': "'Noto Sans KR', system-ui, sans-serif", '--font-mono': "'Roboto Mono', ui-monospace, monospace",
     '--surface': '#03070b', '--surface-raised': '#05090f', '--well': '#000', '--line': '#1e293b', '--track': '#0f172a',
+    // 12/4: warn은 콘솔이 값으로 쓰던 주황, ok는 켜짐·연결됨의 초록(사이드바 SIEM 줄, 자동 갱신 점).
+    '--warn': '#e2a23b', '--ok': '#34d399',
   });
 });
 

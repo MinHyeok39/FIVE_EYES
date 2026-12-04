@@ -127,8 +127,10 @@ test('TopBar: the path on the left and the tools it always had on the right; the
   assert.match(html, /^<header class="topbar"><div class="topbar-bar"><p class="crumbs"><span>대응<\/span><i aria-hidden="true">›<\/i><b>티켓<\/b><\/p><div class="topbar-right">/);
   assert.ok(!/<nav|<img|sidebar|menu-indicator/.test(html));
   const tools = /<div class="topbar-right">(.*)<\/div><\/div><\/header>$/s.exec(html)[1];
-  assert.match(tools, /^<a href="\/intro" class="world-link">.*?World view<\/a><span class="status [a-z]*"><i><\/i>[^<]+<\/span>/s);
-  assert.match(tools, /<span class="user"><span class="avatar">AN<\/span>analyst<\/span><button class="icon-button" aria-label="로그아웃" title="로그아웃">.*?<\/button>$/s);
+  // 12/4 상단 바 개편: SIEM 상태 배지는 빠지고(사이드바 줄, 끊겼을 때만 바에 빨간 칩), 로그아웃은 계정 메뉴(AN analyst ▾) 안이다.
+  assert.match(tools, /^<a href="\/intro" class="world-link">.*?World view<\/a><div class="alert-bell">/s);
+  assert.ok(!tools.includes('class="status ') && !tools.includes('로그아웃'));
+  assert.match(tools, /<div class="pop-anchor account"><button type="button" class="user" aria-expanded="false" aria-haspopup="menu" title="계정"><span class="avatar">AN<\/span>analyst ▾<\/button><\/div>$/s);
   assert.match(bar({pathname: '/console/nowhere'}), /<p class="crumbs"><\/p>/, 'no path for an address with no menu item');
   assert.match(bar({pathname: AI_MENU[0], aiMenu: true}), /<span>개선<\/span><i aria-hidden="true">›<\/i><b>탐지 개선 후보<\/b>/);
   assert.match(bar({pathname: AI_MENU[0]}), /<p class="crumbs"><\/p>/);

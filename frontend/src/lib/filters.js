@@ -3,6 +3,12 @@ export const DEFAULT_RANGE = '24h';
 export const MAX_CUSTOM_MS = 7 * 86400 * 1000;
 const VALUES = ['attacker', 'iface', 'engine', 'action', 'type', 'src', 'dport'];
 
+// The filter menu's own values (2026-12-04): everything under 시스템 트래픽 제외. Their number shows on the 필터 button.
+export const DETAIL_KEYS = ['iface', 'src', 'dport', 'engine', 'action', 'type'];
+export const detailCount = f => DETAIL_KEYS.filter(k => f[k]).length;
+/** The menu's 필터 초기화: system traffic left out again and no detail filter. The period and the attacker stay. */
+export const MENU_RESET = {excludeSystem: true, ...Object.fromEntries(DETAIL_KEYS.map(k => [k, '']))};
+
 export function parseFilters(search) {
   const p = new URLSearchParams(search);
   const earliest = p.get('earliest') || '', latest = p.get('latest') || '';

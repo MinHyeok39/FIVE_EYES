@@ -116,10 +116,13 @@ test('3: on the dashboard the bar carries the path, the filters with the last se
   const page = layout('/console');
   const bar = /<header class="topbar topbar-merged"><div class="topbar-bar">(.*?)<\/div><\/header>/s.exec(page)[1];
   assert.match(bar, /^<p class="crumbs"><span>현황<\/span><i aria-hidden="true">›<\/i><b>Dashboard<\/b><\/p><h1 class="sr-only">위협 관제 대시보드<\/h1><div class="filters"><div class="filter-row">/);
-  const marks = ['공격자', '시스템 트래픽 제외', '>1시간<', '>24시간<', '>7일<', '기간 지정 ▾', '상세 필터 ▾', 'aria-label="새로고침"', '<span class="subline">검색 중 ·', '60초 자동 갱신', 'World view', 'class="status ', 'aria-label="로그아웃"'];
+  // 12/4 상단 바 개편: 기간 네 칸이 붙은 버튼 묶음, 시스템 트래픽 제외와 상세 필터는 '필터 ▾' 메뉴 안(닫혀 있으면 그리지 않음),
+  // 새로고침·마지막 검색 시각·자동 갱신은 한 묶음, SIEM 상태 배지는 빠지고(사이드바 줄), 로그아웃은 계정 메뉴 안.
+  const marks = ['공격자', '>1시간<', '>24시간<', '>7일<', '기간 지정 ▾', '>필터 ▾<', 'aria-label="새로고침"', '>검색 중<', '자동 60초', 'World view', '<span class="avatar">AN</span>analyst ▾'];
   const at = marks.map(mark => bar.indexOf(mark));
   assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), marks.map((m, i) => `${m}@${at[i]}`).join(' '));
-  assert.ok(bar.indexOf('<div class="topbar-right">') > bar.indexOf('60초 자동 갱신'), 'the tools come after the middle group');
+  assert.ok(bar.indexOf('<div class="topbar-right">') > bar.indexOf('자동 60초'), 'the tools come after the middle group');
+  for (const gone of ['>시스템 트래픽 제외</label>', '상세 필터 ▾', 'class="status ', 'aria-label="로그아웃"', '60초 자동 갱신']) assert.ok(!bar.includes(gone), gone);
 });
 
 test('3: the dashboard has no title row; its title is kept for a screen reader only', () => {
@@ -132,20 +135,27 @@ test('3: the dashboard has no title row; its title is kept for a screen reader o
 });
 
 test('3: every other screen keeps its bar and its title row as they were', () => {
+  // 12/4 상단 바 개편: 필터 줄이 있는 화면은 갱신 묶음(⟳ · 시각 · 자동 60초)이 필터 줄 끝에 있고, 제목 아래 줄은 'FIVE_EYES'만이다.
+  // 필터 줄이 없는 화면(티켓, 단말 탐지)은 제목 아래 줄이 전과 같다(마지막 검색·60초 자동 갱신).
   for (const [path, title, filters] of [['/console/attackers', '공격자', true], ['/console/firewall', '방화벽', true], ['/console/events', '이벤트 탐색', true], ['/console/tickets', '관제 티켓', false], ['/console/mdr', '단말 탐지(MDR)', false]]) {
     const page = layout(path);
     assert.match(page, /<header class="topbar"><div class="topbar-bar"><p class="crumbs">.*?<\/p><div class="topbar-right">/s, path);
-    assert.match(page, new RegExp(`<div class="console-head"><div class="title-row"><div><h1>${title.replace(/[()]/g, '\\$&')}</h1><span class="subline">FIVE_EYES · `), path);
+    const subline = filters ? '<span class="subline">FIVE_EYES</span>' : '<span class="subline">FIVE_EYES · ';
+    assert.match(page, new RegExp(`<div class="console-head"><div class="title-row"><div><h1>${title.replace(/[()]/g, '\\$&')}</h1>${subline}`), path);
     assert.equal(page.includes('<div class="filters">'), filters, path);
-    assert.ok(page.includes('60초 자동 갱신') && !page.includes('sr-only">' + title), path);
+    assert.equal(page.includes('60초 자동 갱신'), !filters, path);
+    assert.equal(page.includes('자동 60초'), filters, path);
+    assert.ok(!page.includes('sr-only">' + title), path);
   }
 });
 
 test('3: the last search shows the time of day in the bar and the whole date in its tooltip; other screens show the whole date', () => {
   const source = read('../src/components/ConsoleLayout.jsx');
   assert.match(source, /const merged = pathname === DASHBOARD_PATH;/);
-  assert.match(source, /<span className="subline" title=\{lastSearch \? '마지막 검색 ' \+ fullStamp\(lastSearch\) : undefined\}>\{lastSearch \? '마지막 검색 ' \+ clock\(lastSearch\) : '검색 중'\} ·\{autoSwitch\}<\/span>/);
-  assert.match(source, /center=\{merged \? filterBar\(barMeta\) : null\} title=\{merged \? title : ''\}/);
+  // 12/4 상단 바 개편: 시각은 갱신 묶음(components/FilterBar RefreshGroup)의 버튼이고 날짜는 그 툴팁이다. 바의 따로 된 줄(barMeta)은 없다.
+  assert.ok(!source.includes('barMeta'));
+  assert.match(read('../src/components/FilterBar.jsx'), /title=\{lastSearch \? `마지막 검색 \$\{fullStamp\(lastSearch\)\} · 누르면 새로고침` : '검색 중'\} onClick=\{refresh\}>\n\s*\{lastSearch \? clock\(lastSearch\) : '검색 중'\}/);
+  assert.match(source, /center=\{merged \? filterBar : null\} title=\{merged \? title : ''\}/);
   assert.match(source, /\{!merged && <div className="console-head">/);
   assert.match(source, /FIVE_EYES · \{storeRoute \? '티켓 저장소 기록' : lastSearch \? '마지막 검색 ' \+ fullStamp\(lastSearch\) : '검색 중'\} ·/);
 });
@@ -158,8 +168,8 @@ test('3: the bar is one line; what the filters open goes under it; a narrower ba
   assert.equal(rule('.topbar-merged .filters'), '.topbar-merged .filters { display: contents; }');
   assert.equal(rule('.topbar-merged .filters > .filter-row:first-child'), '.topbar-merged .filters > .filter-row:first-child { grid-area: 1 / 2; justify-content: center; gap: 6px; }');
   assert.equal(rule('.topbar-merged .filters > :not(:first-child)'), '.topbar-merged .filters > :not(:first-child) { grid-column: 1 / -1; justify-content: flex-start; }');
-  // 12/3 글자 크기 커밋에서 1800px → 1760px(글자가 커진 뒤의 어림값).
-  assert.ok(css.includes('@container topbar (width < 1760px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }'));
+  // 12/3 글자 크기 커밋에서 1800px → 1760px(글자가 커진 뒤의 어림값). 12/4 상단 바 개편으로 줄이 짧아져 1480px(어림값).
+  assert.ok(css.includes('@container topbar (width < 1480px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }'));
   // the plain bar of the other screens is what it was
   assert.equal(rule('.topbar'), '.topbar { position: sticky; top: 0; z-index: 5; height: 64px; padding: 8px var(--gutter) 8px 0; background: var(--console-ground); }');
 });

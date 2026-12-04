@@ -10,9 +10,8 @@ import TopBar from './TopBar';
 import {ConsoleContext} from '../lib/console';
 import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
-import {connectionStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
-import {clock, fullStamp, sidTerm} from '../lib/format';
+import {fullStamp, sidTerm} from '../lib/format';
 import {AI_MENU, MENU, menuKey, screenNote} from '../lib/menu';
 import {AI_CANDIDATES_PATH} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
@@ -127,7 +126,6 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const aiCandidatesRoute = pathname === AI_CANDIDATES_PATH;
   const storeRoute = Boolean(ticketRoute) || escalationRoute || aiCandidatesRoute;
   const mdrRoute = pathname === MDR_PATH;
-  const status = storeRoute ? (ticketStats.error ? 'tickets_error' : 'tickets') : connectionStatus(states, mode);
   const title = escalationRoute ? 'CERT 이관 현황' : aiCandidatesRoute ? AI_MENU[2] : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   // Staged entrance (styles/motion.css): while it runs the title is split into letters that rise one by one, and the
   // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
@@ -137,11 +135,13 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   // (components/TopBar `center`), and the screen has no title row. Every other screen keeps its title row as it was.
   const merged = pathname === DASHBOARD_PATH;
   const autoSwitch = <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>;
-  const filterBar = extra => (
-    <FilterBar filters={filters} options={options.data} onChange={changeFilters} onReset={() => go(pathname, parseFilters(''))} loading={loading} onRefresh={() => setTick(t => t + 1)} extra={extra} />
+  // The filter row (2026-12-04) carries the refresh group too: refresh, the last search's time (the date in its tooltip) and the
+  // 60 s switch. A screen with the filter row has them there and not again in its subline.
+  const hasFilterBar = merged || (!storeRoute && !mdrRoute);
+  const filterBar = (
+    <FilterBar filters={filters} options={options.data} onChange={changeFilters} loading={loading} onRefresh={() => setTick(t => t + 1)}
+               lastSearch={lastSearch} auto={auto} onAuto={setAuto} />
   );
-  // In the bar the time of day alone, to keep the bar on one line; the whole date is the tooltip.
-  const barMeta = <span className="subline" title={lastSearch ? '마지막 검색 ' + fullStamp(lastSearch) : undefined}>{lastSearch ? '마지막 검색 ' + clock(lastSearch) : '검색 중'} ·{autoSwitch}</span>;
   const note = screenNote(pathname);
   const mainEl = useRef(null);
   useLayoutEffect(() => (routeMotion.phase === 'enter' && mainEl.current ? watchReveal(mainEl.current) : undefined), [routeMotion.run, routeMotion.phase]);
@@ -154,7 +154,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     <ConsoleContext.Provider value={context}>
       <div className="console" data-nav={navPin.pinned && navPin.canPin ? 'pinned' : undefined}>
         <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} onDailyReport={openDaily} dailyRef={dailyButton} />
-        <TopBar pathname={pathname} query={linkQuery} status={status} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} center={merged ? filterBar(barMeta) : null} title={merged ? title : ''} />
+        <TopBar pathname={pathname} query={linkQuery} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} center={merged ? filterBar : null} title={merged ? title : ''} />
         <main ref={mainEl} data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
           {!merged && <div className="console-head">
             <div className="title-row">
@@ -162,12 +162,14 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
                 <h1 key={routeKey} aria-label={titleLetters ? title : undefined} style={titleLetters ? {'--n': titleLetters.length} : undefined}>
                   {titleLetters ? titleLetters.map((letter, i) => <span key={i} aria-hidden="true" style={{'--c': i}}>{letter}</span>) : title}
                 </h1>
-                <span className="subline">
-                  FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + fullStamp(lastSearch) : '검색 중'} ·
-                  {autoSwitch}
-                </span>
+                {hasFilterBar ? <span className="subline">FIVE_EYES</span> : (
+                  <span className="subline">
+                    FIVE_EYES · {storeRoute ? '티켓 저장소 기록' : lastSearch ? '마지막 검색 ' + fullStamp(lastSearch) : '검색 중'} ·
+                    {autoSwitch}
+                  </span>
+                )}
               </div>
-              {!storeRoute && !mdrRoute && filterBar(null)}
+              {hasFilterBar && filterBar}
             </div>
             {note && <p className="screen-note">{note}</p>}
           </div>}

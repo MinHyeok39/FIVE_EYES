@@ -24,7 +24,8 @@ test('the attackers screen has the note, word for word; no other address has one
 test('the names stay: the menu item, the screen\'s title and the filter are 공격자', () => {
   assert.deepEqual(MENU.find(([path]) => path === ATTACKERS_PATH), ['/console/attackers', '공격자', '공격자']);
   const filters = read('../src/components/FilterBar.jsx');
-  assert.match(filters, /filters\.attacker && \[`공격자 \$\{labelOf\(lists\.attackers, filters\.attacker\)\}`, \{attacker: ''\}\],/);
+  // 12/4 상단 바 개편: 필터 칩 줄이 없어졌다(공격자 칩 '공격자 …'도). 고른 공격자는 공격자 선택 칸이 그대로 보여 준다.
+  assert.ok(!filters.includes('className="chips"'));
   assert.match(filters, /<label className="field attacker-field">\n\s*공격자\n/);
 });
 
@@ -39,7 +40,8 @@ const layout = pathname => renderToStaticMarkup(createElement(ConsoleLayout, {au
 test('on the screen: one line at the foot of the title band, under the title row; the title is still 공격자', () => {
   const page = layout(ATTACKERS_PATH);
   assert.equal(page.split(`<p class="screen-note">${NOTE}</p>`).length, 2, 'the note is there once');
-  assert.match(page, /<h1>공격자<\/h1><span class="subline">FIVE_EYES · /);
+  // 12/4 상단 바 개편: 마지막 검색·자동 갱신은 필터 줄의 갱신 묶음으로 옮겨, 제목 아래 줄은 'FIVE_EYES'만이다.
+  assert.match(page, /<h1>공격자<\/h1><span class="subline">FIVE_EYES<\/span>/);
   assert.match(page, /<\/div><p class="screen-note">[^<]+<\/p><\/div>/, 'after the title row, the last thing in the band');
   for (const path of ['/console', '/console/detections', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {
     assert.ok(!layout(path).includes('screen-note'), path);
