@@ -111,7 +111,9 @@ def test_attacker_filter_becomes_the_attackers_own_addresses():
 
 @pytest.fixture
 def ml_app(monkeypatch):
-    state = SimpleNamespace(cfg=SimpleNamespace(enabled=True, schema='fe-ml-webrisk/1', model_sha256='m' * 64, threshold=38),
+    # 12/4 '미탐 의심' 수: 칸 기록을 이벤트 탐색과 같은 절차로 판정하므로 짝짓기 설정(rules.yaml ml과 같은 값)도 둔다.
+    state = SimpleNamespace(cfg=SimpleNamespace(enabled=True, schema='fe-ml-webrisk/1', model_sha256='m' * 64, threshold=38, reference_min=30,
+                                                pairing='source', pair_seconds=60, settle_seconds=30, pending_seconds=300, coverage_start=None),
                             demo=False, store=None)
     fake = FakeSplunk()
     monkeypatch.setattr(main.settings, 'dashboard_password', LOGIN)
@@ -141,12 +143,14 @@ def test_ai_kpi_counts_once_per_minute_and_follows_the_attacker_filter(ml_app):
     assert 'pending' not in body, 'the cell shows the sources now (12/4), so the ticket store is not read'
     assert body['latest'] - body['earliest'] == 86400
     assert ml_app.get('/api/ml/kpi?range=24h', auth=AUTH).json()['value'] == 41
-    assert len(ml_app.fake.calls) == 1, 'the second ask within 60 s is the cached answer'
+    # 12/4: 건수 검색 하나에 '미탐 의심'을 세는 기록 검색이 하나 더 붙는다(이 가짜 Splunk는 기록을 주지 않아 검색 B는 없다).
+    counts = lambda: [c for c in ml_app.fake.calls if c[0].endswith('| stats count, dc(src) as sources')]
+    assert len(counts()) == 1 and len(ml_app.fake.calls) == 2, 'the second ask within 60 s is the cached answer'
     ml_app.get(f'/api/ml/kpi?range=24h&attacker={ATTACKER.id}', auth=AUTH)
-    spl = ml_app.fake.calls[-1][0]
-    assert f'| where src="{ATTACKER.ip}"' in spl and len(ml_app.fake.calls) == 2
+    spl = counts()[-1][0]
+    assert f'| where src="{ATTACKER.ip}"' in spl and len(counts()) == 2
     ml_app.get('/api/ml/kpi?range=24h&attacker=other', auth=AUTH)
-    assert '| where NOT (' in ml_app.fake.calls[-1][0]
+    assert '| where NOT (' in counts()[-1][0]
     assert ml_app.get('/api/ml/kpi?range=24h&attacker=nobody', auth=AUTH).status_code == 422
 
 

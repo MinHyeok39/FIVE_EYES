@@ -252,6 +252,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
         async def ml_kpi(view=Depends(view_params)):
             """Dashboard AI 의심 요청 칸(2026-12-04). value: 선택 기간·공격자 필터 기준, 서버에 도달한 웹 요청(채점 기록) 중
             AI 위험도 문턱(38) 이상 건수. sources: 그 요청을 보낸 출발지 수. 검색 1회, 60초 캐시(다른 검색과 같음).
+            unpaired(12/4): 그중 이벤트 탐색 '유형'이 미탐 의심(경보 없는 출발지)인 것의 수(kpi_unpaired). value가 0이면 검색하지 않는다.
             꺼져 있으면 404 ml_disabled(칸이 까닭을 보인다)."""
             window = view.window
             if is_demo():
@@ -263,8 +264,40 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
                                   lambda: guarded(q.kpi_query(cfg, include, exclude), window.earliest, window.latest))
             row = result['rows'][0] if result['rows'] else {}
             number = lambda key: int(float(row.get(key) or 0))
-            return dict(mode='live', generated_at=int(now()), earliest=window.earliest, latest=window.latest, value=number('count'),
-                        sources=number('sources'), threshold=cfg.threshold, attacker=view.filters.attacker or None, checked_at=result['at'])
+            value = number('count')
+            judged = await kpi_unpaired(window, view.filters.attacker, include, exclude, cfg) if value else dict(unpaired=0, unpaired_pending=0, unpaired_unknown=0)
+            return dict(mode='live', generated_at=int(now()), earliest=window.earliest, latest=window.latest, value=value,
+                        sources=number('sources'), threshold=cfg.threshold, pair_seconds=cfg.pair_seconds, attacker=view.filters.attacker or None,
+                        checked_at=result['at'], **judged)
+
+        async def kpi_unpaired(window, attacker, include, exclude, cfg):
+            """'미탐 의심' 수(12/4): 칸이 세는 기록을 이벤트 탐색 '유형' 칸과 같은 절차(queries_ml.assemble)로 판정해
+            suspect_unpaired를 센다. 검색은 기록 1회 + 검색 B(50절씩, 보통 1회). 실패하거나 기록이 너무 많으면 unpaired=None과 까닭."""
+            at = int(now())
+            try:
+                result = await cached(('ml-kpi-rows', window.key, attacker, cfg.model_sha256, int(cfg.threshold)),
+                                      lambda: guarded(q.kpi_records_query(cfg, include, exclude), window.earliest, window.latest))
+            except HTTPException:
+                return dict(unpaired=None, unpaired_pending=None, unpaired_unknown=None, unpaired_note='미탐 의심 수를 가져오지 못했습니다')
+            if len(result['rows']) > q.KPI_ROWS_LIMIT:
+                return dict(unpaired=None, unpaired_pending=None, unpaired_unknown=None, unpaired_note=f'기록이 {q.KPI_ROWS_LIMIT:,}건을 넘어 미탐 의심을 세지 않았습니다')
+            records = {r['event_key']: q.normalize_record(r) for r in result['rows'] if r.get('event_key')}
+            parsed = q.kpi_parsed(records)
+            search_keys, skipped = q.plan_lookup(parsed, at, cfg)
+            records = {k: v for k, v in records.items() if k in search_keys}
+            pairing = q.pairing_from(cfg)
+            targets, early = q.pair_targets(records, at, cfg, pairing)
+            windows, overflow = q.limit_windows(pairing, targets, q.MAX_PAIR_CLAUSES * q.KPI_PAIR_SEARCHES)
+            ids_rows = []
+            try:
+                for chunk in q.chunk_windows(windows):
+                    found = await cached(('ml-ids', pairing.version, tuple(chunk)),
+                                         lambda chunk=chunk: guarded(pairing.query(chunk), *pairing.search_range(chunk)))
+                    ids_rows += found['rows']
+            except HTTPException:
+                return dict(unpaired=None, unpaired_pending=None, unpaired_unknown=None, unpaired_note='Suricata 경보 대조에 실패해 미탐 의심을 세지 않았습니다')
+            items = q.assemble(parsed, records, ids_rows if windows else None, at, cfg, pairing, skipped, overflow, early)
+            return q.label_counts(items)
 
     return router
 

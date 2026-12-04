@@ -299,10 +299,11 @@ def pair_targets(records, now, cfg, pairing):
     return targets, early
 
 
-def limit_windows(pairing, targets):
-    """절 상한(50)을 넘으면 최근 창만 남긴다. 남은 창 목록과 창에 들지 못한 키 집합."""
+def limit_windows(pairing, targets, limit=MAX_PAIR_CLAUSES):
+    """절 상한(50)을 넘으면 최근 창만 남긴다. 남은 창 목록과 창에 들지 못한 키 집합.
+    limit: 남길 창 수(Dashboard 칸은 검색 B를 50절씩 나눠 여러 번 하므로 더 크게 준다)."""
     windows = pairing.windows(list(targets.values()))
-    kept = windows[:MAX_PAIR_CLAUSES]
+    kept = windows[:limit]
     covered = set()
     for key, (src, t) in targets.items():
         if any(src == s and a <= t - pairing.window and t + pairing.window + 1 <= b for s, a, b in kept):
@@ -430,6 +431,45 @@ def suspect_web_base(cfg, include=None, exclude=None):
             f' | where index={_q(WEB_INDEX)} OR ({suspect_condition(cfg, include, exclude)})'
             f' | eventstats count(eval(index={_q(ML_INDEX)})) as ai_hits by ai_key'
             f' | where index={_q(WEB_INDEX)} AND ai_hits>0 | fields - ai_key ai_hits')
+
+
+# ---- Dashboard AI 의심 요청 칸의 '미탐 의심' 수(2026-12-04) ----------------------------------------------------------
+# 칸이 세는 기록(kpi_query와 같은 조건) 하나하나를 이벤트 탐색 '유형' 칸과 같은 절차로 판정한다: normalize_record → plan_lookup
+# → pair_targets → 검색 B(SourcePairing.query, 50절씩) → assemble → label. 새 기준을 만들지 않는다. 'suspect_unpaired'
+# (미탐 의심(경보 없는 출발지))만 센다. 확인 시각 전(suspect_pending)·검색 B 실패나 상한 밖(suspect_unknown)은 세지 않는다.
+KPI_ROWS_LIMIT = 5000         # 기록이 이보다 많으면 판정하지 않는다(수는 '—')
+KPI_PAIR_SEARCHES = 4         # 검색 B를 50절씩 최대 4번(창 200개). 넘는 창의 기록은 '확인 불가'
+KPI_RECORD_FIELDS = ('event_key', 'event_time', 'scored_at', 'src', 'schema', 'status', 'risk', 'band', 'threshold', 'model_sha256')
+
+
+def kpi_records_query(cfg, include=None, exclude=None):
+    """칸이 세는 기록 그대로(현재 모델로 채점, risk>=문턱, 같은 공격자 조건)의 판정용 열. 같은 event_key는 가장 늦게 채점된
+    것 하나(검색 A와 같음). 판정에 쓰는 열만 받는다(경로·쿼리·근거는 받지 않는다)."""
+    return (f'{BASE} {_model_terms(cfg)} | where {suspect_condition(cfg, include, exclude)}'
+            f' | sort 0 -scored_at | dedup event_key | head {KPI_ROWS_LIMIT + 1} | table {" ".join(KPI_RECORD_FIELDS)}')
+
+
+def kpi_parsed(records):
+    """{event_key: record} → plan_lookup·assemble에 넣는 [(key, 초)]. 웹 event_key가 아닌 기록은 뺀다."""
+    parsed = []
+    for key in sorted(records):
+        try:
+            parsed.append(parse_web_key(key))
+        except ValueError:
+            continue
+    return parsed
+
+
+def chunk_windows(windows, size=MAX_PAIR_CLAUSES):
+    return [windows[i:i + size] for i in range(0, len(windows), size)]
+
+
+def label_counts(items):
+    """assemble 결과 → 칸에 쓰는 수. unpaired: 미탐 의심(경보 없는 출발지), unpaired_pending: 확인 중(경보 색인 대기),
+    unpaired_unknown: 확인 불가(검색 B 상한 밖·실패)."""
+    labels = [item.get('label') for item in items.values()]
+    return dict(unpaired=labels.count('suspect_unpaired'), unpaired_pending=labels.count('suspect_pending'),
+                unpaired_unknown=labels.count('suspect_unknown'))
 
 
 def summary_range(spans):
