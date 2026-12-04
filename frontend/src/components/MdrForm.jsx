@@ -82,7 +82,7 @@ export function MdrTicketCreateForm({onCancel}) {
 
   return (
     <form className="ticket-form mdr-form" onSubmit={submit}>
-      <p className="form-note mdr-origin">MDR(SK쉴더스) · CrowdStrike Falcon</p>
+      <p className="form-note mdr-origin">CrowdStrike Falcon</p>
       <label className="form-field">제목<input required maxLength={200} value={titleValue} onChange={e => { setTitleEdited(true); setTitle(e.target.value); }} /></label>
       <div className="form-row">
         <label className="form-field">심각도

@@ -250,7 +250,7 @@ export default function MdrDetectionsPage() {
 
   return (
     <>
-      <Panel title="단말 탐지(MDR)" subtitle="MDR(SK쉴더스) · CrowdStrike Falcon · fiveeyes_mdr · 시각 KST">
+      <Panel title="단말 탐지(MDR)" subtitle="CrowdStrike Falcon · fiveeyes_mdr · 시각 KST">
         <div className="mdr-filter-tabs" role="tablist" aria-label="기간">
           {RANGES.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={range === k} onClick={() => change({range: k})}>{label}</button>
