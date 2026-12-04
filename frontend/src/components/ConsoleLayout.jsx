@@ -39,7 +39,6 @@ const EscalationsPage = lazy(() => import('../pages/EscalationsPage'));
 const DailyReportDialog = lazy(() => import('./DailyReportDialog'));
 // AI 후보 목록(실시간 연동 2단계 E4): 티켓 저장소만 읽는 화면이라 티켓 화면처럼 필터 줄이 없다.
 const AiCandidatesPage = lazy(() => import('../pages/AiCandidatesPage'));
-const DASHBOARD_PATH = '/console';
 const ESCALATIONS_PATH = '/console/escalations';
 const TICKET_PATH = /^\/console\/tickets(?:\/([^/]+))?$/;
 const TOAST_MS = 7000;
@@ -142,13 +141,12 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
   // there is no window, the title is its plain text.
   const titleLetters = routeMotion.phase === 'enter' && typeof window !== 'undefined' ? [...title] : null;
-  // The Dashboard (2026-12-03): the filters, the last search time and the refresh switch are in the bar above the page
-  // (components/TopBar `center`), and the screen has no title row. Every other screen keeps its title row as it was.
-  const merged = pathname === DASHBOARD_PATH;
   const autoSwitch = <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 60초 자동 갱신</label>;
   // The filter row (2026-12-04) carries the refresh group too: refresh, the last search's time (the date in its tooltip) and the
-  // 60 s switch. A screen with the filter row has them there and not again in its subline.
-  const hasFilterBar = merged || (!storeRoute && !mdrRoute);
+  // 60 s switch. A screen with the filter row has them there and not again in its subline. The Dashboard is such a screen: since
+  // 2026-12-04 its head is the other screens' head (title row with the filter row at its right, its line under it), and the bar
+  // above the page is the plain bar of every screen.
+  const hasFilterBar = !storeRoute && !mdrRoute;
   const filterBar = (
     <FilterBar filters={filters} options={options.data} onChange={changeFilters} loading={loading} onRefresh={() => setTick(t => t + 1)}
                lastSearch={lastSearch} auto={auto} onAuto={setAuto} />
@@ -165,9 +163,9 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     <ConsoleContext.Provider value={context}>
       <div className="console" data-nav={navPin.pinned && navPin.canPin ? 'pinned' : undefined}>
         <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} onDailyReport={openDaily} dailyRef={dailyButton} siem={siem} />
-        <TopBar pathname={pathname} query={linkQuery} siem={siem} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} center={merged ? filterBar : null} title={merged ? title : ''} />
+        <TopBar pathname={pathname} query={linkQuery} siem={siem} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} />
         <main ref={mainEl} data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
-          {!merged && <div className="console-head">
+          <div className="console-head">
             <div className="title-row">
               <div>
                 <h1 key={routeKey} aria-label={titleLetters ? title : undefined} style={titleLetters ? {'--n': titleLetters.length} : undefined}>
@@ -183,7 +181,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
               {hasFilterBar && filterBar}
             </div>
             {note && <p className="screen-note">{note}</p>}
-          </div>}
+          </div>
           {mode === 'demo' && <div className="warning">데모 데이터입니다. 실제 환경과 연결되지 않았습니다.</div>}
           {failure && <div className="error" role="alert"><AlertTriangle size={17} />{failure} · 일부 데이터를 확인할 수 없습니다.</div>}
           {options.error && <div className="warning">필터 목록을 불러오지 못했습니다: {options.error}</div>}

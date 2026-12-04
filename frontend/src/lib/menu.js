@@ -6,7 +6,7 @@ export const ESCALATIONS_PATH = '/console/escalations';
 
 // [address, name in the menu, title of the screen]
 export const MENU = [
-  ['/console', 'Dashboard', '위협 관제 대시보드'],
+  ['/console', 'Dashboard', 'Dashboard'],  // 제목(2026-12-04, 앞 제목 '위협 관제 대시보드'): 다른 화면처럼 제목 줄에 보인다
   ['/console/attackers', '공격자', '공격자'],
   ['/console/detections', '탐지', '탐지'],
   ['/console/firewall', '방화벽', '방화벽'],
@@ -22,9 +22,12 @@ export const AI_MENU = ['/console/ai-candidates', '탐지 개선 후보', '탐�
 
 // A line under a screen's title that says what the screen counts (2026-12-03). Only the screens named here have one;
 // the menu name, the title and the filter's name of such a screen are as they were.
+export const DASHBOARD_PATH = '/console';
 export const ATTACKERS_PATH = '/console/attackers';
 export const FIREWALL_PATH = '/console/firewall';
 export const SCREEN_NOTES = {
+  // 2026-12-04: the Dashboard has a title row like the other screens, and this is its line.
+  [DASHBOARD_PATH]: '공격 경로·탐지·차단 현황 · 선택 기간 기준',
   [ATTACKERS_PATH]: '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동) 기준 · 등록되지 않은 출발지는 기타',
   [FIREWALL_PATH]: 'FW1(외부) 방화벽 로그 기준',
 };

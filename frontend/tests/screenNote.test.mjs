@@ -15,9 +15,10 @@ const NOTE = '시나리오에 등록한 공격 장비(Artex 자동, Kali 수동)
 test('the attackers screen has the note, word for word; no other address has one', () => {
   assert.equal(ATTACKERS_PATH, '/console/attackers');
   assert.equal(screenNote(ATTACKERS_PATH), NOTE);
-  // 12/3 화면 점검: 방화벽 화면에도 한 줄이 생겼다(tests/screenReview.test.mjs). 그 밖의 주소에는 없다.
-  assert.deepEqual(SCREEN_NOTES, {'/console/attackers': NOTE, '/console/firewall': 'FW1(외부) 방화벽 로그 기준'});
-  for (const [path] of [...MENU, AI_MENU]) if (path !== ATTACKERS_PATH && path !== FIREWALL_PATH) assert.equal(screenNote(path), '', path);
+  // 12/3 화면 점검: 방화벽 화면에도 한 줄이 생겼다(tests/screenReview.test.mjs).
+  // 12/4 둘째 지시: Dashboard도 다른 화면처럼 제목 줄을 갖고, 그 설명 줄이 생겼다. 그 밖의 주소에는 없다.
+  assert.deepEqual(SCREEN_NOTES, {'/console': '공격 경로·탐지·차단 현황 · 선택 기간 기준', '/console/attackers': NOTE, '/console/firewall': 'FW1(외부) 방화벽 로그 기준'});
+  for (const [path] of [...MENU, AI_MENU]) if (!['/console', ATTACKERS_PATH, FIREWALL_PATH].includes(path)) assert.equal(screenNote(path), '', path);
   for (const path of ['/console/attackers/', '/console/nowhere', '', 'constructor', 'toString']) assert.equal(screenNote(path), '', path);
 });
 
@@ -43,7 +44,7 @@ test('on the screen: one line at the foot of the title band, under the title row
   // 12/4 상단 바 개편: 마지막 검색·자동 갱신은 필터 줄의 갱신 묶음으로 옮겨, 제목 아래 줄은 'FIVE_EYES'만이다.
   assert.match(page, /<h1>공격자<\/h1><span class="subline">FIVE_EYES<\/span>/);
   assert.match(page, /<\/div><p class="screen-note">[^<]+<\/p><\/div>/, 'after the title row, the last thing in the band');
-  for (const path of ['/console', '/console/detections', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {
+  for (const path of ['/console/detections', '/console/web', '/console/events', '/console/mdr', '/console/tickets', '/console/escalations']) {  // 12/4: '/console'은 이제 설명 줄이 있다
     assert.ok(!layout(path).includes('screen-note'), path);
   }
   // it reads like the subline above it, and it comes in with the rest of the band (styles/motion.css: every child of the band but the title row)
@@ -51,5 +52,6 @@ test('on the screen: one line at the foot of the title band, under the title row
   assert.match(read('../src/style.css'), /^\.screen-note \{ margin: 4px 0 0; color: var\(--text-2\); font-size: var\(--fs-12\); \}$/m);
   assert.match(read('../src/styles/motion.css'), /main\[data-route-motion="enter"\] \.console-head > :not\(\.title-row\) \{ animation: head-in /);
   // 12/3 상단 바 개편: 제목 띠는 Dashboard가 아닐 때만 그린다(닫는 줄이 '</div>'에서 '</div>}'로).
-  assert.match(read('../src/components/ConsoleLayout.jsx'), /\{note && <p className="screen-note">\{note\}<\/p>\}\n\s*<\/div>\}\n\s*\{mode === 'demo'/);
+  // 12/4 둘째 지시: 제목 띠는 Dashboard에도 있다(닫는 줄이 다시 '</div>').
+  assert.match(read('../src/components/ConsoleLayout.jsx'), /\{note && <p className="screen-note">\{note\}<\/p>\}\n\s*<\/div>\n\s*\{mode === 'demo'/);
 });

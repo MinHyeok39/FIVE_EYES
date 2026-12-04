@@ -21,23 +21,6 @@
 .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 auto 0 0; color: var(--text-2); font-size: var(--fs-13); white-space: nowrap; }
 .crumbs i { color: var(--sep); font-style: normal; }
 .crumbs b { overflow: hidden; color: var(--text-1); font-weight: 500; text-overflow: ellipsis; }
-/* The Dashboard's bar (2026-12-03, components/TopBar `center`): path · filter row · tools, in one bar; the screen has no
-   title row. The filter block's own box is taken away (display: contents), so its row is the bar's middle column; what it
-   opens (the period form, the filter menu) lies over the page under its button (style.css .pop). The middle row may wrap
-   inside its column. When the bar itself is narrower than 1480px the middle row goes to a second line, alone; the path and
-   the tools stay. 1480px (2026-12-04, the filter row made smaller: joined period buttons, one 필터 ▾, one refresh group, the
-   SIEM badge and the logout button out of the bar): the three groups take about 1,300px at the console's type sizes by
-   estimate (not measured on a screen), up to about 1,570px with both the orange 시스템 트래픽 포함 and the red SIEM chip; a
-   1920px window with the sidebar pinned open and a scrollbar gives the bar about 1,620px. */
-.topbar-merged { container: topbar / inline-size; height: auto; min-height: 64px; padding-bottom: 14px; }
-.topbar-merged .topbar-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; height: auto; min-height: 48px; padding-block: 5px; }
-.topbar-merged .crumbs { grid-area: 1 / 1; margin: 0; }
-.topbar-merged .topbar-right { grid-area: 1 / 3; margin: 0; flex-wrap: nowrap; }
-.topbar-merged .filters { display: contents; }
-.topbar-merged .filters > .filter-row:first-child { grid-area: 1 / 2; justify-content: center; gap: 6px; }
-.topbar-merged .filters > :not(:first-child) { grid-column: 1 / -1; justify-content: flex-start; }
-.topbar-merged .subline { margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
-@container topbar (width < 1480px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }
 /* SIEM 연결 끊김(2026-12-04): the only SIEM state the bar shows, a red chip among the tools. Every other state is the sidebar's line. */
 .siem-lost { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); font-size: var(--fs-12); font-weight: 500; white-space: nowrap; }
 .siem-lost i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
