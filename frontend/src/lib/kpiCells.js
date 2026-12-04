@@ -14,7 +14,8 @@ export const KPI_LABELS = {detect: '탐지', block: '차단', mdr: '단말 탐�
 // 수가 오기 전에도 칸이 올 때와 같은 줄을 갖게(보이지 않게) 두는 글. 폭이 가장 넓은 경우에 가깝게.
 const USUAL = {detect: 'IPS · 미차단 88', block: 'Drop 888 · FW 88', ai: '출발지 8', mdr: '전체 88 · 단말 8대'};
 export const DETECT_TIP = 'Suricata IPS 경보 기준\n미차단 = 경보만(Drop 판정 없음)';
-export const MDR_TIP = 'CrowdStrike Falcon 탐지 중 Medium 이상 · 선택 기간 기준\n등급은 단말 탐지(MDR) 화면과 같은 기준\n공격자 필터는 적용하지 않음';
+// 첫 줄의 '(EDR)'은 12/4 팀장 지시. 칸 이름 등 화면의 'MDR' 표기는 그대로 둔다.
+export const MDR_TIP = 'CrowdStrike Falcon(EDR) 탐지 중 Medium 이상 · 선택 기간 기준\n등급은 단말 탐지(MDR) 화면과 같은 기준\n공격자 필터는 적용하지 않음';
 
 const actionCount = (actions, id) => Number((actions || []).find(a => a.action === id)?.count || 0);
 const warnIf = n => (n >= 1 ? 'warn' : '');

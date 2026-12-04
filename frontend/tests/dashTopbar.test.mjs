@@ -206,6 +206,9 @@ test('3: four cells in order, each number with its name and one line; colour onl
   assert.equal(mdrCell(ok({...MDR, tone: 'danger'}), '').tone, 'danger');
   assert.ok(mdr.tip.startsWith(MDR_TIP) && mdr.tip.endsWith('Critical 0 · High 0 · Medium 4'));
   assert.match(MDR_TIP, /공격자 필터는 적용하지 않음/);
+  // 12/4 셋째 지시: 첫 줄만 'CrowdStrike Falcon(EDR) …'. 나머지 줄과 칸 이름의 'MDR'은 그대로.
+  assert.deepEqual(MDR_TIP.split('\n'), ['CrowdStrike Falcon(EDR) 탐지 중 Medium 이상 · 선택 기간 기준', '등급은 단말 탐지(MDR) 화면과 같은 기준', '공격자 필터는 적용하지 않음']);
+  assert.equal(mdr.label, '단말 탐지(MDR)');
 });
 
 test('3: each cell opens its own screen with the dashboard\'s filters; the AI cell opens 판정 대기', () => {
