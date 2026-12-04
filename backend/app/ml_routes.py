@@ -251,29 +251,20 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
         @router.get('/api/ml/kpi', dependencies=[Depends(analyst)])
         async def ml_kpi(view=Depends(view_params)):
             """Dashboard AI 의심 요청 칸(2026-12-04). value: 선택 기간·공격자 필터 기준, 서버에 도달한 웹 요청(채점 기록) 중
-            AI 위험도 문턱(38) 이상 건수. 검색 1회, 60초 캐시(다른 검색과 같음). pending: 판정 전 AI 미탐 의심 티켓 수(DB, 기간 무관).
-            저장소를 못 읽으면 pending만 비우고 pending_error에 까닭을 싣는다. 꺼져 있으면 404 ml_disabled(칸이 까닭을 보인다)."""
-            pending, pending_error = None, None
-            try:
-                pending = get_tickets().ai_pending_count()
-            except TicketError as error:
-                pending_error = error.detail
-            except Exception:  # noqa: BLE001 — 저장소 오류는 이 보조 값만 비운다
-                log.exception('AI pending count failed')
-                pending_error = '티켓 저장소를 읽지 못했습니다'
+            AI 위험도 문턱(38) 이상 건수. sources: 그 요청을 보낸 출발지 수. 검색 1회, 60초 캐시(다른 검색과 같음).
+            꺼져 있으면 404 ml_disabled(칸이 까닭을 보인다)."""
             window = view.window
             if is_demo():
-                return dict(mode='demo', earliest=window.earliest, latest=window.latest, value=None, pending=pending, pending_error=pending_error,
+                return dict(mode='demo', earliest=window.earliest, latest=window.latest, value=None, sources=None,
                             note='DEMO 모드에서는 AI 기록을 조회하지 않습니다')
             cfg = live_cfg()
             include, exclude = attacker_sources(view.filters.attacker)
             result = await cached(('ml-kpi', window.key, view.filters.attacker, cfg.model_sha256, int(cfg.threshold)),
                                   lambda: guarded(q.kpi_query(cfg, include, exclude), window.earliest, window.latest))
-            rows = result['rows']
-            value = int(float(rows[0].get('count') or 0)) if rows else 0
-            return dict(mode='live', generated_at=int(now()), earliest=window.earliest, latest=window.latest, value=value,
-                        threshold=cfg.threshold, attacker=view.filters.attacker or None, pending=pending, pending_error=pending_error,
-                        checked_at=result['at'])
+            row = result['rows'][0] if result['rows'] else {}
+            number = lambda key: int(float(row.get(key) or 0))
+            return dict(mode='live', generated_at=int(now()), earliest=window.earliest, latest=window.latest, value=number('count'),
+                        sources=number('sources'), threshold=cfg.threshold, attacker=view.filters.attacker or None, checked_at=result['at'])
 
     return router
 

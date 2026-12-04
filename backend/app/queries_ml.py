@@ -396,14 +396,15 @@ def source_condition(sources):
 
 
 def kpi_query(cfg, include=None, exclude=None):
-    """Dashboard AI 의심 요청 칸(2026-12-04): 기간 안의 38점 이상 기록 수, 검색 1회. ② 요약 줄과 같은 조건(현재 모델로 채점된
-    기록만, risk>=문턱)이고 출발지로 나누지 않는다. include: 그 공격자의 주소만, exclude: 공격자 주소를 뺀 나머지(공격자 필터 '기타')."""
+    """Dashboard AI 의심 요청 칸(2026-12-04): 기간 안의 38점 이상 기록 수(count)와 그 기록을 보낸 출발지 수(sources), 검색 1회.
+    ② 요약 줄과 같은 조건(현재 모델로 채점된 기록만, risk>=문턱)이다. include: 그 공격자의 주소만, exclude: 공격자 주소를 뺀 나머지
+    (공격자 필터 '기타')."""
     spl = f'{BASE} {_model_terms(cfg)} | where risk>={int(cfg.threshold)}'
     if include is not None:
         spl += f' | where {source_condition(include)}'
     if exclude:
         spl += f' | where NOT ({source_condition(exclude)})'
-    return spl + ' | stats count'
+    return spl + ' | stats count, dc(src) as sources'
 
 
 def summary_range(spans):

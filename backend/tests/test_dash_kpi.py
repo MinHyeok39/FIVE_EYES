@@ -28,9 +28,9 @@ def lines(rows):
 
 
 class FakeSplunk:
-    """AI 칸(fiveeyes_ml … | stats count)과 MDR 칸(fiveeyes_mdr … dc(host)) 검색만 답한다. 그 밖은 빈 결과."""
+    """AI 칸(fiveeyes_ml … | stats count, dc(src))과 MDR 칸(fiveeyes_mdr … dc(host)) 검색만 답한다. 그 밖은 빈 결과."""
     def __init__(self):
-        self.calls, self.ml_count, self.mdr_row, self.fail = [], 0, None, None
+        self.calls, self.ml_count, self.ml_sources, self.mdr_row, self.fail = [], 0, 0, None, None
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url='https://splunk.test')
 
     def handle(self, request):
@@ -39,8 +39,8 @@ class FakeSplunk:
         self.calls.append((spl, int(form['earliest_time'][0]), int(form['latest_time'][0])))
         if self.fail and self.fail in spl:
             return httpx.Response(500, text='boom')
-        if 'index=fiveeyes_ml' in spl and spl.endswith('| stats count'):
-            return lines([dict(count=str(self.ml_count))])
+        if 'index=fiveeyes_ml' in spl and spl.endswith('| stats count, dc(src) as sources'):
+            return lines([dict(count=str(self.ml_count), sources=str(self.ml_sources))])
         if 'index=fiveeyes_mdr' in spl and 'dc(host) as hosts' in spl:
             return lines([self.mdr_row] if self.mdr_row else [])
         return lines([])
@@ -88,14 +88,14 @@ def test_kpi_compare_false_skips_the_previous_period_search(monkeypatch):
 
 # ── AI 의심 요청 칸 ───────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_ai_kpi_query_is_the_summary_rule_without_sources():
+def test_ai_kpi_query_is_the_summary_rule_counting_requests_and_their_sources():
     cfg = SimpleNamespace(schema='fe-ml-webrisk/1', model_sha256='m' * 64, threshold=38)
     spl = q.kpi_query(cfg)
-    assert spl == (f'{q.BASE} schema="fe-ml-webrisk/1" model_sha256="{"m" * 64}" status="scored" | where risk>=38 | stats count')
+    assert spl == (f'{q.BASE} schema="fe-ml-webrisk/1" model_sha256="{"m" * 64}" status="scored" | where risk>=38 | stats count, dc(src) as sources')
     one = q.kpi_query(cfg, include=[('192.0.2.1', None), ('192.0.2.2', 1790000000)])
-    assert '| where src="192.0.2.1" OR (src="192.0.2.2" AND _time<=1790000000) | stats count' in one
+    assert '| where src="192.0.2.1" OR (src="192.0.2.2" AND _time<=1790000000) | stats count, dc(src) as sources' in one
     rest = q.kpi_query(cfg, exclude=[('192.0.2.1', None)])
-    assert rest.endswith('| where NOT (src="192.0.2.1") | stats count')
+    assert rest.endswith('| where NOT (src="192.0.2.1") | stats count, dc(src) as sources')
     assert q.source_condition([]) == 'false()'
     assert q.source_condition([('1.2.3.4" OR true()', None)]).startswith('src="1.2.3.4\\" OR true()"')  # a value never leaves its literal
 
@@ -109,20 +109,10 @@ def test_attacker_filter_becomes_the_attackers_own_addresses():
     assert include is None and {ip for ip, _ in exclude} == {a.ip for a in RULES.attackers} | {p[0] for a in RULES.attackers for p in a.past_ips}
 
 
-class PendingStore:
-    def __init__(self, pending=2, error=None):
-        self.pending, self.error = pending, error
-
-    def ai_pending_count(self):
-        if self.error:
-            raise self.error
-        return self.pending
-
-
 @pytest.fixture
 def ml_app(monkeypatch):
     state = SimpleNamespace(cfg=SimpleNamespace(enabled=True, schema='fe-ml-webrisk/1', model_sha256='m' * 64, threshold=38),
-                            demo=False, store=PendingStore())
+                            demo=False, store=None)
     fake = FakeSplunk()
     monkeypatch.setattr(main.settings, 'dashboard_password', LOGIN)
     main.app.state.splunk = fake.client
@@ -143,11 +133,12 @@ def ml_app(monkeypatch):
 
 
 def test_ai_kpi_counts_once_per_minute_and_follows_the_attacker_filter(ml_app):
-    ml_app.fake.ml_count = 41
+    ml_app.fake.ml_count, ml_app.fake.ml_sources = 41, 3
     first = ml_app.get('/api/ml/kpi?range=24h', auth=AUTH)
     assert first.status_code == 200
     body = first.json()
-    assert (body['value'], body['threshold'], body['pending'], body['pending_error'], body['mode']) == (41, 38, 2, None, 'live')
+    assert (body['value'], body['sources'], body['threshold'], body['mode']) == (41, 3, 38, 'live')
+    assert 'pending' not in body, 'the cell shows the sources now (12/4), so the ticket store is not read'
     assert body['latest'] - body['earliest'] == 86400
     assert ml_app.get('/api/ml/kpi?range=24h', auth=AUTH).json()['value'] == 41
     assert len(ml_app.fake.calls) == 1, 'the second ask within 60 s is the cached answer'
@@ -159,15 +150,14 @@ def test_ai_kpi_counts_once_per_minute_and_follows_the_attacker_filter(ml_app):
     assert ml_app.get('/api/ml/kpi?range=24h&attacker=nobody', auth=AUTH).status_code == 422
 
 
-def test_ai_kpi_keeps_its_count_when_the_ticket_store_fails_and_says_why(ml_app):
-    ml_app.fake.ml_count = 3
+def test_ai_kpi_does_not_need_the_ticket_store(ml_app):
+    ml_app.fake.ml_count, ml_app.fake.ml_sources = 3, 1
     ml_app.state.store = TicketError(503, '티켓 저장소를 사용할 수 없습니다', 'store_unavailable')
     body = ml_app.get('/api/ml/kpi?range=1h', auth=AUTH).json()
-    assert (body['value'], body['pending'], body['pending_error']) == (3, None, '티켓 저장소를 사용할 수 없습니다')
-    ml_app.state.store = PendingStore(error=sqlite3.OperationalError('locked'))
+    assert (body['value'], body['sources']) == (3, 1)
+    ml_app.fake.ml_count, ml_app.fake.ml_sources = 0, 0
     main.result_cache.clear()
-    body = ml_app.get('/api/ml/kpi?range=1h', auth=AUTH).json()
-    assert body['value'] == 3 and body['pending'] is None and body['pending_error'] == '티켓 저장소를 읽지 못했습니다'
+    assert ml_app.get('/api/ml/kpi?range=1h', auth=AUTH).json()['sources'] == 0
 
 
 def test_ai_kpi_failure_off_and_demo(ml_app):
@@ -179,7 +169,7 @@ def test_ai_kpi_failure_off_and_demo(ml_app):
     ml_app.state.demo = True
     calls = len(ml_app.fake.calls)
     demo = ml_app.get('/api/ml/kpi?range=24h', auth=AUTH).json()
-    assert demo['mode'] == 'demo' and demo['value'] is None and len(ml_app.fake.calls) == calls
+    assert demo['mode'] == 'demo' and demo['value'] is None and demo['sources'] is None and len(ml_app.fake.calls) == calls
     assert ml_app.get('/api/ml/kpi?range=24h').status_code == 401
 
 
@@ -193,7 +183,7 @@ def test_candidates_list_has_the_pending_tab(ml_app):
     assert ml_app.get('/api/ml/candidates?kind=waiting', auth=AUTH).status_code == 422
 
 
-def test_pending_count_and_list_are_ai_tickets_before_a_verdict(tmp_path):
+def test_pending_list_is_ai_tickets_before_a_verdict(tmp_path):
     store = TicketStore(tmp_path)
     store.migrate()
     conn = sqlite3.connect(tmp_path / 'soc.db')
@@ -207,7 +197,7 @@ def test_pending_count_and_list_are_ai_tickets_before_a_verdict(tmp_path):
                  " 'suspect_unpaired', 38, '[]', 'v1', 'm', 'test', ?)", (at, at))
     conn.commit()
     conn.close()
-    assert store.ai_pending_count() == 2
+    assert not hasattr(store, 'ai_pending_count'), 'nothing counts it any more: the list itself is the 판정 대기 tab'
     rows = store.ai_candidates('pending')['rows']
     assert [r['ticket_id'] for r in rows] == ['FE-20261204-001'] and rows[0]['verdict'] == 'pending'
     assert [r['ticket_id'] for r in store.ai_candidates('normal')['rows']] == []

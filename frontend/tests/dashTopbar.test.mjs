@@ -6,7 +6,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
 import {DETAIL_KEYS, MENU_RESET, detailCount, filterParams, parseFilters} from '../src/lib/filters.js';
-import {DETECT_TIP, KPI_LABELS, MDR_TIP, aiCell, blockCell, detectCell, kpiCells, mdrCell} from '../src/lib/kpiCells.js';
+import {AI_TIP, DETECT_TIP, KPI_LABELS, MDR_TIP, aiCell, blockCell, detectCell, kpiCells, mdrCell} from '../src/lib/kpiCells.js';
 import {CANDIDATE_KINDS, PENDING_NOTE, candidateTab} from '../src/lib/ml.js';
 import {SIEM_LINE, SIEM_LOST, connectionStatus, healthStatus, siemTip} from '../src/lib/status.js';
 import {dismissHandlers} from '../src/lib/useDismiss.js';
@@ -168,7 +168,7 @@ test('2: the line sits just above the pin on the sidebar: words when open, the d
 const ok = data => ({data, error: '', loading: false});
 const KPI = {cards: {ids_detections: {value: 120}, fw_block: {value: 50, attack_sources: 30}},
              suricata_actions: [{action: 'Drop', count: 80}, {action: 'wDrop', count: 4}, {action: 'alert', count: 36}]};
-const AI = {mode: 'live', value: 12, threshold: 38, pending: 2, pending_error: null};
+const AI = {mode: 'live', value: 12, sources: 3, threshold: 38};
 const MDR = {mode: 'live', value: 4, total: 9, hosts: 2, levels: {critical: 0, high: 0, medium: 4}, tone: 'warn'};
 
 test('3: four cells in order, each number with its name and one line; colour only where something needs doing', () => {
@@ -181,8 +181,11 @@ test('3: four cells in order, each number with its name and one line; colour onl
   assert.deepEqual([block.value, block.tone, block.sub], [110, '', [{text: 'Drop 80 · FW 30'}]], 'Drop + FW, the would-drop rule is not a block');
   assert.equal(block.tip, 'IPS Drop 판정 + 방화벽 차단(공격 출발지, 잡음 제외)');
   assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(공격 출발지, 잡음 포함)');
-  assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '판정 대기 '}, {text: '2', tone: 'warn'}]]);
-  assert.equal(aiCell(ok({...AI, pending: 0}), '').sub[1].tone, '');
+  // 12/4 둘째 지시: 보조 문구는 '출발지 n'(38점 이상 요청을 보낸 출발지 수)이고 주황 강조가 없다. 툴팁은 출발지 기준 설명.
+  assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '출발지 3'}]]);
+  assert.equal(ai.tip, '서버에 도달한 웹 요청 중 AI 위험도 38점 이상 · 선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수');
+  assert.equal(AI_TIP(40).split('\n')[0], '서버에 도달한 웹 요청 중 AI 위험도 40점 이상 · 선택 기간·공격자 필터 기준');
+  assert.ok(!ai.tip.includes('판정 대기') && aiCell(ok({...AI, sources: 9}), '').sub.every(part => !part.tone));
   assert.deepEqual([mdr.value, mdr.tone, mdr.sub], [4, 'warn', [{text: '전체 9 · 단말 2대'}]]);
   assert.equal(mdrCell(ok({...MDR, tone: 'danger'}), '').tone, 'danger');
   assert.ok(mdr.tip.startsWith(MDR_TIP) && mdr.tip.endsWith('Critical 0 · High 0 · Medium 4'));
@@ -211,14 +214,12 @@ test('3: a cell that cannot get its value shows — and why, and the others are 
   assert.equal(cells[2].href, null, 'nothing to open when the AI list is off or unreachable');
   const kpiDown = kpiCells({kpi: failed, ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: ''});
   assert.deepEqual(kpiDown.map(c => c.value), [null, null, 12, 4]);
-  const store = aiCell(ok({...AI, pending: null, pending_error: '티켓 저장소를 읽지 못했습니다'}), '');
-  assert.equal(store.value, 12);
-  assert.deepEqual(store.sub, [{text: '판정 대기 '}, {text: '—', tone: ''}]);
-  assert.match(store.tip, /판정 대기를 읽지 못했습니다: 티켓 저장소를 읽지 못했습니다/);
+  const demoAi = aiCell(ok({mode: 'demo', value: null, sources: null, note: 'DEMO 모드에서는 AI 기록을 조회하지 않습니다'}), '');
+  assert.deepEqual([demoAi.value, demoAi.sub, demoAi.tip], [null, null, 'DEMO 모드에서는 AI 기록을 조회하지 않습니다']);
   const demo = mdrCell(ok({mode: 'demo', value: null, note: 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다'}), '');
   assert.deepEqual([demo.value, demo.tip], [null, 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다']);
   const markup = html(createElement(Overview.Kpis, {kpi: ok(KPI), ai: failed, mdr: ok(MDR)}));
-  assert.match(markup, /<article class="kpi" title="값을 가져오지 못했습니다: Splunk TLS\/network\/response failure"><strong class="countup">—<\/strong><span class="kpi-name">AI 의심 요청<\/span><small class="kpi-hold" aria-hidden="true">판정 대기 8<\/small><\/article>/);
+  assert.match(markup, /<article class="kpi" title="값을 가져오지 못했습니다: Splunk TLS\/network\/response failure"><strong class="countup">—<\/strong><span class="kpi-name">AI 의심 요청<\/span><small class="kpi-hold" aria-hidden="true">출발지 8<\/small><\/article>/);
   assert.match(markup, /<a href="\/console\/mdr" class="kpi" title="[^"]*"><strong class="countup kpi-warn">4<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span>/);
 });
 
