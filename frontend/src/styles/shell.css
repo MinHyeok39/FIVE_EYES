@@ -52,7 +52,9 @@ button.user:hover:not(:disabled), button.user[aria-expanded=true] { border-color
 .sidebar[data-nav="open"] > *, .sidebar[data-nav="pinned"] > * { width: calc(var(--nav-open) - 2px); }
 
 /* The logo: also the button that opens and folds the menu. */
-.sidebar-brand { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 48px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-1); font-size: var(--fs-16); letter-spacing: .04em; white-space: nowrap; outline-offset: -2px; }
+/* The logo row (2026-12-04): the logo button and, while the sidebar is open, the pin at its right. */
+.sidebar-head { display: flex; align-items: center; }
+.sidebar-brand { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: flex-start; gap: 0; height: 48px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-1); font-size: var(--fs-16); letter-spacing: .04em; white-space: nowrap; outline-offset: -2px; }
 .sidebar-brand img { flex: none; width: 28px; height: 28px; margin: 0 13px; }
 
 /* The menu. It scrolls inside itself in a window too low for all of it; the selection mark is laid out in it. */
@@ -99,12 +101,12 @@ button.nav-item { width: 100%; min-height: 0; gap: 0; justify-content: flex-star
 .nav-siem.failed { color: var(--danger); font-weight: 500; }
 .nav-siem.failed .nav-siem-dot { background: var(--danger); }
 
-/* The pin: only where the window is wide enough for the page beside an open sidebar (lib/menu NAV_PIN_MIN), and only
-   when the sidebar is open. */
+/* The pin (2026-12-04): a small icon button at the right of the logo row, only while the sidebar is open and only where the
+   window is wide enough for the page beside an open sidebar (lib/menu NAV_PIN_MIN). In the rail it is not there at all (not
+   focusable either). Pinned: teal border and ground; not pinned: grey. */
 .nav-pin { display: none; }
 @media (min-width: 1828px) {
-  .nav-pin { display: flex; align-items: center; justify-content: flex-start; gap: 0; height: 36px; min-height: 0; margin-top: 4px; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--text-2); font-size: var(--fs-12); white-space: nowrap; outline-offset: -2px; }
-  .nav-pin > svg { flex: none; margin: 0 19px; }
-  .nav-pin:hover:not(:disabled), .nav-pin[aria-pressed=true] { color: var(--text-1); }
-  .sidebar[data-nav="rail"] .nav-pin { visibility: hidden; }
+  .sidebar:not([data-nav="rail"]) .nav-pin { display: inline-grid; flex: none; place-items: center; width: 28px; min-height: 28px; height: 28px; margin-right: 12px; padding: 0; border: 1px solid var(--sep); border-radius: var(--radius); background: transparent; color: var(--text-2); }
+  .sidebar:not([data-nav="rail"]) .nav-pin:hover:not(:disabled) { border-color: var(--text-2); color: var(--text-1); }
+  .sidebar:not([data-nav="rail"]) .nav-pin[aria-pressed=true] { border-color: var(--accent); background: var(--btn-bg); color: var(--accent); }
 }

@@ -157,7 +157,8 @@ test('Sidebar: without addresses it is the sidebar it was; with them a group of 
 
   const full = side({external: TOOLS});
   assert.equal(full.replace(/<div class="nav-external".*?<\/div>/s, ''), plain, 'the menu itself is untouched');
-  const group = /<\/nav><div class="nav-external" role="group" aria-label="바로가기">(.*?)<\/div><button type="button" class="nav-pin"/s.exec(full)[1];
+  // 12/4: 고정 버튼이 로고 줄로 옮겨 가, 바로가기 묶음 뒤가 사이드바의 끝이다(SIEM 줄은 상태가 있을 때만).
+  const group = /<\/nav><div class="nav-external" role="group" aria-label="바로가기">(.*?)<\/div><\/aside>/s.exec(full)[1];
   assert.match(group, /^<span class="nav-group-title" aria-hidden="true"><span class="nav-more">바로가기<\/span><\/span>/);
   const links = anchors(group);
   assert.deepEqual(links.map(a => /href="([^"]*)"/.exec(a)[1]), [TOOLS.splunk, TOOLS.fw1, TOOLS.fw2, TOOLS.falcon]);

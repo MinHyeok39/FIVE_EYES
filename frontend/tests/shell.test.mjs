@@ -97,7 +97,9 @@ test('Sidebar, folded: the logo button, the groups with an icon and the name for
   assert.deepEqual(items.map(m => text(m[2])), MENU.map(([, label]) => label));
   assert.equal(new Set(items.map(m => /class="lucide ([^"]*)"/.exec(m[2])[1])).size, MENU.length, 'no two items share an icon');
   assert.ok(!/menu-count|nav-dot/.test(html), 'no count, no dot');
-  assert.match(html, /<button type="button" class="nav-pin" aria-pressed="false">/);
+  // 12/4: 고정 버튼은 맨 아래 줄이 아니라 로고 줄 오른쪽의 작은 아이콘 버튼이다(이름은 툴팁·aria-label). 접힌 상태에서는 CSS가 숨긴다.
+  assert.match(html, /^<aside[^>]*><div class="sidebar-head"><button type="button" class="sidebar-brand"[^>]*>.*?<\/button><button type="button" class="nav-pin" aria-pressed="false" aria-label="펼친 채 고정" title="펼친 채 고정"><svg[^>]*aria-hidden="true"/s);
+  assert.ok(!html.includes('<span class="nav-more">펼친 채 고정</span>'));
   assert.match(side({aiMenu: true}), /<div class="nav-group" role="group" aria-label="개선">.*?<a href="\/console\/ai-candidates" class="nav-item">/s);
 });
 
@@ -116,10 +118,10 @@ test('Sidebar, pinned: only where the layout says the window allows it', () => {
   const pinned = side({pin: {pinned: true, canPin: true, toggle: () => {}}});
   assert.match(pinned, /^<aside class="sidebar" data-nav="pinned">/);
   assert.match(pinned, /class="sidebar-brand" aria-expanded="true" aria-controls="sidebar-menu" aria-label="메뉴 접기"/);
-  assert.match(pinned, /<button type="button" class="nav-pin" aria-pressed="true">.*?<span class="nav-more">고정 해제<\/span>/s);
+  assert.match(pinned, /<button type="button" class="nav-pin" aria-pressed="true" aria-label="고정 해제" title="고정 해제">/);  // 12/4: 로고 줄의 아이콘 버튼
   const narrow = side({pin: {pinned: true, canPin: false, toggle: () => {}}});
   assert.match(narrow, /^<aside class="sidebar" data-nav="rail">/);
-  assert.match(narrow, /<button type="button" class="nav-pin" aria-pressed="false">.*?<span class="nav-more">펼친 채 고정<\/span>/s);
+  assert.match(narrow, /<button type="button" class="nav-pin" aria-pressed="false" aria-label="펼친 채 고정" title="펼친 채 고정">/);
 });
 
 test('TopBar: the path on the left and the tools it always had on the right; the menu and the logo are not in it', () => {

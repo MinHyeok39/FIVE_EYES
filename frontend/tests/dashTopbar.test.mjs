@@ -149,10 +149,10 @@ test('2: the SIEM line\'s words by state, decided by the badge\'s own rule; tick
   assert.match(layout, /<TopBar [^\n]*siem=\{siem\}/);
 });
 
-test('2: the line sits just above the pin on the sidebar: words when open, the dot alone in the rail, state and time in its tooltip', () => {
+test('2: the line sits at the foot of the sidebar: words when open, the dot alone in the rail, state and time in its tooltip', () => {
   const side = props => html(createElement(Sidebar, {pathname: '/console', query: '', pin: {pinned: true, canPin: true, toggle() {}}, external: {}, ...props}));
   const live = side({siem: {status: 'live', checkedAt: Date.UTC(2026, 11, 4, 1, 57, 43)}});
-  assert.match(live, /<p class="nav-siem live" title="SIEM 연결됨 · 마지막 확인 10:57:43"><i class="nav-siem-dot" aria-hidden="true"><\/i><span class="nav-more">SIEM 연결됨<\/span><\/p><button type="button" class="nav-pin"/);
+  assert.match(live, /<p class="nav-siem live" title="SIEM 연결됨 · 마지막 확인 10:57:43"><i class="nav-siem-dot" aria-hidden="true"><\/i><span class="nav-more">SIEM 연결됨<\/span><\/p><\/aside>$/);  // 12/4 둘째 지시: 고정 버튼은 로고 줄로, 맨 아래는 이 줄만
   assert.match(side({siem: {status: 'error', checkedAt: null}}), /<p class="nav-siem failed" title="SIEM 연결 끊김" role="alert">/);
   assert.ok(!side({}).includes('nav-siem'), 'no line without a state from the layout');
   const css = read('../src/styles/shell.css');
@@ -162,6 +162,21 @@ test('2: the line sits just above the pin on the sidebar: words when open, the d
   // every console screen has it, the ticket screens too
   const layout = pathname => html(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname, search: '', onLogout: () => {}}));
   for (const path of ['/console', '/console/tickets', '/console/mdr', '/console/escalations']) assert.match(layout(path), /<p class="nav-siem " title="SIEM 확인 중">/, path);
+});
+
+test('2: the pin is a small icon button at the right of the logo row, only while the sidebar is open; teal when pinned', () => {
+  const side = pin => html(createElement(Sidebar, {pathname: '/console', query: '', pin, external: {}, siem: {status: 'live', checkedAt: null}}));
+  const pinned = side({pinned: true, canPin: true, toggle() {}});
+  assert.match(pinned, /<div class="sidebar-head"><button type="button" class="sidebar-brand"[^>]*>.*?<\/button><button type="button" class="nav-pin" aria-pressed="true" aria-label="고정 해제" title="고정 해제"><svg/s);
+  assert.match(side({pinned: false, canPin: true, toggle() {}}), /class="nav-pin" aria-pressed="false" aria-label="펼친 채 고정" title="펼친 채 고정"/);
+  assert.ok(!pinned.includes('nav-more">고정 해제') && !pinned.includes('nav-more">펼친 채 고정'), 'no row of its own at the foot');
+  assert.ok(pinned.trimEnd().endsWith('</p></aside>'), 'the foot is the SIEM line alone');
+  const css = read('../src/styles/shell.css');
+  assert.match(css, /^\.nav-pin \{ display: none; \}$/m, 'hidden by default: in the rail and in a window too narrow to pin');
+  assert.match(css, /^  \.sidebar:not\(\[data-nav="rail"\]\) \.nav-pin \{ display: inline-grid; flex: none; place-items: center; width: 28px; min-height: 28px; height: 28px; margin-right: 12px;[^}]*border: 1px solid var\(--sep\);[^}]*color: var\(--text-2\); \}$/m);
+  assert.match(css, /^  \.sidebar:not\(\[data-nav="rail"\]\) \.nav-pin\[aria-pressed=true\] \{ border-color: var\(--accent\); background: var\(--btn-bg\); color: var\(--accent\); \}$/m);
+  assert.match(css, /^\.sidebar-head \{ display: flex; align-items: center; \}$/m);
+  assert.match(read('../src/components/Sidebar.jsx'), /<button type="button" className="nav-pin" aria-pressed=\{pinned\} aria-label=\{pinTip\} title=\{pinTip\} onClick=\{pin\?\.toggle\}>/, 'a real button: Tab and Enter/Space reach it');
 });
 
 // ── 3. 수치 네 칸 ──────────────────────────────────────────────────────────────────────────────────────────────────
