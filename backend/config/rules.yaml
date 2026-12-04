@@ -159,7 +159,10 @@ threat_types:
   # 2026-12-03: the lab's request smuggling rule (SID 1000901) and Suricata's own HTTP parser event (SID 2221010) are counted here;
   # until then 미분류. The two phrases are in no other signature name of the last 7 days (window ending 2026-12-03 16:31 KST).
   - { name: Protocol Anomaly, patterns: ["http_inspect", "Request Smuggling", "HTTP unable to match response to request"], default_severity: Low }
-  - { name: Exploit (CVE), patterns: ["log4j", "log4shell", "CVE-"], default_severity: Critical }
+  # 2026-12-04: Shellshock (CVE-2014-6271) rules are counted here: the lab's SID 1000406 "CUSTOM WEB Shellshock - bash function in header"
+  # and SID 31978 "OS-OTHER Bash CGI environment variable injection attempt"; until then 미분류. The two phrases are in no other
+  # signature name of the last 7 days (window ending 2026-12-04 14:48 KST), so no other type's count changes.
+  - { name: Exploit (CVE), patterns: ["log4j", "log4shell", "CVE-", "Shellshock", "Bash CGI"], default_severity: Critical }
   - { name: SQL Injection, patterns: ["SQLi", "SQL Injection", "information_schema", "\\bunion\\b"], default_severity: High }
   - { name: XSS, patterns: ["XSS", "Cross Site Scripting", "script tag"], default_severity: High }
   # 2026-12-02: requests for a server's own sensitive files (.htaccess, phpinfo) are counted here too; until then 미분류.
