@@ -27,7 +27,8 @@ test('the action that only raised an alert reads "경보만", and the Drop note 
   // 12/3 배치 개편: IPS 판정 분포 박스가 없어져 그 아래 줄(VERDICT_NOTE)도 없다.
   // 12/4 수치 칸 개편: IPS 탐지 칸의 툴팁(VERDICT_TIP)도 없다. 탐지 칸의 툴팁은 'Suricata IPS 경보 기준'(lib/kpiCells DETECT_TIP).
   assert.ok(!source.includes('VERDICT_TIP') && !source.includes('VERDICT_NOTE'));
-  assert.ok(read('../src/lib/kpiCells.js').includes("export const DETECT_TIP = 'Suricata IPS 경보 기준\\n미차단 = 경보만(Drop 판정 없음)';"));
+  // 12/4 작은 글씨 시안 확정: '미차단' 설명이 '경보만 = Drop 판정 없이 기록만 남긴 경보(…)'로.
+  assert.ok(read('../src/lib/kpiCells.js').includes("export const DETECT_TIP = 'Suricata IPS 경보 기준\\n경보만 = Drop 판정 없이 기록만 남긴 경보(서버 응답 경보·사전 경보 등)';"));
   assert.ok(!source.includes('Inline 차단 여부 확인 전') && !read('../src/lib/format.js').includes('Inline 설정 확인 필요'));
 });
 
@@ -36,8 +37,9 @@ test('"차단 룰(미차단)" is left out of the IPS card\'s line and bar while 
   // 12/4 수치 칸 개편: 판정 줄과 막대가 없어졌다. 탐지 칸은 'IPS · 미차단 n'(미차단 = 경보만), 차단 칸은 'Drop n · FW n'이고
   // 차단 룰(미차단)은 어느 칸에도 적지 않는다(팀장 정의: 미차단 = 경보만).
   const cells = data => renderToStaticMarkup(createElement(page.Kpis, {kpi: state(data), ai: state(null), mdr: state(null)}));
-  assert.match(cells(kpi(0, 69)), /<small><span>IPS · 미차단 <\/span><span class="kpi-warn">69<\/span><\/small>/);
-  assert.match(cells(kpi(3, 69)), /<small><span>Drop 694 · FW 0<\/span><\/small>/);
+  // 12/4 작은 글씨 시안 확정: 탐지 칸 'Drop n · 경보만 n', 차단 칸 'IPS n + 방화벽 n'. 차단 룰(미차단)은 여전히 어느 칸에도 적지 않는다.
+  assert.match(cells(kpi(0, 69)), /<small><span>Drop 694 · 경보만 <\/span><span class="kpi-warn">69<\/span><\/small>/);
+  assert.match(cells(kpi(3, 69)), /<small><span>IPS 694 \+ 방화벽 0<\/span><\/small>/);
   assert.doesNotMatch(cells(kpi(3, 69)), /차단 룰|kpi-bar/);
   assert.ok(!('verdictParts' in page) && !('verdictLine' in page));
 });

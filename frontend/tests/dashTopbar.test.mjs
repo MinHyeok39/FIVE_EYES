@@ -191,18 +191,21 @@ test('3: four cells in order, each number with its name and one line; colour onl
   const [detect, block, mdr, ai] = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d'});
   assert.deepEqual([detect, block, mdr, ai].map(c => c.label), ['탐지', '차단', '단말 탐지(MDR)', 'AI 의심 요청']);
   assert.deepEqual(Object.values(KPI_LABELS), ['탐지', '차단', '단말 탐지(MDR)', 'AI 의심 요청']);
-  assert.deepEqual([detect.value, detect.tone, detect.sub], [120, '', [{text: 'IPS · 미차단 '}, {text: '36', tone: 'warn'}]]);
+  // 12/4 작은 글씨 시안 확정: 탐지 'Drop n · 경보만 n'(뒤 수 주황 유지), 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상',
+  // AI '미탐 의심 n · 출발지 n'(이 AI 답에는 미탐 의심 수가 없어 —).
+  assert.deepEqual([detect.value, detect.tone, detect.sub], [120, '', [{text: 'Drop 80 · 경보만 '}, {text: '36', tone: 'warn'}]]);
   assert.equal(detect.tip, DETECT_TIP);
   assert.equal(detectCell(ok({...KPI, suricata_actions: [{action: 'Drop', count: 3}]}), '').sub[1].tone, '', 'no 경보만, no colour');
-  assert.deepEqual([block.value, block.tone, block.sub], [110, '', [{text: 'Drop 80 · FW 30'}]], 'Drop + FW, the would-drop rule is not a block');
+  assert.deepEqual([block.value, block.tone, block.sub], [110, '', [{text: 'IPS 80 + 방화벽 30'}]], 'Drop + FW, the would-drop rule is not a block');
   assert.equal(block.tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 제외)');  // 12/4 둘째 지시: '공격 출발지' → '외부 출발지'(계산 그대로)
   assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 포함)');
   // 12/4 둘째 지시: 보조 문구는 '출발지 n'(38점 이상 요청을 보낸 출발지 수)이고 주황 강조가 없다. 툴팁은 출발지 기준 설명.
-  assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '출발지 3'}]]);
-  assert.equal(ai.tip, '서버에 도달한 웹 요청 중 AI 위험도 38점 이상 · 선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수');
+  assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '미탐 의심 — · 출발지 3'}]]);
+  assert.equal(ai.tip, '서버에 도달한 웹 요청 중 AI 위험도 38점 이상 · 선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수'
+    + '\n미탐 의심: 같은 출발지에서 ±60초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)');
   assert.equal(AI_TIP(40).split('\n')[0], '서버에 도달한 웹 요청 중 AI 위험도 40점 이상 · 선택 기간·공격자 필터 기준');
   assert.ok(!ai.tip.includes('판정 대기') && aiCell(ok({...AI, sources: 9}), '').sub.every(part => !part.tone));
-  assert.deepEqual([mdr.value, mdr.tone, mdr.sub], [4, 'warn', [{text: '전체 9 · 단말 2대'}]]);
+  assert.deepEqual([mdr.value, mdr.tone, mdr.sub], [4, 'warn', [{text: '전체 9 중 Medium 이상'}]]);
   assert.equal(mdrCell(ok({...MDR, tone: 'danger'}), '').tone, 'danger');
   assert.ok(mdr.tip.startsWith(MDR_TIP) && mdr.tip.endsWith('Critical 0 · High 0 · Medium 4'));
   assert.match(MDR_TIP, /공격자 필터는 적용하지 않음/);
@@ -239,7 +242,7 @@ test('3: a cell that cannot get its value shows — and why, and the others are 
   const demo = mdrCell(ok({mode: 'demo', value: null, note: 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다'}), '');
   assert.deepEqual([demo.value, demo.tip], [null, 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다']);
   const markup = html(createElement(Overview.Kpis, {kpi: ok(KPI), ai: failed, mdr: ok(MDR)}));
-  assert.match(markup, /<article class="kpi" title="값을 가져오지 못했습니다: Splunk TLS\/network\/response failure"><strong class="countup">—<\/strong><span class="kpi-name">AI 의심 요청<\/span><small class="kpi-hold" aria-hidden="true">출발지 8<\/small><\/article>/);
+  assert.match(markup, /<article class="kpi" title="값을 가져오지 못했습니다: Splunk TLS\/network\/response failure"><strong class="countup">—<\/strong><span class="kpi-name">AI 의심 요청<\/span><small class="kpi-hold" aria-hidden="true">미탐 의심 88 · 출발지 8<\/small><\/article>/);
   assert.match(markup, /<a href="\/console\/mdr" class="kpi" title="[^"]*"><strong class="countup kpi-warn">4<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span>/);
 });
 
