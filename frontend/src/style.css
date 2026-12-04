@@ -256,6 +256,11 @@ footer { display: flex; justify-content: space-between; margin-top: 12px; color:
 .split > * { min-width: 0; }
 .split .sub-title { margin-top: 0; }
 @container split-panel (width < 640px) { .split { grid-template-columns: minmax(0, 1fr); } }
+/* 탐지 유형(2026-12-04): 유형 이름이 'Path Trav…'처럼 잘리지 않게, 박스 안 폭이 860px보다 좁으면 추이 차트를 위에, 도넛과 유형
+   목록을 아래에 놓는다. 가장 긴 이름('RFI / Command Injection', 'Path Traversal / 민감 파일')은 12px 글자로 약 139px이고, 나란히 두면
+   이름 칸은 (안 폭 − 20)/2 − 도넛·간격 144 − 색·간격·여백 34 − 비율 54 − 건수(다섯 자리 약 47)라 860px에서 약 149px이다.
+   창 1920px·사이드바 접힘이면 오른쪽 열 안 폭이 약 683px이라 위아래가 된다(사이드바 고정 때와 같은 배치). 공격자·출발지 박스는 그대로. */
+@container split-panel (width < 860px) { .split:has(> .type-donut) { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1431px) { .dash-top { grid-template-columns: minmax(0, 1fr); } }
 .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .col > .panel:last-child { flex: 1; }
