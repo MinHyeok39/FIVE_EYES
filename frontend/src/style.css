@@ -119,15 +119,18 @@ main { display: flex; flex-direction: column; gap: 14px; width: 100%; padding: 0
 .notice { border-color: var(--sep); color: var(--text-2); }
 
 /* KPI */
-/* 수치 칸(2026-12-03): 아이콘 없이 숫자, 이름, 보조 문구 한 줄. 칸 수(--kpi-n)만큼 한 줄을 똑같이 나눈다.
-   IPS 탐지 칸 아래의 가는 막대는 판정 비율이다(.kpi-bar: Drop 빨강, 경보만 회색). */
-.kpis { display: grid; grid-template-columns: repeat(var(--kpi-n, 4), minmax(0, 1fr)); gap: 10px; }
-.kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-bg); }
+/* 수치 칸(2026-12-04): 가로 한 줄 네 칸. 칸이 링크라 누르면 그 수의 화면으로 간다. 오른쪽 열이 600px보다 좁으면(창 1432~1650px
+   언저리) 보조 문구가 잘리지 않게 두 줄 두 칸이 된다. 평소 숫자는 무채색, 조치가 필요할 때만 주황(warn)·빨강(danger). */
+.dash-side { container: dash-side / inline-size; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container dash-side (width < 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-bg); color: var(--text-1); }
+a.kpi:hover { border-color: var(--text-2); }
+.kpi .kpi-warn { color: var(--warn); }
+.kpi .kpi-danger { color: var(--danger); }
 .kpi strong { font-size: var(--fs-28); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .kpi-name { font-size: var(--fs-13); color: var(--text-1); }
 .kpi small { overflow: hidden; color: var(--text-2); font-size: var(--fs-11); text-overflow: ellipsis; white-space: nowrap; }
-.kpi-bar { display: flex; height: 4px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: var(--track); }
-.kpi-bar i { display: block; min-width: 2px; }
 
 /* Panels */
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-bg); }

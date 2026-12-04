@@ -388,6 +388,24 @@ def summary_query(spans, cfg):
             ' | stats count by src')
 
 
+def source_condition(sources):
+    """[(주소, 끝 시각 또는 None)] → where 식 하나. 끝 시각이 있으면(공격자의 옛 주소) 그 시각까지의 기록만 그 주소로 본다
+    (settings_rules.classify_source와 같은 규칙). 주소는 설정에서 온 값이고 _q() 리터럴로만 들어간다."""
+    parts = [f'src={_q(ip)}' if until is None else f'(src={_q(ip)} AND _time<={int(until)})' for ip, until in sources]
+    return ' OR '.join(parts) or 'false()'
+
+
+def kpi_query(cfg, include=None, exclude=None):
+    """Dashboard AI 의심 요청 칸(2026-12-04): 기간 안의 38점 이상 기록 수, 검색 1회. ② 요약 줄과 같은 조건(현재 모델로 채점된
+    기록만, risk>=문턱)이고 출발지로 나누지 않는다. include: 그 공격자의 주소만, exclude: 공격자 주소를 뺀 나머지(공격자 필터 '기타')."""
+    spl = f'{BASE} {_model_terms(cfg)} | where risk>={int(cfg.threshold)}'
+    if include is not None:
+        spl += f' | where {source_condition(include)}'
+    if exclude:
+        spl += f' | where NOT ({source_condition(exclude)})'
+    return spl + ' | stats count'
+
+
 def summary_range(spans):
     return min(a for _, a, _ in spans), max(b for _, _, b in spans)
 

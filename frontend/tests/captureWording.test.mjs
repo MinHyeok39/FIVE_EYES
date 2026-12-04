@@ -24,30 +24,30 @@ test('the action that only raised an alert reads "경보만", and the Drop note 
   assert.equal(ACTIONS.alert[0], '경보만');
   assert.equal(ACTIONS.Drop[2], 'Suricata 로그의 Drop 표시. Inline IPS 모드');
   const source = read('../src/pages/OverviewPage.jsx');
-  // 12/3 배치 개편: IPS 판정 분포 박스가 없어져 그 아래 줄(VERDICT_NOTE)도 없다. 같은 뜻은 IPS 탐지 칸의 툴팁에 있다.
-  assert.ok(source.includes('const VERDICT_TIP = ACTIONS.Drop[2];') && !source.includes('VERDICT_NOTE'));
+  // 12/3 배치 개편: IPS 판정 분포 박스가 없어져 그 아래 줄(VERDICT_NOTE)도 없다.
+  // 12/4 수치 칸 개편: IPS 탐지 칸의 툴팁(VERDICT_TIP)도 없다. 탐지 칸의 툴팁은 'Suricata IPS 경보 기준'(lib/kpiCells DETECT_TIP).
+  assert.ok(!source.includes('VERDICT_TIP') && !source.includes('VERDICT_NOTE'));
+  assert.ok(read('../src/lib/kpiCells.js').includes("export const DETECT_TIP = 'Suricata IPS 경보 기준\\n미차단 = 경보만(Drop 판정 없음)';"));
   assert.ok(!source.includes('Inline 차단 여부 확인 전') && !read('../src/lib/format.js').includes('Inline 설정 확인 필요'));
 });
 
 test('"차단 룰(미차단)" is left out of the IPS card\'s line and bar while it is 0, and shown as soon as it is not', () => {
   // 12/3 수치 칸 개편: IPS Drop 판정 칸은 IPS 탐지 칸에 합쳐졌다(앞에는 verdictSub가 '경보만 69'만 적었다).
-  const line = actions => page.verdictLine(page.verdictParts(actions));
-  assert.equal(line(kpi(0, 69).suricata_actions), 'Drop 판정 694 · 경보만 69');
-  assert.equal(line(kpi(3, 69).suricata_actions), 'Drop 판정 694 · 차단 룰(미차단) 3 · 경보만 69');
-  assert.equal(line(undefined), 'Drop 판정 0 · 경보만 0');          // 0건이어도 Drop 판정과 경보만은 남는다
-  assert.deepEqual(page.verdictParts(kpi(0, 69).suricata_actions).map(part => part.id), ['Drop', 'alert']);
-  const hidden = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69))}));
-  assert.match(hidden, /<small>Drop 판정 694 · 경보만 69<\/small>/);
-  assert.doesNotMatch(hidden, /차단 룰/);
-  assert.match(renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(2, 69))})), /<small>Drop 판정 694 · 차단 룰\(미차단\) 2 · 경보만 69<\/small>/);
+  // 12/4 수치 칸 개편: 판정 줄과 막대가 없어졌다. 탐지 칸은 'IPS · 미차단 n'(미차단 = 경보만), 차단 칸은 'Drop n · FW n'이고
+  // 차단 룰(미차단)은 어느 칸에도 적지 않는다(팀장 정의: 미차단 = 경보만).
+  const cells = data => renderToStaticMarkup(createElement(page.Kpis, {kpi: state(data), ai: state(null), mdr: state(null)}));
+  assert.match(cells(kpi(0, 69)), /<small><span>IPS · 미차단 <\/span><span class="kpi-warn">69<\/span><\/small>/);
+  assert.match(cells(kpi(3, 69)), /<small><span>Drop 694 · FW 0<\/span><\/small>/);
+  assert.doesNotMatch(cells(kpi(3, 69)), /차단 룰|kpi-bar/);
+  assert.ok(!('verdictParts' in page) && !('verdictLine' in page));
 });
 
 test('KPI cards: IPS 탐지 with its verdict line, 활성 공격자 IP; no 공격 관련 이벤트, FW 차단 or IPS Drop 판정 card', () => {
   // 12/3 수치 칸 개편: 앞에는 다섯 칸이었고 첫 칸이 '계층별 로그 합계 · FW 690 · IPS 745(공격자 출발) · 웹 222'였다.
-  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(kpi(0, 69))}));
-  for (const title of ['IPS 탐지', '활성 공격자 IP']) assert.ok(cards.includes(`<span class="kpi-name">${title}</span>`), title);
-  for (const gone of ['공격 관련 이벤트</span>', 'IPS Drop 판정', 'FW 차단', '계층별 로그 합계']) assert.ok(!cards.includes(gone), gone);
-  assert.match(cards, /<small>공격 관련 이벤트 출발지 · 선택 기간<\/small>/);
+  // 12/4 수치 칸 개편: 칸은 탐지·차단·AI 의심 요청·단말 탐지(MDR) 넷이다(앞에는 IPS 탐지, 활성 공격자 IP).
+  const cards = renderToStaticMarkup(createElement(page.Kpis, {kpi: state(kpi(0, 69)), ai: state(null), mdr: state(null)}));
+  for (const title of ['탐지', '차단', 'AI 의심 요청', '단말 탐지(MDR)']) assert.ok(cards.includes(`<span class="kpi-name">${title}</span>`), title);
+  for (const gone of ['IPS 탐지</span>', '활성 공격자 IP', '공격 관련 이벤트</span>', 'kpi-name">IPS Drop 판정', 'FW 차단', '계층별 로그 합계']) assert.ok(!cards.includes(gone), gone);
   assert.doesNotMatch(cards, /공격 시도|IDS/);
 });
 
@@ -80,11 +80,12 @@ test('the last-search time is a full date and time in KST', async () => {
 
 test('no card has a "직전 기간 대비" line: a number, a name and one small line each', () => {
   // 12/3 수치 칸 개편: 앞에는 네 칸에 '직전 기간 비교 불가'가 있었고 활성 공격자 IP 칸만 그 줄을 숨겼다.
+  // 12/4 수치 칸 개편: 칸은 넷이고 누르면 그 화면으로 가는 링크다(<a class="kpi">).
   const data = kpi(0, 69);
   for (const key of Object.keys(data.cards)) data.cards[key] = {...data.cards[key], previous: 2, delta: 0, delta_pct: 0};
-  const cards = renderToStaticMarkup(createElement(page.Kpis, {state: state(data)})).split('<article class="kpi"').slice(1);
-  assert.equal(cards.length, 2);
-  assert.match(cards[1], /활성 공격자 IP/);
+  const cards = renderToStaticMarkup(createElement(page.Kpis, {kpi: state(data), ai: state(null), mdr: state(null)})).split('class="kpi"').slice(1);
+  assert.equal(cards.length, 4);
+  assert.match(cards[3], /단말 탐지\(MDR\)/);
   for (const card of cards) {
     assert.doesNotMatch(card, /직전 기간|비교 불가|class="delta/);
     assert.equal((card.match(/<small/g) || []).length, 1);

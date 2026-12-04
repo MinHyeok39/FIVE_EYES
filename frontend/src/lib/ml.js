@@ -159,7 +159,14 @@ export function verdictNote(ticket) {
 
 export const CANDIDATE_NOTE = 'AI 미탐 의심 티켓 중 사람이 판정한 것에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.';
 // 탭 이름(2026-12-03): 둘째 탭은 '오탐 모음 · 재학습 후보'(앞 이름 '재학습 정상 후보'). 첫 탭은 정탐으로 판정이 끝난 티켓만 나오므로 그대로다.
-export const CANDIDATE_KINDS = {rule: '룰 후보', normal: '오탐 모음 · 재학습 후보'};
+// 셋째 탭 '판정 대기'(2026-12-04): 판정 전인 AI 미탐 의심 티켓. Dashboard AI 의심 요청 칸의 '판정 대기'가 이 탭을 연다.
+// 판정하면 앞의 두 탭 중 하나로 옮겨 간다(저장하지 않고 매번 DB에서 읽는다).
+export const CANDIDATE_KINDS = {rule: '룰 후보', normal: '오탐 모음 · 재학습 후보', pending: '판정 대기'};
+export const PENDING_NOTE = '판정 대기: AI 미탐 의심 티켓 중 아직 판정하지 않은 것입니다. 판정하면 룰 후보나 오탐 모음 탭으로 옮겨 갑니다.';
+export const candidateTab = search => {
+  const kind = new URLSearchParams(search || '').get('kind');
+  return Object.hasOwn(CANDIDATE_KINDS, kind || '') ? kind : 'rule';
+};
 
 // ---- 기존 화면 연결(C9b~C11) ----------------------------------------------------------------------------------
 

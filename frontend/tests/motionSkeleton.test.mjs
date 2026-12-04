@@ -178,7 +178,8 @@ test('the type list ghost never makes its column taller than the map: one row th
   assert.match(read('../src/lib/consoleCharts.js'), /export function typeSlices\(distribution, maxSlices = 8\)/, 'one to eight rows, by the data');
   assert.ok(!/TYPE_ROWS/.test(page));
   // 12/3 배치 개편: 오른쪽 열의 마지막 박스(공격자·출발지)가 줄 높이까지 늘어나고, 맵 박스는 남는 높이를 가져간다(최소 420px).
-  assert.match(page, /<div className="col dash-side">\n\s*<Kpis state=\{kpi\} \/>\n\s*<ThreatPanel [^\n]*\n\s*<SourcesPanel [^\n]*\n\s*<\/div>/);
+  // 12/4 수치 칸 개편: 수치 칸은 세 API(집계, AI, MDR)의 답을 따로 받는다.
+  assert.match(page, /<div className="col dash-side">\n\s*<Kpis kpi=\{kpi\} ai=\{ai\} mdr=\{mdr\} excludeSystem=\{filters\.excludeSystem\} search=\{search\} \/>\n\s*<ThreatPanel [^\n]*\n\s*<SourcesPanel [^\n]*\n\s*<\/div>/);
   assert.match(common, /\.col > \.panel:last-child \{ flex: 1; \}/);
   // the map box: one class for the ghost and the map, its height only in style.css
   assert.match(page, /map=\{<div className="path-map" \/>\}/);
@@ -192,20 +193,25 @@ test('the type list ghost never makes its column taller than the map: one row th
 const KPI = {cards: Object.fromEntries(['attack_attempts', 'ids_detections', 'ips_drop_verdict', 'fw_block', 'active_attacker_ips'].map((key, i) => [key,
   {value: 100 + i, previous: 50, delta: 50 + i, delta_pct: 12.5, basis: '기준', by_layer: {fw: 1, ids: 2, web: 3}}])),
   suricata_actions: [{action: 'Drop', count: 5}, {action: 'wDrop', count: 2}, {action: 'alert', count: 1}], excluded_system_events: 7};
-const kpis = state => renderToStaticMarkup(createElement(Kpis, {state}));
-const cardsOf = markup => markup.split('<article class="kpi"').slice(1);
+// 12/4 수치 칸 개편: 네 칸(탐지·차단·AI 의심 요청·단말 탐지(MDR))이 세 API의 답을 따로 받는다. 칸은 링크(<a class="kpi">)다.
+const AI = {mode: 'live', value: 7, threshold: 38, pending: 0, pending_error: null};
+const MDR = {mode: 'live', value: 0, total: 3, hosts: 1, levels: {critical: 0, high: 0, medium: 0}, tone: ''};
+const kpis = (state, ai = state, mdr = state) => renderToStaticMarkup(createElement(Kpis, {kpi: state, ai, mdr}));
+const cardsOf = markup => markup.split('class="kpi"').slice(1);
 
 test('KPI cards have the same one small line while loading, after an error and with the numbers — the row never grows', () => {
   const loading = cardsOf(kpis({data: null, error: '', loading: true}));
   const failed = cardsOf(kpis({data: null, error: '조회 실패', loading: false}));
-  const loaded = cardsOf(kpis({data: KPI, error: '', loading: false}));
-  assert.equal(loading.length, 2);
+  const loaded = cardsOf(kpis({data: KPI, error: '', loading: false}, {data: AI, error: '', loading: false}, {data: MDR, error: '', loading: false}));
+  assert.equal(loading.length, 4);
   for (const cards of [loading, failed, loaded]) for (const card of cards) assert.equal(count(card, /<small/g), 1);
   for (const card of [...loading, ...failed]) assert.match(card, /<strong class="countup">—<\/strong>/);
-  assert.equal(count(loading.join(''), /class="kpi-hold" aria-hidden="true"/g), 1, 'the one line that depends on the numbers');
-  assert.match(loading[0], /<small class="kpi-hold" aria-hidden="true">Drop 판정 888 · 경보만 88<\/small><span class="kpi-bar" aria-hidden="true"><\/span>/);
-  assert.match(loading[1], /<small>공격 관련 이벤트 출발지 · 선택 기간<\/small>/);
+  assert.equal(count(loading.join(''), /class="kpi-hold" aria-hidden="true"/g), 4, 'every line depends on the numbers');
+  assert.match(loading[0], /<small class="kpi-hold" aria-hidden="true">IPS · 미차단 88<\/small>/);
+  assert.match(loading[1], /<small class="kpi-hold" aria-hidden="true">Drop 888 · FW 88<\/small>/);
   assert.ok(!loaded.join('').includes('kpi-hold'), 'nothing is held once the numbers are there');
-  assert.match(loaded[0], /<strong class="countup">101<\/strong><span class="kpi-name">IPS 탐지<\/span><small>Drop 판정 5 · 차단 룰\(미차단\) 2 · 경보만 1<\/small>/);
-  assert.match(loaded[1], /<strong class="countup">104<\/strong><span class="kpi-name">활성 공격자 IP<\/span>/);
+  assert.match(loaded[0], /<strong class="countup">101<\/strong><span class="kpi-name">탐지<\/span><small><span>IPS · 미차단 <\/span><span class="kpi-warn">1<\/span><\/small>/);
+  assert.match(loaded[1], /<strong class="countup">5<\/strong><span class="kpi-name">차단<\/span><small><span>Drop 5 · FW 0<\/span><\/small>/);
+  assert.match(loaded[2], /<strong class="countup">7<\/strong><span class="kpi-name">AI 의심 요청<\/span><small><span>판정 대기 <\/span><span>0<\/span><\/small>/);
+  assert.match(loaded[3], /<strong class="countup">0<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span><small><span>전체 3 · 단말 1대<\/span><\/small>/);
 });

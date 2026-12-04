@@ -251,8 +251,10 @@ test('the page beside the rail is 52px narrower, so the console\'s layout widths
 
 test('the KPI cards share one row equally, however many there are', () => {
   // 12/3 수치 칸 개편: 앞에는 다섯 칸이 최소 212px씩(auto-fit) 한 줄에 들어가는지를 보았다. 이제 칸 수만큼 줄을 똑같이 나눈다.
+  // 12/4 수치 칸 개편: 칸은 늘 넷이라 줄을 넷으로 나눈다(--kpi-n 없음). 오른쪽 열이 600px보다 좁으면 두 줄 두 칸.
   const css = read('../src/style.css');
-  assert.match(css, /^\.kpis \{ display: grid; grid-template-columns: repeat\(var\(--kpi-n, 4\), minmax\(0, 1fr\)\); gap: 10px; \}$/m);
-  assert.ok(!css.includes('auto-fit, minmax(212px'));
-  assert.match(read('../src/pages/OverviewPage.jsx'), /<section className="kpis" aria-label="핵심 지표" style=\{\{'--kpi-n': items\.length\}\}>/);
+  assert.match(css, /^\.kpis \{ display: grid; grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); gap: 8px; \}$/m);
+  assert.match(css, /^@container dash-side \(width < 600px\) \{ \.kpis \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \} \}$/m);
+  assert.ok(!css.includes('auto-fit, minmax(212px') && !css.includes('--kpi-n'));
+  assert.match(read('../src/pages/OverviewPage.jsx'), /<section className="kpis" aria-label="핵심 지표">/);
 });

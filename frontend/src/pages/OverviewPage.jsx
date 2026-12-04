@@ -8,7 +8,9 @@ import Panel, {Load} from '../components/Panel';
 import PathMap from '../components/PathMap';
 import {useConsole, useData} from '../lib/console';
 import {REST_COLOR, typeSlices} from '../lib/consoleCharts';
-import {ACTIONS, ATTACKER_COLORS, VERDICT_COLORS, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
+import {ATTACKER_COLORS, num, pct, sidTerm, stamp, typeColor} from '../lib/format';
+import {kpiCells} from '../lib/kpiCells';
+import {useApi} from '../lib/useApi';
 
 
 // Loading ghosts (components/Panel Load): each panel's own structure with placeholder rows, laid out hidden while the
@@ -23,12 +25,6 @@ const rows = (count, row) => Array.from({length: count}, (_, i) => row(i));
 // 계층 번호는 비는 번호 없이: L1 방화벽, L2 Suricata, L3 Victim 웹(Snort 중지 뒤). 서버의 줄 id(l3_suricata·l4_web_error)는 그대로다.
 const LAYERS = [['L0', '공격 관련 이벤트'], ['L1', 'FW 통과 (포트포워딩)'], ['L2', 'Suricata 탐지 / Drop'], ['L3', 'Victim 웹 4xx·5xx (전체)']];
 const LAYERS_UNIT = '단위: 로그 건수 · 요청 1건에 경보 여러 개';
-// IPS 탐지 칸의 판정 구성: Drop 판정과 경보만은 늘 있고, '차단 룰(미차단)'은 0건이면 적지도 그리지도 않는다.
-// 보조 문구는 'Drop 판정 n · 경보만 n', 막대는 같은 순서·같은 비율(Drop 빨강, 경보만 회색).
-export const verdictParts = actions => ['Drop', 'wDrop', 'alert']
-  .map(id => ({id, label: ACTIONS[id][0], count: Number((actions || []).find(a => a.action === id)?.count || 0), color: VERDICT_COLORS[id]}))
-  .filter(part => part.id !== 'wDrop' || part.count > 0);
-export const verdictLine = parts => parts.map(part => `${part.label} ${num(part.count)}`).join(' · ');
 const FEED_GHOST = rows(FEED_ROWS, i => <div className="feed-row" key={i}><span className="feed-text"><span className="ellipsis">&nbsp;</span><span className="mono muted">&nbsp;</span></span></div>);
 const LAYERS_GHOST = LAYERS.map(([tag, label]) => <div className="layer-row" key={tag}><span className="mono muted">{tag}</span><span>{label}</span><b>0</b></div>);
 const TREND_GHOST = <div style={{height: TREND_HEIGHT}} />;
@@ -41,28 +37,29 @@ const QUALITY_GHOST = <div className="quality"><span>&nbsp;</span></div>;
 const ghostProfiles = attackers => (attackers?.length ? attackers : rows(2, i => ({id: i}))).map(a => (
   {id: a.id, name: a.name || '\u00a0', label: a.label || '', ip: '00.00.00.000', active: false, attack_events: {web: 0, ids: 0}, last_seen: null}));
 
-// 수치 칸(2026-12-03): 아이콘 없이 숫자, 이름, 보조 문구 한 줄. 직전 기간 대비 줄은 두지 않는다. IPS Drop 판정 칸은 IPS 탐지
-// 칸에 합쳤다. 공격 관련 이벤트·FW 차단·티켓 수치는 넣지 않는다. 수가 오기 전에도 칸은 올 때와 같은 줄을 갖는다(보이지 않게).
-// AI 의심 요청·단말 탐지 두 칸은 서버에 그 수를 내는 API가 생기면 KPI_ITEMS에 더한다(줄은 칸 수만큼 나뉜다).
-const VERDICT_TIP = ACTIONS.Drop[2];
-
-export function Kpis({state}) {
-  const d = state.data, cards = d?.cards;
-  const parts = verdictParts(d?.suricata_actions);
-  const items = [
-    {key: 'ids_detections', label: 'IPS 탐지', sub: cards && verdictLine(parts), usual: 'Drop 판정 888 · 경보만 88', bar: parts, tip: VERDICT_TIP},
-    {key: 'active_attacker_ips', label: '활성 공격자 IP', sub: '공격 관련 이벤트 출발지 · 선택 기간'},
-  ];
+/**
+ * 수치 칸(2026-12-04, lib/kpiCells): 가로 한 줄 네 칸 — 탐지, 차단, AI 의심 요청, 단말 탐지(MDR). 아이콘·막대 없이 숫자, 이름,
+ * 보조 문구 한 줄. 칸을 누르면 그 수를 자세히 보는 화면(탐지, 방화벽, 탐지 개선 후보의 판정 대기, 단말 탐지)으로 간다.
+ * 활성 공격자 IP 칸은 없앴다(공격자·출발지 박스에 있다). 오른쪽 열이 좁으면 두 줄 두 칸이 된다(style.css .kpis).
+ */
+export function Kpis({kpi, ai, mdr, excludeSystem = true, search = ''}) {
+  const cells = kpiCells({kpi, ai, mdr, excludeSystem, search});
   return (
-    <section className="kpis" aria-label="핵심 지표" style={{'--kpi-n': items.length}}>
-      {items.map(({key, label, sub, usual, bar, tip}) => (
-        <article className="kpi" key={key} title={[cards?.[key]?.basis, tip].filter(Boolean).join('\n') || undefined}>
-          <CountUp as="strong" value={state.error || !cards ? null : Number(cards[key].value || 0)} format={num} />
-          <span className="kpi-name">{label}</span>
-          {sub ? <small>{sub}</small> : <small className="kpi-hold" aria-hidden="true">{usual}</small>}
-          {bar && <span className="kpi-bar" aria-hidden="true">{cards && bar.map(part => part.count > 0 && <i key={part.id} style={{flexGrow: part.count, background: part.color}} />)}</span>}
-        </article>
-      ))}
+    <section className="kpis" aria-label="핵심 지표">
+      {cells.map(cell => {
+        const body = (
+          <>
+            <CountUp as="strong" className={cell.tone ? 'kpi-' + cell.tone : undefined} value={cell.value} format={num} />
+            <span className="kpi-name">{cell.label}</span>
+            {cell.sub
+              ? <small>{cell.sub.map((part, i) => <span key={i} className={part.tone ? 'kpi-' + part.tone : undefined}>{part.text}</span>)}</small>
+              : <small className="kpi-hold" aria-hidden="true">{cell.usual}</small>}
+          </>
+        );
+        return cell.href
+          ? <Link key={cell.key} className="kpi" to={cell.href} title={cell.tip}>{body}</Link>
+          : <article key={cell.key} className="kpi" title={cell.tip}>{body}</article>;
+      })}
     </section>
   );
 }
@@ -227,8 +224,12 @@ export function DataQuality({state}) {
  * 창이 좁으면(1431px 이하) 오른쪽 열이 맵 아래로 내려간다. 맨 위 수치 5칸 줄, 티켓 처리 현황, IPS 판정 분포는 없앴다.
  */
 export default function OverviewPage({onDetail}) {
-  const {filters, eventsHref, search} = useConsole();
-  const kpi = useData('/api/kpi');
+  const {auth, tick, query, filters, eventsHref, search} = useConsole();
+  // 탐지·차단 칸: 화면이 쓰던 집계 그대로(직전 기간 비교는 쓰지 않으므로 그 검색은 건너뛴다). AI·MDR 칸은 자기 API를 따로 읽고,
+  // 그 실패는 그 칸에만 남는다(화면 위 오류 줄·SIEM 상태에 넣지 않으므로 useData가 아니라 useApi).
+  const kpi = useData('/api/kpi', 'compare=false');
+  const ai = useApi(`/api/ml/kpi?${query}`, auth, tick);
+  const mdr = useApi(`/api/mdr/summary?${query}`, auth, tick);
   const funnel = useData('/api/funnel');
   const threats = useData('/api/threat-types');
   const attackers = useData('/api/attackers');
@@ -241,7 +242,7 @@ export default function OverviewPage({onDetail}) {
       <div className="dash-top">
         <Center funnel={funnel} feed={feed} />
         <div className="col dash-side">
-          <Kpis state={kpi} />
+          <Kpis kpi={kpi} ai={ai} mdr={mdr} excludeSystem={filters.excludeSystem} search={search} />
           <ThreatPanel threats={threats} eventsHref={eventsHref} />
           <SourcesPanel attackers={attackers} quality={quality} firewall={firewall} search={search} excludeSystem={filters.excludeSystem} />
         </div>

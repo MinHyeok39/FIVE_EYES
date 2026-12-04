@@ -76,9 +76,10 @@ test('1: first row is the path map and a side column; the side column holds the 
 
 test('1: gone from the dashboard are the row of five numbers, 티켓 처리 현황 and IPS 판정 분포; two pairs of panels are one each', () => {
   const page = dashboard();
-  for (const gone of ['티켓 처리 현황', 'IPS 판정 분포', '위협 추이', '유형별 분포', '<span class="kpi-name">공격 관련 이벤트</span>', 'FW 차단', 'IPS Drop 판정', 'class="three-col"', 'class="bottom-row"']) assert.ok(!page.includes(gone), gone);
+  // 12/4 수치 칸 개편: 칸은 넷이고 링크다. 차단 칸 툴팁에 'IPS Drop 판정'이라는 말이 있으므로 칸 이름으로만 본다.
+  for (const gone of ['티켓 처리 현황', 'IPS 판정 분포', '위협 추이', '유형별 분포', '<span class="kpi-name">공격 관련 이벤트</span>', 'FW 차단', 'kpi-name">IPS Drop 판정', 'class="three-col"', 'class="bottom-row"']) assert.ok(!page.includes(gone), gone);
   assert.equal(page.split('<article class="panel').length - 1, 4, '공격 경로 맵, 탐지 유형, 공격자·출발지, 실시간 로그');
-  assert.equal(page.split('<article class="kpi"').length - 1, 2);
+  assert.equal(page.split('class="kpi"').length - 1, 4);
 });
 
 test('1: 탐지 유형 has the trend on the left, the donut and the type list on the right, and no legend over the chart', () => {

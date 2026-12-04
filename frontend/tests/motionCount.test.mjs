@@ -193,7 +193,8 @@ test('Dashboard: the KPI numbers count; every other screen does not', () => {
   const uses = page.match(/<CountUp [^>]*\/>/g);
   assert.equal(uses.length, 1, 'the one in the KPI loop');
   for (const use of uses) assert.match(use, /format=\{num\}/);
-  assert.match(page, /<CountUp as="strong" value=\{state\.error \|\| !cards \? null : Number\(cards\[key\]\.value \|\| 0\)\} format=\{num\} \/>/);
+  // 12/4 수치 칸 개편: 칸의 값과 색은 lib/kpiCells가 정한다(값이 없거나 오류면 null → '—').
+  assert.match(page, /<CountUp as="strong" className=\{cell\.tone \? 'kpi-' \+ cell\.tone : undefined\} value=\{cell\.value\} format=\{num\} \/>/);
   const others = [...readdirSync(new URL('../src/pages/', import.meta.url)).map(f => `../src/pages/${f}`), ...readdirSync(new URL('../src/components/', import.meta.url)).map(f => `../src/components/${f}`)]
     .filter(f => f.endsWith('.jsx') && !f.endsWith('/OverviewPage.jsx') && !f.endsWith('/CountUp.jsx'));
   for (const file of others) assert.ok(!read(file).includes('CountUp'), file);

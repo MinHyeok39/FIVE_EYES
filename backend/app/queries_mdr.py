@@ -89,3 +89,24 @@ def decorate_mdr(row):
     if '_time' in row:
         out['_time'] = row['_time']
     return out
+
+
+# Dashboard 단말 탐지(MDR) 칸(2026-12-04): 선택 기간의 탐지 수를 등급별로, 단말 수와 함께 검색 1회로 센다.
+# 등급은 단말 탐지(MDR) 화면과 같은 기준: severity_name을 소문자로 읽은 critical·high·medium·low·informational.
+# 같은 탐지(detection_key)가 두 번 들어 있어도 한 번만 센다(key 없는 행은 그대로 센다).
+SUMMARY_LEVELS = ('critical', 'high', 'medium')
+
+
+def summary_query():
+    counts = ', '.join(f'count(eval(sev={_q(level)})) as {level}' for level in SUMMARY_LEVELS)
+    return (f'{BASE} | dedup detection_key keepempty=true | eval sev=lower(trim(severity_name)), host=lower(hostname)'
+            f' | stats count as total, dc(host) as hosts, {counts}')
+
+
+def summary_of(rows):
+    """검색 결과 한 행 → 칸 값. 결과가 없으면(빈 기간) 0."""
+    row = rows[0] if rows else {}
+    number = lambda key: int(float(row.get(key) or 0))
+    levels = {level: number(level) for level in SUMMARY_LEVELS}
+    tone = 'danger' if levels['critical'] or levels['high'] else 'warn' if levels['medium'] else ''
+    return dict(value=sum(levels.values()), total=number('total'), hosts=number('hosts'), levels=levels, tone=tone)

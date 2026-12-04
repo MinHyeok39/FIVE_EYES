@@ -81,7 +81,8 @@ KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
 AI_ORIGIN = 'ai_suspect'
 AI_UNPAIRED = 'suspect_unpaired'
 # E4: 판정 → 후보 목록. 정탐은 룰 후보(IPS 담당 전달용), 오탐·정상 행위는 재학습 정상 후보. 학습에 자동으로 쓰지 않는다.
-AI_CANDIDATE_VERDICTS = dict(rule=('true_positive',), normal=('false_positive', 'benign'))
+# pending(2026-12-04): 판정 전인 AI 미탐 의심 티켓. Dashboard AI 의심 요청 칸의 '판정 대기'가 여는 목록이다.
+AI_CANDIDATE_VERDICTS = dict(rule=('true_positive',), normal=('false_positive', 'benign'), pending=('pending',))
 AI_CANDIDATE_MAX = 1000
 _AI_SCORE_INSERT = (
     'INSERT INTO ticket_ai_scores (ticket_id, event_key, event_time, record_key, src, method, path, query, risk, band, label, threshold,'
@@ -813,6 +814,11 @@ class TicketStore:
         for row in rows:
             row['evidence'] = json.loads(row.pop('evidence_json'))
         return dict(rows=rows[:limit], has_more=len(rows) > limit)
+
+    def ai_pending_count(self):
+        """Dashboard AI 의심 요청 칸의 '판정 대기'(2026-12-04): 판정 전(pending)인 AI 미탐 의심 티켓 수. 기간과 무관하고 DB만 읽는다."""
+        with self._read() as conn:
+            return conn.execute("SELECT COUNT(*) FROM tickets WHERE origin=? AND verdict='pending'", (AI_ORIGIN,)).fetchone()[0]
 
     def escalations(self):
         """Open escalations and those closed in the last few days, oldest first in each group."""

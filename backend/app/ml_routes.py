@@ -19,6 +19,7 @@ from fastapi import Path as PathParam
 from . import queries_ml as q
 from . import ticket_labels as labels
 from .tickets import AI_CANDIDATE_MAX as AI_CANDIDATE_LIMIT, TicketError
+from .settings_rules import OTHER, RULES
 
 log = logging.getLogger('five_eyes')
 
@@ -130,8 +131,21 @@ def ticket_spans(detail, window):
     return spans[:q.MAX_SUMMARY_SOURCES]
 
 
-def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=time.time):
-    """search·cached·analyst는 main의 공용 함수. get_tickets는 티켓 저장소(없으면 503을 내는 함수)."""
+def attacker_sources(attacker_id):
+    """대시보드 공격자 필터 → (include, exclude) 주소 목록. 값은 [(주소, 끝 시각 또는 None)].
+    공격자 하나: 그 공격자의 지금 주소와 옛 주소(끝 시각까지)만. '기타': 모든 공격자의 주소를 뺀 나머지. 필터 없음: 둘 다 None.
+    값 검사는 main.make_filters가 이미 했다."""
+    own = lambda a: [(a.ip, None)] + [(ip, until) for ip, until, _ in a.past_ips]
+    if not attacker_id:
+        return None, None
+    if attacker_id == OTHER:
+        return None, [s for a in RULES.attackers for s in own(a)]
+    return own(RULES.attacker(attacker_id)), None
+
+
+def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=time.time, view_params=None):
+    """search·cached·analyst는 main의 공용 함수. get_tickets는 티켓 저장소(없으면 503을 내는 함수).
+    view_params(main의 기간·필터 의존성)를 주면 Dashboard 칸용 /api/ml/kpi도 둔다."""
     router = APIRouter()
 
     guarded, lookup = make_lookup(search, cached, now)
@@ -223,7 +237,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
                     excluded=len(left_out), threshold=cfg.threshold, checked_at=result['at'])
 
     @router.get('/api/ml/candidates')
-    def candidates(kind: Literal['rule', 'normal'], format: Literal['json', 'csv'] = 'json', actor: str = Depends(analyst)):
+    def candidates(kind: Literal['rule', 'normal', 'pending'], format: Literal['json', 'csv'] = 'json', actor: str = Depends(analyst)):
         """AI 후보 목록(E4). DB만 읽는다(Splunk 0회). 설정이 꺼져 있어도 저장된 후보는 읽힌다(F8)."""
         result = get_tickets().ai_candidates(kind)
         if format == 'json':
@@ -232,6 +246,34 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
         name = f"ai-candidates-{kind}-{datetime.now().strftime('%Y%m%d')}.csv"
         return Response(candidates_csv(result['rows']), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="{name}"', 'X-FE-Has-More': 'true' if result['has_more'] else 'false'})
+
+    if view_params is not None:
+        @router.get('/api/ml/kpi', dependencies=[Depends(analyst)])
+        async def ml_kpi(view=Depends(view_params)):
+            """Dashboard AI 의심 요청 칸(2026-12-04). value: 선택 기간·공격자 필터 기준, 서버에 도달한 웹 요청(채점 기록) 중
+            AI 위험도 문턱(38) 이상 건수. 검색 1회, 60초 캐시(다른 검색과 같음). pending: 판정 전 AI 미탐 의심 티켓 수(DB, 기간 무관).
+            저장소를 못 읽으면 pending만 비우고 pending_error에 까닭을 싣는다. 꺼져 있으면 404 ml_disabled(칸이 까닭을 보인다)."""
+            pending, pending_error = None, None
+            try:
+                pending = get_tickets().ai_pending_count()
+            except TicketError as error:
+                pending_error = error.detail
+            except Exception:  # noqa: BLE001 — 저장소 오류는 이 보조 값만 비운다
+                log.exception('AI pending count failed')
+                pending_error = '티켓 저장소를 읽지 못했습니다'
+            window = view.window
+            if is_demo():
+                return dict(mode='demo', earliest=window.earliest, latest=window.latest, value=None, pending=pending, pending_error=pending_error,
+                            note='DEMO 모드에서는 AI 기록을 조회하지 않습니다')
+            cfg = live_cfg()
+            include, exclude = attacker_sources(view.filters.attacker)
+            result = await cached(('ml-kpi', window.key, view.filters.attacker, cfg.model_sha256, int(cfg.threshold)),
+                                  lambda: guarded(q.kpi_query(cfg, include, exclude), window.earliest, window.latest))
+            rows = result['rows']
+            value = int(float(rows[0].get('count') or 0)) if rows else 0
+            return dict(mode='live', generated_at=int(now()), earliest=window.earliest, latest=window.latest, value=value,
+                        threshold=cfg.threshold, attacker=view.filters.attacker or None, pending=pending, pending_error=pending_error,
+                        checked_at=result['at'])
 
     return router
 

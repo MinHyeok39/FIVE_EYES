@@ -5,7 +5,7 @@ import Link from '../components/Link';
 import {apiDownload} from '../api';
 import {useConsole} from '../lib/console';
 import {useApi} from '../lib/useApi';
-import {CANDIDATE_KINDS, CANDIDATE_NOTE, IDS_COLUMN, cleanText, idsColumnTip} from '../lib/ml';
+import {CANDIDATE_KINDS, CANDIDATE_NOTE, IDS_COLUMN, PENDING_NOTE, candidateTab, cleanText, idsColumnTip} from '../lib/ml';
 import {num, stamp} from '../lib/format';
 import {AI_MENU} from '../lib/menu';
 
@@ -14,8 +14,8 @@ import {AI_MENU} from '../lib/menu';
 
 const IDS_TEXT = {none: '없음', found: '있음', pending: '확인 중', unknown: '확인 불가'};
 
-export function CandidateTable({rows}) {
-  if (!rows?.length) return <p className="muted">아직 후보가 없습니다.</p>;
+export function CandidateTable({rows, emptyText = '아직 후보가 없습니다.'}) {
+  if (!rows?.length) return <p className="muted">{emptyText}</p>;
   return (
     <div className="table-wrap">
       <table className="event-table">
@@ -41,7 +41,7 @@ export function CandidateTable({rows}) {
 
 export default function AiCandidatesPage() {
   const {auth, tick, rawSearch} = useConsole();
-  const [kind, setKind] = useState(() => (new URLSearchParams(rawSearch).get('kind') === 'normal' ? 'normal' : 'rule'));
+  const [kind, setKind] = useState(() => candidateTab(rawSearch));
   const [failure, setFailure] = useState('');
   // DB만 읽는다. 위쪽 필터(기간·출발지)는 후보 목록에 쓰지 않으므로 useData가 아니라 useApi.
   const view = useApi(`/api/ml/candidates?kind=${kind}&format=json`, auth, tick);
@@ -60,8 +60,9 @@ export default function AiCandidatesPage() {
         {Object.entries(CANDIDATE_KINDS).map(([k, label]) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)}>{label}</button>)}
         <button type="button" onClick={download} disabled={!rows.length}><Download size={14} /> CSV 내보내기</button>
       </div>
+      {kind === 'pending' && <p className="form-note">{PENDING_NOTE}</p>}
       {failure && <p className="error" role="alert">CSV를 내려받지 못했습니다: {failure}</p>}
-      {view.error ? <p className="error" role="alert">후보 목록을 읽지 못했습니다: {view.error}</p> : <CandidateTable rows={rows} />}
+      {view.error ? <p className="error" role="alert">후보 목록을 읽지 못했습니다: {view.error}</p> : <CandidateTable rows={rows} emptyText={kind === 'pending' ? '판정 대기 티켓이 없습니다.' : undefined} />}
       {view.data?.has_more && <p className="form-note">최근에 바뀐 티켓부터 {num(rows.length)}행만 보입니다(CSV도 같은 행).</p>}
     </Panel>
   );

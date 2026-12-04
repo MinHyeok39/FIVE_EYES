@@ -25,13 +25,15 @@ test('the menu item, the screen title and the path say 탐지 개선 후보; the
 });
 
 test('the tabs: 룰 후보 as before, the second one 오탐 모음 · 재학습 후보', () => {
-  assert.deepEqual(CANDIDATE_KINDS, {rule: '룰 후보', normal: '오탐 모음 · 재학습 후보'});
-  assert.deepEqual(Object.keys(CANDIDATE_KINDS), ['rule', 'normal'], 'the kinds the API knows, in the tabs\' order');
+  // 12/4 Dashboard 수치 칸: 셋째 탭 '판정 대기'가 생겼다(AI 의심 요청 칸의 '판정 대기'가 연다). 앞 두 탭은 그대로다.
+  assert.deepEqual(CANDIDATE_KINDS, {rule: '룰 후보', normal: '오탐 모음 · 재학습 후보', pending: '판정 대기'});
+  assert.deepEqual(Object.keys(CANDIDATE_KINDS), ['rule', 'normal', 'pending'], 'the kinds the API knows, in the tabs\' order');
 });
 
 test('why the first tab is not a waiting list: both tabs hold judged tickets only (the server\'s list rule)', () => {
   const store = read('../../backend/app/tickets.py');
-  assert.match(store, /^AI_CANDIDATE_VERDICTS = dict\(rule=\('true_positive',\), normal=\('false_positive', 'benign'\)\)$/m);
+  // 12/4: 판정 전 티켓은 셋째 탭(pending)에만 나온다. 앞 두 탭의 규칙은 그대로다.
+  assert.match(store, /^AI_CANDIDATE_VERDICTS = dict\(rule=\('true_positive',\), normal=\('false_positive', 'benign'\), pending=\('pending',\)\)$/m);
   assert.match(store, /WHERE t\.origin=\? AND t\.verdict IN \(\{marks\}\) ORDER BY t\.updated_at DESC/);
   assert.equal(CANDIDATE_NOTE, 'AI 미탐 의심 티켓 중 사람이 판정한 것에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.');
 });
@@ -66,7 +68,8 @@ test('the earlier names are on no screen any more (comments apart)', () => {
     readFileSync(url, 'utf8').split('\n').forEach((line, i) => {
       const code = line.replace(/\/\/.*$/, '').replace(/\{\/\*.*?\*\/\}/g, '');
       if (/^\s*(\*|\/\*)/.test(code)) return;
-      if (/AI 후보|의심 요청|재학습 정상 후보/.test(code)) left.push(`${url.pathname.split('/src/')[1]}:${i + 1}`);
+      // 12/4: 'AI 의심 요청'은 Dashboard 수치 칸 이름(팀장 지정)이고, 옛 메뉴 이름 '의심 요청'(→ 탐지 개선 후보)과는 다른 것이다.
+      if (/AI 후보|(?<!AI )의심 요청|재학습 정상 후보/.test(code)) left.push(`${url.pathname.split('/src/')[1]}:${i + 1}`);
     });
   }
   assert.deepEqual(left, []);

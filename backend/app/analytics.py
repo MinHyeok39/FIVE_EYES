@@ -138,6 +138,9 @@ def kpi(current, previous, f, estimates):
     cards['fw_block']['victim_targeted'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and str(r.get('to_victim')) == '1')
     # Part of the blocks, not more blocks: the same rows the firewall screen counts (firewall() reply_blocks).
     cards['fw_block']['reply_blocks'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and is_reply_block(r))
+    # Dashboard 차단 칸(2026-12-04): blocks recorded from an attacker or external source. now_rows are already filtered the way
+    # the firewall screen's Top 차단 출발지 is (exclude_system = 잡음 제외, attacker, iface, src), so the noise rule is the same.
+    cards['fw_block']['attack_sources'] = total(r for r in now_rows if r.get('index') == 'fiveeyes_fw' and r.get('n_action') == 'block' and is_attacker_source(r))
     events_now, events_before = total(now_rows), None if old_rows is None else total(old_rows)
     suricata = Counter()
     for row in now_rows:

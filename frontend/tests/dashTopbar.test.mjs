@@ -1,4 +1,4 @@
-// Dashboard 상단 바·SIEM 연결 상태(2026-12-04). 수치 네 칸의 시험은 뒤 커밋에서 이 파일에 더한다.
+// Dashboard 상단 바·SIEM 연결 상태·수치 네 칸(2026-12-04).
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
@@ -6,6 +6,8 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createServer} from 'vite';
 import {DETAIL_KEYS, MENU_RESET, detailCount, filterParams, parseFilters} from '../src/lib/filters.js';
+import {DETECT_TIP, KPI_LABELS, MDR_TIP, aiCell, blockCell, detectCell, kpiCells, mdrCell} from '../src/lib/kpiCells.js';
+import {CANDIDATE_KINDS, PENDING_NOTE, candidateTab} from '../src/lib/ml.js';
 import {SIEM_LINE, SIEM_LOST, connectionStatus, healthStatus, siemTip} from '../src/lib/status.js';
 import {dismissHandlers} from '../src/lib/useDismiss.js';
 
@@ -160,4 +162,71 @@ test('2: the line sits just above the pin on the sidebar: words when open, the d
   // every console screen has it, the ticket screens too
   const layout = pathname => html(createElement(ConsoleLayout, {auth: 'x', username: 'analyst', pathname, search: '', onLogout: () => {}}));
   for (const path of ['/console', '/console/tickets', '/console/mdr', '/console/escalations']) assert.match(layout(path), /<p class="nav-siem " title="SIEM 확인 중">/, path);
+});
+
+// ── 3. 수치 네 칸 ──────────────────────────────────────────────────────────────────────────────────────────────────
+const ok = data => ({data, error: '', loading: false});
+const KPI = {cards: {ids_detections: {value: 120}, fw_block: {value: 50, attack_sources: 30}},
+             suricata_actions: [{action: 'Drop', count: 80}, {action: 'wDrop', count: 4}, {action: 'alert', count: 36}]};
+const AI = {mode: 'live', value: 12, threshold: 38, pending: 2, pending_error: null};
+const MDR = {mode: 'live', value: 4, total: 9, hosts: 2, levels: {critical: 0, high: 0, medium: 4}, tone: 'warn'};
+
+test('3: four cells in order, each number with its name and one line; colour only where something needs doing', () => {
+  const [detect, block, ai, mdr] = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d'});
+  assert.deepEqual([detect, block, ai, mdr].map(c => c.label), ['탐지', '차단', 'AI 의심 요청', '단말 탐지(MDR)']);
+  assert.deepEqual(Object.values(KPI_LABELS), ['탐지', '차단', 'AI 의심 요청', '단말 탐지(MDR)']);
+  assert.deepEqual([detect.value, detect.tone, detect.sub], [120, '', [{text: 'IPS · 미차단 '}, {text: '36', tone: 'warn'}]]);
+  assert.equal(detect.tip, DETECT_TIP);
+  assert.equal(detectCell(ok({...KPI, suricata_actions: [{action: 'Drop', count: 3}]}), '').sub[1].tone, '', 'no 경보만, no colour');
+  assert.deepEqual([block.value, block.tone, block.sub], [110, '', [{text: 'Drop 80 · FW 30'}]], 'Drop + FW, the would-drop rule is not a block');
+  assert.equal(block.tip, 'IPS Drop 판정 + 방화벽 차단(공격 출발지, 잡음 제외)');
+  assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(공격 출발지, 잡음 포함)');
+  assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '판정 대기 '}, {text: '2', tone: 'warn'}]]);
+  assert.equal(aiCell(ok({...AI, pending: 0}), '').sub[1].tone, '');
+  assert.deepEqual([mdr.value, mdr.tone, mdr.sub], [4, 'warn', [{text: '전체 9 · 단말 2대'}]]);
+  assert.equal(mdrCell(ok({...MDR, tone: 'danger'}), '').tone, 'danger');
+  assert.ok(mdr.tip.startsWith(MDR_TIP) && mdr.tip.endsWith('Critical 0 · High 0 · Medium 4'));
+  assert.match(MDR_TIP, /공격자 필터는 적용하지 않음/);
+});
+
+test('3: each cell opens its own screen with the dashboard\'s filters; the AI cell opens 판정 대기', () => {
+  const cells = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d&attacker=a1'});
+  assert.deepEqual(cells.map(c => c.href), ['/console/detections?range=7d&attacker=a1', '/console/firewall?range=7d&attacker=a1',
+    '/console/ai-candidates?range=7d&attacker=a1&kind=pending', '/console/mdr?range=7d&attacker=a1']);
+  assert.equal(candidateTab('?range=7d&kind=pending'), 'pending');
+  assert.equal(candidateTab('?kind=normal'), 'normal');
+  for (const odd of ['', '?kind=waiting', '?kind=constructor']) assert.equal(candidateTab(odd), 'rule', odd);
+  assert.equal(CANDIDATE_KINDS.pending, '판정 대기');
+  const page = html(createElement(ConsoleContext.Provider, {value: {auth: 'x', tick: 0, rawSearch: '?kind=pending'}}, createElement(AiCandidatesPage)));
+  assert.match(page, /<button type="button" aria-pressed="true">판정 대기<\/button>/);
+  assert.ok(page.includes(`<p class="form-note">${PENDING_NOTE}</p>`));
+});
+
+test('3: a cell that cannot get its value shows — and why, and the others are untouched', () => {
+  const failed = {data: null, error: 'Splunk TLS/network/response failure', loading: false};
+  const cells = kpiCells({kpi: ok(KPI), ai: failed, mdr: ok(MDR), excludeSystem: true, search: ''});
+  assert.deepEqual(cells.map(c => c.value), [120, 110, null, 4]);
+  assert.equal(cells[2].tip, '값을 가져오지 못했습니다: Splunk TLS/network/response failure');
+  assert.equal(cells[2].sub, null);
+  assert.equal(cells[2].href, null, 'nothing to open when the AI list is off or unreachable');
+  const kpiDown = kpiCells({kpi: failed, ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: ''});
+  assert.deepEqual(kpiDown.map(c => c.value), [null, null, 12, 4]);
+  const store = aiCell(ok({...AI, pending: null, pending_error: '티켓 저장소를 읽지 못했습니다'}), '');
+  assert.equal(store.value, 12);
+  assert.deepEqual(store.sub, [{text: '판정 대기 '}, {text: '—', tone: ''}]);
+  assert.match(store.tip, /판정 대기를 읽지 못했습니다: 티켓 저장소를 읽지 못했습니다/);
+  const demo = mdrCell(ok({mode: 'demo', value: null, note: 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다'}), '');
+  assert.deepEqual([demo.value, demo.tip], [null, 'DEMO 모드에서는 단말 탐지를 조회하지 않습니다']);
+  const markup = html(createElement(Overview.Kpis, {kpi: ok(KPI), ai: failed, mdr: ok(MDR)}));
+  assert.match(markup, /<article class="kpi" title="값을 가져오지 못했습니다: Splunk TLS\/network\/response failure"><strong class="countup">—<\/strong><span class="kpi-name">AI 의심 요청<\/span><small class="kpi-hold" aria-hidden="true">판정 대기 8<\/small><\/article>/);
+  assert.match(markup, /<a href="\/console\/mdr" class="kpi" title="[^"]*"><strong class="countup kpi-warn">4<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span>/);
+});
+
+test('3: the cells read what the screen already searched, plus one AI and one MDR search, failing apart from the screen', () => {
+  const page = read('../src/pages/OverviewPage.jsx');
+  assert.match(page, /const kpi = useData\('\/api\/kpi', 'compare=false'\);/);
+  assert.match(page, /const ai = useApi\(`\/api\/ml\/kpi\?\$\{query\}`, auth, tick\);/);
+  assert.match(page, /const mdr = useApi\(`\/api\/mdr\/summary\?\$\{query\}`, auth, tick\);/);
+  assert.ok(!page.includes('active_attacker_ips') && !page.includes('활성 공격자 IP</'), 'the 활성 공격자 IP cell is gone (it is in 공격자·출발지)');
+  assert.ok(!/<svg|lucide/.test(page.slice(page.indexOf('export function Kpis'), page.indexOf('// 공격자 현황'))), 'no icons in the cells');
 });

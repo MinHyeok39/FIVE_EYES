@@ -456,6 +456,16 @@ async def mdr_detections(range: str = Query('24h', max_length=8), host: str = Qu
     return {'mode': 'live', 'rows': page, 'has_more': len(rows) > offset + limit, 'offset': offset, 'generated_at': now,
             'window_note': '최근 ' + range + ' · 집계는 선택 기간 기준'}
 
+@app.get('/api/mdr/summary', dependencies=[Depends(analyst)])
+async def mdr_summary(view: View = Depends(view_params)):
+    """Dashboard 단말 탐지(MDR) 칸(2026-12-04): the Dashboard's period (1h·24h·7d or its own range), searched once and kept
+    for 60 s like the other searches. The attacker and the other filters are network fields and do not apply here."""
+    if settings.demo_mode:
+        return envelope(view, value=None, total=None, hosts=None, levels={}, tone='', note='DEMO 모드에서는 단말 탐지를 조회하지 않습니다')
+    rows = await cached(('mdr-summary', view.window.key),
+                        lambda: search(queries_mdr.summary_query(), view.window.earliest, view.window.latest))
+    return envelope(view, **queries_mdr.summary_of(rows))
+
 @app.get('/api/mdr/detections/{detection_key}', dependencies=[Depends(analyst)])
 async def mdr_detection_detail(detection_key: str, range: str = Query('14d', max_length=8)):
     """단건 상세. detection_key 64-hex. 응답은 허용 필드만."""
@@ -571,12 +581,14 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
             'window_note':'최신 5,000건까지 탐색 가능. 집계는 전체 선택 기간 기준.'}
 
 @app.get('/api/kpi', dependencies=[Depends(analyst)])
-async def kpi(view: View = Depends(view_params)):
+async def kpi(view: View = Depends(view_params), compare: bool = True):
     dport = view.filters.dport
     previous = previous_window(view.window)
     # A previous period past the lookback limit would be clipped by Splunk and look quiet. The current values are still
     # good, so only the comparison is given up: delta_pct=None shows as 비교 불가, like a previous period under 10 events.
-    comparable = previous.earliest >= int(time.time()) - SPLUNK_MAX_LOOKBACK_SECONDS + COMPARE_MARGIN_SECONDS
+    # compare=false (the Dashboard's number cells, 2026-12-04, which show no change against the previous period) skips that
+    # search altogether: one cube search less on every 60 s refresh. The intro still asks with the comparison.
+    comparable = compare and previous.earliest >= int(time.time()) - SPLUNK_MAX_LOOKBACK_SECONDS + COMPARE_MARGIN_SECONDS
     async def previous_rows():
         return await cube_data('cube', previous, dport) if comparable else None
     current, before, estimates = await asyncio.gather(cube_data('cube', view.window, dport), previous_rows(), estimates_for(view.window))
@@ -731,7 +743,8 @@ app.include_router(create_router(analyst, verified_events, verify_mdr, parse_tim
 app.include_router(daily_routes.create_router(analyst, report_rows, lambda: settings.demo_mode, lambda: settings.escalation_wait_minutes,
                                               APP_VERSION, SPLUNK_MAX_LOOKBACK_SECONDS - COMPARE_MARGIN_SECONDS))
 # AI 웹 위험도(실시간 연동 2단계) 전용 경로 /api/ml/*. 공용 search()/cached()만 재사용하고 rules.yaml ml.enabled로 끈다.
-app.include_router(ml_routes.create_router(analyst, search, cached, lambda: RULES.ml, lambda: settings.demo_mode, _tickets_or_503))
+app.include_router(ml_routes.create_router(analyst, search, cached, lambda: RULES.ml, lambda: settings.demo_mode, _tickets_or_503,
+                                          view_params=view_params))
 
 DIST = Path(settings.frontend_dist) if settings.frontend_dist else Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if DIST.exists():
