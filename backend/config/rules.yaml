@@ -166,7 +166,9 @@ threat_types:
   - { name: SQL Injection, patterns: ["SQLi", "SQL Injection", "information_schema", "\\bunion\\b"], default_severity: High }
   - { name: XSS, patterns: ["XSS", "Cross Site Scripting", "script tag"], default_severity: High }
   # 2026-12-02: requests for a server's own sensitive files (.htaccess, phpinfo) are counted here too; until then 미분류.
-  - { name: Path Traversal / 민감 파일, patterns: ["Directory Traversal", "/etc/", "Sensitive File", "\\bLFI\\b", "\\.\\./", "\\.htaccess access", "phpinfo access"], default_severity: High }
+  # 2026-12-04: SID 2101877 "GPL WEB_SERVER printenv access" (a CGI that prints the server's environment, like phpinfo) is counted
+  # here too; until then 미분류. "printenv access" is in no other signature name of the last 7 days (window ending 2026-12-04 14:48 KST).
+  - { name: Path Traversal / 민감 파일, patterns: ["Directory Traversal", "/etc/", "Sensitive File", "\\bLFI\\b", "\\.\\./", "\\.htaccess access", "phpinfo access", "printenv access"], default_severity: High }
   # 2026-12-03: the lab's SSH pre-alert rules (SIDs 1000890·1000891·1000892, "CUSTOM PRE-ALERT SSH ...") are counted here; until then 미분류.
   - { name: Brute Force, patterns: ["Brute Force", "\\bLogin\\b", "PRE-ALERT SSH"], default_severity: High }
   - { name: RFI / Command Injection, patterns: ["\\bRFI\\b", "PHP Injection", "cmd=", "Command Injection", "Webshell"], default_severity: High }
@@ -174,7 +176,9 @@ threat_types:
   # Until then they were counted as 미분류. No earlier pattern matches their names, so no other type's count changes.
   - { name: SSRF, patterns: ["\\bSSRF\\b", "Server.Side Request Forgery"], default_severity: High }
   - { name: SSTI, patterns: ["\\bSSTI\\b", "Template Injection"], default_severity: High }
-  - { name: Scan / Recon, patterns: ["\\bSCAN", "URL Enumeration", "many 404"], default_severity: Medium }
+  # 2026-12-04: SID 2101145 "GPL WEB_SERVER /~root access" (probing for a user's home directory) is counted here; until then 미분류.
+  # "/~root access" is in no other signature name of the last 7 days (window ending 2026-12-04 14:48 KST). 2101201 "403 Forbidden" stays 미분류.
+  - { name: Scan / Recon, patterns: ["\\bSCAN", "URL Enumeration", "many 404", "/~root access"], default_severity: Medium }
 
 # Four colours shared by the path map and the World arcs. Every threat type belongs to exactly one group.
 threat_groups:
