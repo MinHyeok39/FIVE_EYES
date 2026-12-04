@@ -322,8 +322,9 @@ PARSED_TABLE = ' n_src n_dst n_sport n_dport n_proto n_iface n_action attacker_i
 ATTACK_RELATED = (' | where index="fiveeyes_ids" OR ((src_class="attacker" OR src_class="external") AND candidate=0 AND isnotnull(n_src)'
                   ' AND (index="fiveeyes_web" OR (index="fiveeyes_fw" AND to_victim=1 AND fw_direction="in")))')
 
-def event_query(source, term, limit, offset, filters=None, parsed=False, attack_only=False, keep_snort=False):
-    base = BASE if source == 'all' else 'search ' + INDEX_TERMS[source]
+def event_query(source, term, limit, offset, filters=None, parsed=False, attack_only=False, keep_snort=False, base=None):
+    # base: a search head that already chose the rows (the event list's AI condition, queries_ml.suspect_web_base).
+    base = base or (BASE if source == 'all' else 'search ' + INDEX_TERMS[source])
     # Literal match: split() takes a plain delimiter, so a JSON-quoted term cannot add SPL commands, wildcards or regex.
     # Splunk has no strpos(); it evaluates to null and silently matches nothing.
     if term:

@@ -190,6 +190,12 @@ export function withAiRules(rules, ticket) {
 
 // E4: 판정에 따라 이 티켓이 올라가는 후보 목록(없으면 '').
 export const AI_CANDIDATES_PATH = '/console/ai-candidates';
+
+// 이벤트 탐색의 AI 위험도 조건(2026-12-04, 주소 ?ai=suspect): Dashboard AI 의심 요청 칸과 같은 기준(서버에 도달한 웹 요청 중
+// 현재 모델로 채점된 문턱 이상 기록, 선택 기간·공격자 필터)의 웹 요청만 보인다. 거르는 일은 서버(queries_ml.suspect_web_base)가 한다.
+export const AI_SUSPECT = 'suspect';
+export const aiSuspectLabel = meta => `AI 위험도 ${m(meta).threshold}점 이상`;
+export const aiSuspectTip = meta => `서버에 도달한 웹 요청 중 AI 위험도 ${m(meta).threshold}점 이상만 · 선택 기간·공격자 필터 기준\nDashboard AI 의심 요청 칸과 같은 기준 · 켜면 소스는 Apache 웹 하나`;
 export function candidateKind(ticket) {
   if (ticket?.origin !== 'ai_suspect') return '';
   if (ticket.verdict === 'true_positive') return 'rule';

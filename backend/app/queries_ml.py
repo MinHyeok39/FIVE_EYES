@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import dataclass
 from urllib.parse import unquote
 
-from .queries import EXTRACT, FW_FIELDS, NORMALIZE
+from .queries import EXTRACT, FW_FIELDS, INDEX_TERMS, NORMALIZE
 from .tickets import KEY_PATTERN, epoch_to_kst
 
 ML_INDEX = 'fiveeyes_ml'
@@ -405,6 +405,31 @@ def kpi_query(cfg, include=None, exclude=None):
     if exclude:
         spl += f' | where NOT ({source_condition(exclude)})'
     return spl + ' | stats count, dc(src) as sources'
+
+
+def suspect_condition(cfg, include=None, exclude=None):
+    """AI 의심 요청 칸(kpi_query)과 같은 기록 조건을 where 식 하나로: risk>=문턱, 공격자 include(그 주소만)·exclude(그 주소를 뺀 나머지)."""
+    cond = f'risk>={int(cfg.threshold)}'
+    if include is not None:
+        cond += f' AND ({source_condition(include)})'
+    if exclude:
+        cond += f' AND NOT ({source_condition(exclude)})'
+    return cond
+
+
+def suspect_web_base(cfg, include=None, exclude=None):
+    """이벤트 탐색의 'AI 위험도 문턱 이상' 조건(2026-12-04): 웹 요청 중 AI 의심 요청 칸이 세는 기록(현재 모델로 채점,
+    risk>=문턱, 같은 공격자 조건)이 있는 것만 남기는 검색 머리. event_query의 base로 쓴다.
+
+    웹 이벤트와 그 기록을 한 검색으로 읽고 키로 잇는다(하위 검색이 아니라 결과 수 한도가 따로 없다). 웹 행의 키는
+    tickets.make_event_key와 같은 규칙(v1.<index>.<초>.<sha256(_raw)>)이고, 기록의 event_key는 채점기가 같은 규칙으로 쓴 것이다.
+    기록의 _time은 그 웹 요청의 시각이라 둘은 같은 기간에 든다. 남는 행은 웹 원문 그대로이고 기록 행은 남지 않는다."""
+    web = INDEX_TERMS[WEB_INDEX]
+    return (f'search {web} OR (index={ML_INDEX} sourcetype={_q(ML_SOURCETYPE)} {_model_terms(cfg)})'
+            f' | eval ai_key=if(index={_q(WEB_INDEX)},"v1.{WEB_INDEX}.".floor(_time).".".sha256(_raw),event_key)'
+            f' | where index={_q(WEB_INDEX)} OR ({suspect_condition(cfg, include, exclude)})'
+            f' | eventstats count(eval(index={_q(ML_INDEX)})) as ai_hits by ai_key'
+            f' | where index={_q(WEB_INDEX)} AND ai_hits>0 | fields - ai_key ai_hits')
 
 
 def summary_range(spans):

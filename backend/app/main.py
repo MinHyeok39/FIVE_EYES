@@ -10,7 +10,7 @@ import sys
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -30,7 +30,7 @@ from .queries import (CUBES, FEED_LIMIT, INDEXES, NAT_ROW_LIMIT, Filters, cube_q
                       nat_rows_query, overview_queries, web_excluded_query, world_query)
 from .settings_rules import KST, OTHER, RULES
 from .ticket_routes import create_router
-from . import queries_mdr
+from . import queries_mdr, queries_ml
 from . import ml_routes
 from .tickets import TicketDbError, TicketError, TicketStore, make_event_key, mdr_reconcile, parse_event_key, snapshot_mdr_detection
 
@@ -548,19 +548,40 @@ async def overview(range: Range = '24h'):
     cache[range] = (time.monotonic(), data)
     return data
 
+def ml_config():
+    """rules.yaml ml(시험에서 바꿔 끼운다)."""
+    return RULES.ml
+
 @app.get('/api/events', dependencies=[Depends(analyst)])
 async def events(range: Range = '24h', source: Source = 'all', q: str = Query('', max_length=200),
                  limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=4900),
                  earliest: str | None = Query(None, max_length=40), latest: str | None = Query(None, max_length=40),
                  view: Literal['raw', 'parsed'] = 'raw', focus: Literal['', 'attack'] = '', exclude_system: bool = False, attacker: str = Query('', max_length=40),
                  iface: str = Query('', max_length=8), engine: str = Query('', max_length=16), action: str = Query('', max_length=16),
-                 type: str = Query('', max_length=60), src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535)):
+                 type: str = Query('', max_length=60), src: str = Query('', max_length=45), dport: int = Query(0, ge=0, le=65535),
+                 ai: Literal['', 'suspect'] = ''):
     now = int(time.time())
     window = make_window(range, earliest, latest)
     # The event list leaves Snort out by default like every dashboard count; the lines stay in Splunk as they are.
     filters = make_filters(attacker, iface, engine, action, type, src, dport, exclude_system, exclude_snort=True)
     attack_only = focus == 'attack'
     parsed = view == 'parsed' or attack_only or filters.active()
+    ai_base = None
+    if ai:
+        # AI 위험도 문턱 이상(2026-12-04): Dashboard AI 의심 요청 칸과 같은 기준(현재 모델로 채점된 웹 요청, risk>=문턱, 선택 기간,
+        # 공격자 필터)의 웹 요청만. 공격자 필터는 칸과 같은 규칙(ml_routes.attacker_sources)으로 기록 쪽에서 걸고 행 쪽에서는 다시 걸지
+        # 않는다. 나머지 필터·검색어·쪽 나누기·한도는 그대로다.
+        if source not in ('all', 'fiveeyes_web'):
+            raise HTTPException(422, 'AI 위험도 조건은 Apache 웹 요청에만 씁니다')
+        if settings.demo_mode:
+            return {'mode': 'demo', 'rows': [], 'has_more': False, 'offset': offset, 'generated_at': now,
+                    'window_note': 'DEMO 모드에서는 AI 기록을 조회하지 않습니다'}
+        cfg = ml_config()
+        if not cfg.enabled:
+            raise TicketError(404, 'AI 위험도 표시가 꺼져 있습니다', 'ml_disabled')
+        source, parsed = 'fiveeyes_web', True
+        ai_base = queries_ml.suspect_web_base(cfg, *ml_routes.attacker_sources(filters.attacker))
+        filters = replace(filters, attacker='')
     if settings.demo_mode:
         from .demo import demo_events, demo_parsed_events
         if parsed:
@@ -570,7 +591,7 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
             rows = [r for r in rows if (source == 'all' or r['index'] == source) and q.lower() in r['_raw'].lower() and not analytics.is_left_out_engine(r, filters)]
         selected = rows[offset:offset+limit+1]
     else:
-        selected = await search(event_query(source, q, limit, offset, filters, parsed, attack_only), window.earliest, window.latest)
+        selected = await search(event_query(source, q, limit, offset, filters, parsed, attack_only, base=ai_base), window.earliest, window.latest)
     page = selected[:limit]
     if parsed:
         estimates = await estimates_for(window)

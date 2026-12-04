@@ -211,10 +211,11 @@ test('3: four cells in order, each number with its name and one line; colour onl
   assert.equal(mdr.label, '단말 탐지(MDR)');
 });
 
-test('3: each cell opens its own screen with the dashboard\'s filters; the AI cell opens 판정 대기', () => {
+test('3: each cell opens its own screen with the dashboard\'s filters; the AI cell opens the event list with its AI condition', () => {
   const cells = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d&attacker=a1'});
+  // 12/4 넷째 지시(권고 A): AI 칸은 '판정 대기' 탭이 아니라 같은 기준의 웹 요청 목록(이벤트 탐색 ?ai=suspect)을 연다. 판정 대기 탭은 그대로 있다.
   assert.deepEqual(cells.map(c => c.href), ['/console/detections?range=7d&attacker=a1', '/console/firewall?range=7d&attacker=a1',
-    '/console/mdr?range=7d&attacker=a1', '/console/ai-candidates?range=7d&attacker=a1&kind=pending']);
+    '/console/mdr?range=7d&attacker=a1', '/console/events?range=7d&attacker=a1&source=fiveeyes_web&ai=suspect']);
   assert.equal(candidateTab('?range=7d&kind=pending'), 'pending');
   assert.equal(candidateTab('?kind=normal'), 'normal');
   for (const odd of ['', '?kind=waiting', '?kind=constructor']) assert.equal(candidateTab(odd), 'rule', odd);

@@ -14,7 +14,7 @@ import {connectionStatus, healthStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
 import {sidTerm} from '../lib/format';
 import {AI_MENU, MENU, menuKey, screenNote} from '../lib/menu';
-import {AI_CANDIDATES_PATH} from '../lib/ml';
+import {AI_CANDIDATES_PATH, AI_SUSPECT} from '../lib/ml';
 import {ML_META_PATH, liveMeta} from '../lib/useMl';
 import {navigate} from '../lib/router';
 import {useApi} from '../lib/useApi';
@@ -56,7 +56,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const eventParams = useMemo(() => {
     const p = new URLSearchParams(search);
     return {source: p.get('source') || 'all', q: p.get('q') || '', offset: Math.max(0, Number(p.get('offset')) || 0),
-            ...Object.fromEntries(ALERT_RANGE_KEYS.map(k => [k, p.get(k) || '']))};
+            ai: p.get('ai') === AI_SUSPECT ? AI_SUSPECT : '', ...Object.fromEntries(ALERT_RANGE_KEYS.map(k => [k, p.get(k) || '']))};
   }, [search]);
   const [ticketTick, setTicketTick] = useState(0);
   const options = useApi('/api/filters', auth);
@@ -92,7 +92,7 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
     navigate(withQuery(path, p));
   };
   const onEvents = pathname === EVENTS_PATH;
-  const changeFilters = patch => go(pathname, {...filters, ...patch}, onEvents ? {source: eventParams.source, q: eventParams.q, ...Object.fromEntries(ALERT_RANGE_KEYS.map(k => [k, eventParams[k]]))} : {});
+  const changeFilters = patch => go(pathname, {...filters, ...patch}, onEvents ? {source: eventParams.source, q: eventParams.q, ai: eventParams.ai, ...Object.fromEntries(ALERT_RANGE_KEYS.map(k => [k, eventParams[k]]))} : {});
   const changeEventParams = patch => go(pathname, filters, {...eventParams, ...patch});
   const eventsHref = (patch = {}, extra = {}) => {
     const p = filterParams({...filters, ...patch});

@@ -179,6 +179,8 @@ a.kpi:hover { border-color: var(--text-2); }
 .searchbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; padding: 6px 10px; border: 1px solid var(--sep); border-radius: var(--radius); }
 .searchbar > svg { color: var(--text-3); }
 .searchbar input { flex: 1; min-width: 160px; border: 0; }
+/* 2026-12-04: the AI 위험도 checkbox sits in the search bar; it keeps the box size of every other .check-field. */
+.searchbar .ai-scope-field input { flex: none; width: 15px; min-width: 0; }
 .table-wrap { position: relative; overflow: auto; scrollbar-width: thin; scrollbar-color: #475569 transparent; }
 table { width: 100%; border-collapse: collapse; font-size: var(--fs-12); text-align: left; white-space: nowrap; }
 th { padding: 8px 10px; color: var(--text-3); font-size: var(--fs-12); font-weight: 500; }
