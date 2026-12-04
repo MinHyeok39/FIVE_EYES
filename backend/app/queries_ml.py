@@ -299,11 +299,10 @@ def pair_targets(records, now, cfg, pairing):
     return targets, early
 
 
-def limit_windows(pairing, targets, limit=MAX_PAIR_CLAUSES):
-    """절 상한(50)을 넘으면 최근 창만 남긴다. 남은 창 목록과 창에 들지 못한 키 집합.
-    limit: 남길 창 수(Dashboard 칸은 검색 B를 50절씩 나눠 여러 번 하므로 더 크게 준다)."""
+def limit_windows(pairing, targets):
+    """절 상한(50)을 넘으면 최근 창만 남긴다. 남은 창 목록과 창에 들지 못한 키 집합."""
     windows = pairing.windows(list(targets.values()))
-    kept = windows[:limit]
+    kept = windows[:MAX_PAIR_CLAUSES]
     covered = set()
     for key, (src, t) in targets.items():
         if any(src == s and a <= t - pairing.window and t + pairing.window + 1 <= b for s, a, b in kept):
@@ -435,10 +434,10 @@ def suspect_web_base(cfg, include=None, exclude=None):
 
 # ---- Dashboard AI 의심 요청 칸의 '미탐 의심' 수(2026-12-04) ----------------------------------------------------------
 # 칸이 세는 기록(kpi_query와 같은 조건) 하나하나를 이벤트 탐색 '유형' 칸과 같은 절차로 판정한다: normalize_record → plan_lookup
-# → pair_targets → 검색 B(SourcePairing.query, 50절씩) → assemble → label. 새 기준을 만들지 않는다. 'suspect_unpaired'
+# → pair_targets → 검색 B(SourcePairing.query, 창은 출발지마다 하나: source_spans) → assemble → label. 새 기준을 만들지 않는다. 'suspect_unpaired'
 # (미탐 의심(경보 없는 출발지))만 센다. 확인 시각 전(suspect_pending)·검색 B 실패나 상한 밖(suspect_unknown)은 세지 않는다.
 KPI_ROWS_LIMIT = 5000         # 기록이 이보다 많으면 판정하지 않는다(수는 '—')
-KPI_PAIR_SEARCHES = 4         # 검색 B를 50절씩 최대 4번(창 200개). 넘는 창의 기록은 '확인 불가'
+KPI_PAIR_SEARCHES = 4         # 검색 B를 50절씩 최대 4번(출발지 200개, source_spans). 넘는 출발지의 기록은 '확인 불가'
 KPI_RECORD_FIELDS = ('event_key', 'event_time', 'scored_at', 'src', 'schema', 'status', 'risk', 'band', 'threshold', 'model_sha256')
 
 
@@ -458,6 +457,19 @@ def kpi_parsed(records):
         except ValueError:
             continue
     return parsed
+
+
+def source_spans(pairing, targets, limit=MAX_PAIR_CLAUSES * KPI_PAIR_SEARCHES):
+    """칸용 검색 B 창: 출발지마다 [가장 이른 요청 − window, 가장 늦은 요청 + window + 1) 하나. 판정(SourcePairing.classify:
+    같은 출발지, |경보 초 − 요청 초| ≤ window)은 요청마다 창을 둘 때(limit_windows)와 같다: 그 창들을 모두 덮고, 창 밖 경보는
+    어차피 세지 않는다. 창 수가 출발지 수라 기록이 흩어져 있어도 상한에 걸리지 않는다. 상한을 넘는 출발지의 기록은 '확인 불가'."""
+    times = {}
+    for src, t in targets.values():
+        times.setdefault(src, []).append(t)
+    spans = sorted(((src, min(ts) - pairing.window, max(ts) + pairing.window + 1) for src, ts in times.items()), key=lambda w: (-w[2], w[0]))
+    kept = spans[:limit]
+    covered = {src for src, _, _ in kept}
+    return kept, {key for key, (src, _) in targets.items() if src not in covered}
 
 
 def chunk_windows(windows, size=MAX_PAIR_CLAUSES):

@@ -272,7 +272,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
 
         async def kpi_unpaired(window, attacker, include, exclude, cfg):
             """'미탐 의심' 수(12/4): 칸이 세는 기록을 이벤트 탐색 '유형' 칸과 같은 절차(queries_ml.assemble)로 판정해
-            suspect_unpaired를 센다. 검색은 기록 1회 + 검색 B(50절씩, 보통 1회). 실패하거나 기록이 너무 많으면 unpaired=None과 까닭."""
+            suspect_unpaired를 센다. 검색은 기록 1회 + 검색 B(출발지마다 창 하나, 50절씩, 보통 1회). 실패하거나 기록이 너무 많으면 unpaired=None과 까닭."""
             at = int(now())
             try:
                 result = await cached(('ml-kpi-rows', window.key, attacker, cfg.model_sha256, int(cfg.threshold)),
@@ -287,7 +287,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
             records = {k: v for k, v in records.items() if k in search_keys}
             pairing = q.pairing_from(cfg)
             targets, early = q.pair_targets(records, at, cfg, pairing)
-            windows, overflow = q.limit_windows(pairing, targets, q.MAX_PAIR_CLAUSES * q.KPI_PAIR_SEARCHES)
+            windows, overflow = q.source_spans(pairing, targets)
             ids_rows = []
             try:
                 for chunk in q.chunk_windows(windows):

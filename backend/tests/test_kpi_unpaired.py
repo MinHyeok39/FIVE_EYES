@@ -137,10 +137,17 @@ def test_a_failed_pairing_or_too_many_records_gives_no_number_and_says_why(app, 
     assert body['value'] == 6 and body['unpaired'] is None and '4건을 넘어' in body['unpaired_note']
 
 
-def test_windows_past_the_search_limit_are_unknown_not_unpaired():
+def test_the_cells_pairing_has_one_window_per_source_and_judges_like_per_request_windows():
     pairing = q.SourcePairing()
-    targets = {f'k{i}': (f'192.0.2.{i}', NOW - 3000) for i in range(1, 6)}
-    kept, overflow = q.limit_windows(pairing, targets, limit=3)
-    assert len(kept) == 3 and len(overflow) == 2
-    kept, overflow = q.limit_windows(pairing, targets)
-    assert len(kept) == 5 and overflow == set()
+    # 한 출발지의 요청 300개가 200초씩 떨어져 있으면 요청마다 창이 300개다(상한 50 → 250개가 확인 불가). 출발지 창은 하나.
+    targets = {f'k{i}': (A, NOW - 70000 + 200 * i) for i in range(300)}
+    assert len(q.limit_windows(pairing, targets)[1]) == 250
+    kept, overflow = q.source_spans(pairing, targets)
+    assert kept == [(A, NOW - 70000 - 60, NOW - 70000 + 200 * 299 + 61)] and overflow == set()
+    # 판정은 같다: 경보 두 개(요청 0의 +60초, 요청 1의 −61초)로 요청마다 창일 때와 출발지 창일 때를 비교한다.
+    alerts = [dict(pair_src=A, sec=str(NOW - 70000 + 60), count='1'), dict(pair_src=A, sec=str(NOW - 70000 + 200 - 61), count='1')]
+    for key, (src, t) in targets.items():
+        assert pairing.classify(src, t, alerts)['state'] == ('found' if key == 'k0' else 'none')
+    many = {f'k{i}': (f'192.0.2.{i}', NOW - 3000) for i in range(1, 6)}
+    kept, overflow = q.source_spans(pairing, many, limit=3)
+    assert len(kept) == 3 and len(overflow) == 2, 'past the limit: those sources are 확인 불가, never 미탐 의심'
