@@ -39,7 +39,7 @@ export function detectCell(kpi, search) {
 }
 
 export function blockCell(kpi, search, excludeSystem) {
-  const tip = `IPS Drop 판정 + 방화벽 차단(공격 출발지, ${excludeSystem ? '잡음 제외' : '잡음 포함'})`;
+  const tip = `IPS Drop 판정 + 방화벽 차단(외부 출발지, ${excludeSystem ? '잡음 제외' : '잡음 포함'})`;
   const cell = {key: 'block', label: KPI_LABELS.block, value: null, tone: '', sub: null, usual: USUAL.block, tip, href: '/console/firewall' + (search || '')};
   if (kpi.error) return {...cell, tip: failed(kpi)};
   const d = kpi.data;

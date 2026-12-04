@@ -179,8 +179,8 @@ test('3: four cells in order, each number with its name and one line; colour onl
   assert.equal(detect.tip, DETECT_TIP);
   assert.equal(detectCell(ok({...KPI, suricata_actions: [{action: 'Drop', count: 3}]}), '').sub[1].tone, '', 'no 경보만, no colour');
   assert.deepEqual([block.value, block.tone, block.sub], [110, '', [{text: 'Drop 80 · FW 30'}]], 'Drop + FW, the would-drop rule is not a block');
-  assert.equal(block.tip, 'IPS Drop 판정 + 방화벽 차단(공격 출발지, 잡음 제외)');
-  assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(공격 출발지, 잡음 포함)');
+  assert.equal(block.tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 제외)');  // 12/4 둘째 지시: '공격 출발지' → '외부 출발지'(계산 그대로)
+  assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 포함)');
   // 12/4 둘째 지시: 보조 문구는 '출발지 n'(38점 이상 요청을 보낸 출발지 수)이고 주황 강조가 없다. 툴팁은 출발지 기준 설명.
   assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '출발지 3'}]]);
   assert.equal(ai.tip, '서버에 도달한 웹 요청 중 AI 위험도 38점 이상 · 선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수');
