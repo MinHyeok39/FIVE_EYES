@@ -4,6 +4,7 @@ import Link from './Link';
 import {EXTERNAL} from '../lib/externalConfig';
 import {EXTERNAL_GROUP, NEW_TAB_NOTE, sidebarTools} from '../lib/externalTools';
 import {num} from '../lib/format';
+import {SIEM_LINE, siemTip} from '../lib/status';
 import {AI_MENU, DAILY_REPORT, ESCALATIONS_PATH, MENU, TICKETS_PATH, isCurrent, menuGroups, menuKey, navMode} from '../lib/menu';
 import {leaveThen} from '../lib/routeLeave';
 import {navigate} from '../lib/router';
@@ -36,9 +37,12 @@ const EXTERNAL_ICONS = {splunk: Search, fw1: Router, fw2: Network, falcon: Bird}
  * 일일 보고서 (lib/menu DAILY_REPORT) is a button at the foot of its group: it opens the report window on any screen
  * (`onDailyReport`; `dailyRef` lets the layout give the focus back when the window closes). It is not a screen, so it
  * is never the chosen item. Without `onDailyReport` it is not drawn.
+ * `siem` ({status, checkedAt}, from the layout) is the SIEM line just above the pin (2026-12-04, lib/status SIEM_LINE): the
+ * words when the names show, the dot alone in the rail, the state and the time it was last decided in its tooltip.
  */
-export default function Sidebar({pathname, query, openTickets, escalationsWaiting, aiMenu, pin, external = EXTERNAL, onDailyReport, dailyRef}) {
+export default function Sidebar({pathname, query, openTickets, escalationsWaiting, aiMenu, pin, external = EXTERNAL, onDailyReport, dailyRef, siem}) {
   const tools = sidebarTools(external);
+  const [siemWords, siemTone] = SIEM_LINE[siem?.status] || SIEM_LINE.connecting;
   const menu = aiMenu ? [...MENU, AI_MENU] : MENU;
   const currentKey = menuKey(pathname, menu);
   const mark = useMenuIndicator(currentKey, menu.length);
@@ -106,6 +110,13 @@ export default function Sidebar({pathname, query, openTickets, escalationsWaitin
             );
           })}
         </div>
+      )}
+      {siem && (
+        // SIEM 연결 상태(2026-12-04): '펼친 채 고정' 바로 위 한 줄. 접힌 사이드바에서는 점만, 툴팁에 상태와 마지막 확인 시각.
+        <p className={'nav-siem ' + siemTone} title={siemTip(siem.status, siem.checkedAt)} role={siemTone === 'failed' ? 'alert' : undefined}>
+          <i className="nav-siem-dot" aria-hidden="true" />
+          <span className="nav-more">{siemWords}</span>
+        </p>
       )}
       <button type="button" className="nav-pin" aria-pressed={pinned} onClick={pin?.toggle}>
         {pinned ? <PinOff size={16} strokeWidth={1.5} aria-hidden="true" /> : <Pin size={16} strokeWidth={1.5} aria-hidden="true" />}

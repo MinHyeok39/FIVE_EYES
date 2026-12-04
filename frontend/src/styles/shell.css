@@ -38,6 +38,9 @@
 .topbar-merged .filters > :not(:first-child) { grid-column: 1 / -1; justify-content: flex-start; }
 .topbar-merged .subline { margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
 @container topbar (width < 1480px) { .topbar-merged .filters > .filter-row:first-child { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; } }
+/* SIEM 연결 끊김(2026-12-04): the only SIEM state the bar shows, a red chip among the tools. Every other state is the sidebar's line. */
+.siem-lost { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); font-size: var(--fs-12); font-weight: 500; white-space: nowrap; }
+.siem-lost i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 /* The account button (AN analyst ▾) and its menu with 로그아웃, opening to the left under it. */
 button.user { min-height: 36px; padding: 0 8px 0 0; border-color: transparent; white-space: nowrap; }
 button.user:hover:not(:disabled), button.user[aria-expanded=true] { border-color: var(--sep); }
@@ -100,6 +103,18 @@ button.nav-item { width: 100%; min-height: 0; gap: 0; justify-content: flex-star
 .nav-external { margin-top: 4px; overflow: hidden; }
 .nav-item > svg.nav-ext-mark { margin: 0 16px 0 6px; color: var(--text-2); }
 .sidebar[data-nav="rail"] .nav-item > svg.nav-ext-mark { position: absolute; top: 5px; left: 33px; margin: 0; }
+
+/* SIEM 연결 상태(2026-12-04, lib/status SIEM_LINE): a line just above the pin on every console screen. The dot stands in the
+   icons' column (its centre 27px from the edge, as an icon's), the words where the names are; in the rail only the dot shows
+   and the tooltip says the state and when it was last decided. Connected is a green dot; lost turns the line red; DEMO and the
+   input states are amber; before the first answer the dot is grey. */
+.nav-siem { display: flex; align-items: center; height: 32px; margin: 4px 0 0; overflow: hidden; color: var(--text-2); font-size: var(--fs-12); white-space: nowrap; }
+.nav-siem-dot { flex: none; width: 8px; height: 8px; margin: 0 23px; border-radius: 50%; background: var(--text-3); }
+.nav-siem.live .nav-siem-dot { background: var(--ok); }
+.nav-siem.demo { color: var(--warn); }
+.nav-siem.demo .nav-siem-dot { background: var(--warn); }
+.nav-siem.failed { color: var(--danger); font-weight: 500; }
+.nav-siem.failed .nav-siem-dot { background: var(--danger); }
 
 /* The pin: only where the window is wide enough for the page beside an open sidebar (lib/menu NAV_PIN_MIN), and only
    when the sidebar is open. */

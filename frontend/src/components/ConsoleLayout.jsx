@@ -10,6 +10,7 @@ import TopBar from './TopBar';
 import {ConsoleContext} from '../lib/console';
 import {ALERT_RANGE_KEYS, alertDetail} from '../lib/alerts';
 import {apiParams, filterParams, parseFilters, withQuery} from '../lib/filters';
+import {connectionStatus, healthStatus} from '../lib/status';
 import {reportDates} from '../lib/dailyReport';
 import {fullStamp, sidTerm} from '../lib/format';
 import {AI_MENU, MENU, menuKey, screenNote} from '../lib/menu';
@@ -125,7 +126,17 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   const escalationRoute = pathname === ESCALATIONS_PATH;
   const aiCandidatesRoute = pathname === AI_CANDIDATES_PATH;
   const storeRoute = Boolean(ticketRoute) || escalationRoute || aiCandidatesRoute;
+  const health = useApi(storeRoute ? '/api/health' : null, auth, tick);
   const mdrRoute = pathname === MDR_PATH;
+  // SIEM 연결 상태(2026-12-04, sidebar line + the top bar's chip when lost): decided as the old badge was, by the screen's own
+  // Splunk calls. The ticket screens search nothing, so there one /api/health answer (a makeresults search, on the screen's
+  // refresh) decides it. Until a screen has decided, the last state stays with the time it was decided.
+  const siemNow = storeRoute ? healthStatus(health) : connectionStatus(states, mode);
+  const siemSettled = storeRoute ? !health.loading : !loading;
+  const [siem, setSiem] = useState({status: 'connecting', checkedAt: null});
+  useEffect(() => {
+    if (siemSettled && siemNow !== 'connecting') setSiem({status: siemNow, checkedAt: Date.now()});
+  }, [siemSettled, siemNow]);  // a refresh turns siemSettled off and on again, so the time moves with each answer
   const title = escalationRoute ? 'CERT 이관 현황' : aiCandidatesRoute ? AI_MENU[2] : ticketRoute?.[1] ? '티켓 상세' : MENU.find(([path]) => path === pathname)?.[2] || '화면 없음';
   // Staged entrance (styles/motion.css): while it runs the title is split into letters that rise one by one, and the
   // screen's boxes are numbered so that they come in left to right, top to bottom (lib/reveal). At rest, and where
@@ -153,8 +164,8 @@ export default function ConsoleLayout({auth, username, pathname, search, onLogou
   return (
     <ConsoleContext.Provider value={context}>
       <div className="console" data-nav={navPin.pinned && navPin.canPin ? 'pinned' : undefined}>
-        <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} onDailyReport={openDaily} dailyRef={dailyButton} />
-        <TopBar pathname={pathname} query={linkQuery} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} center={merged ? filterBar : null} title={merged ? title : ''} />
+        <Sidebar pathname={pathname} query={linkQuery} openTickets={ticketStats.data?.open_total} escalationsWaiting={ticketStats.data?.escalations_waiting} aiMenu={Boolean(mlMeta)} pin={navPin} onDailyReport={openDaily} dailyRef={dailyButton} siem={siem} />
+        <TopBar pathname={pathname} query={linkQuery} siem={siem} username={username} onLogout={onLogout} aiMenu={Boolean(mlMeta)} center={merged ? filterBar : null} title={merged ? title : ''} />
         <main ref={mainEl} data-route-motion={routeMotion.phase} data-route-lead={routeMotion.lead ? '' : undefined}>
           {!merged && <div className="console-head">
             <div className="title-row">

@@ -3,6 +3,7 @@ import {Globe, LogOut} from 'lucide-react';
 import {AlertBell} from './AlertCenter';
 import Link from './Link';
 import {AI_MENU, MENU, crumbsOf} from '../lib/menu';
+import {SIEM_LOST, siemTip} from '../lib/status';
 import {useDismiss} from '../lib/useDismiss';
 
 /** 계정 메뉴(2026-12-04): 'AN analyst ▾'를 누르면 열리고, 로그아웃은 그 안에 있다. 바깥을 누르거나 Esc로 닫힌다. */
@@ -33,10 +34,12 @@ export function AccountMenu({username, onLogout}) {
  * `center` — the Dashboard only (2026-12-03) — is the screen's filter block: the bar then carries the filters and the
  * refresh group between the path and the tools, and the screen has no title row of its own (`title` is kept for a screen
  * reader). What the filters open lies over the page under its button (styles/shell.css).
- * The SIEM badge is no longer here and logging out is in the account menu (2026-12-04).
+ * The SIEM state is no longer here (2026-12-04): it is a line at the foot of the sidebar. Only a lost connection shows in the
+ * bar, as a red chip at its right (`siem` is the layout's {status, checkedAt}). Logging out is in the account menu.
  */
-export default function TopBar({pathname, query, username, onLogout, aiMenu, center = null, title = ''}) {
+export default function TopBar({pathname, query, siem, username, onLogout, aiMenu, center = null, title = ''}) {
   const crumbs = crumbsOf(pathname, aiMenu ? [...MENU, AI_MENU] : MENU);
+  const lost = siem?.status === 'error';
   return (
     <header className={center ? 'topbar topbar-merged' : 'topbar'}>
       <div className="topbar-bar">
@@ -45,6 +48,7 @@ export default function TopBar({pathname, query, username, onLogout, aiMenu, cen
         {center}
         <div className="topbar-right">
           <Link className="world-link" to={'/intro' + query}><Globe size={15} strokeWidth={1.5} />World view</Link>
+          {lost && <span className="siem-lost" role="alert" title={siemTip(siem.status, siem.checkedAt)}><i aria-hidden="true" />{SIEM_LOST}</span>}
           <AlertBell />
           <span className="divider" />
           <AccountMenu username={username} onLogout={onLogout} />
