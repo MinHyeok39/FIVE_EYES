@@ -14,7 +14,8 @@ test('the cell is called AI 위험 판정 and its tooltip starts with the line t
   assert.equal(KPI_LABELS.ai, 'AI 위험 판정');
   const cell = aiCell(ok({mode: 'live', value: 148, sources: 3, threshold: 38, pair_seconds: 60, unpaired: 12}), '');
   assert.equal(cell.label, 'AI 위험 판정');
-  assert.deepEqual(cell.tip.split('\n'), ['AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)', '출발지: 그 요청을 보낸 출발지 IP 수',
+  // 12/5 둘째 지시: 둘째 줄에 '선택 기간·공격자 필터 기준'을 다시 넣었다.
+  assert.deepEqual(cell.tip.split('\n'), ['AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)', '선택 기간·공격자 필터 기준', '출발지: 그 요청을 보낸 출발지 IP 수',
     '미탐 의심: 같은 출발지에서 ±60초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)']);
   assert.equal(AI_TIP(40).split('\n')[0], 'AI 기반 위험도 판정 모델이 40점 이상으로 판정한 웹 요청(서버 도달 기준)', 'the threshold is the server\'s');
 });

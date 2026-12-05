@@ -41,11 +41,11 @@ test('AI 위험 판정: 미탐 의심 and 출발지, no colour; the tooltip says
   const cell = aiCell(ok(AI), '');
   assert.equal(text(cell), '미탐 의심 12 · 출발지 3');
   assert.ok(cell.sub.every(p => !p.tone) && cell.tone === '');
-  assert.deepEqual(cell.tip.split('\n'), ['AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)', '출발지: 그 요청을 보낸 출발지 IP 수',
+  assert.deepEqual(cell.tip.split('\n'), ['AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)', '선택 기간·공격자 필터 기준', '출발지: 그 요청을 보낸 출발지 IP 수',
     '미탐 의심: 같은 출발지에서 ±60초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)']);
-  assert.equal(AI_TIP(40, 90).split('\n')[2], '미탐 의심: 같은 출발지에서 ±90초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)');
+  assert.equal(AI_TIP(40, 90).split('\n')[3], '미탐 의심: 같은 출발지에서 ±90초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)');
   const waiting = aiCell(ok({...AI, unpaired_pending: 2, unpaired_unknown: 1}), '');
-  assert.deepEqual(waiting.tip.split('\n').slice(3), ['확인 중 2건(경보 색인을 기다리는 최근 요청)은 미탐 의심에 넣지 않음', '확인 불가 1건은 미탐 의심에 넣지 않음']);
+  assert.deepEqual(waiting.tip.split('\n').slice(4), ['확인 중 2건(경보 색인을 기다리는 최근 요청)은 미탐 의심에 넣지 않음', '확인 불가 1건은 미탐 의심에 넣지 않음']);
   const failed = aiCell(ok({...AI, unpaired: null, unpaired_pending: null, unpaired_unknown: null, unpaired_note: 'Suricata 경보 대조에 실패해 미탐 의심을 세지 않았습니다'}), '');
   assert.equal(text(failed), '미탐 의심 — · 출발지 3');
   assert.equal(failed.tip.split('\n').at(-1), 'Suricata 경보 대조에 실패해 미탐 의심을 세지 않았습니다');

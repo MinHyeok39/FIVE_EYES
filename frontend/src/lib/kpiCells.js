@@ -56,8 +56,8 @@ export function blockCell(kpi, search, excludeSystem) {
 
 // 보조 문구 '미탐 의심 n · 출발지 n'(12/4 시안 확정). 주황 강조는 없다. 미탐 의심은 서버(ml_routes.kpi_unpaired)가 이벤트 탐색
 // '유형' 칸과 같은 판정(queries_ml.label_for의 suspect_unpaired)으로 센 수다.
-// 첫 줄은 12/5 팀장 지시 문구(문턱은 서버 값). 둘째·셋째 줄은 그대로.
-export const AI_TIP = (threshold, pairSeconds = 60) => `AI 기반 위험도 판정 모델이 ${threshold}점 이상으로 판정한 웹 요청(서버 도달 기준)\n출발지: 그 요청을 보낸 출발지 IP 수`
+// 첫 줄은 12/5 팀장 지시 문구(문턱은 서버 값). 둘째 줄 '선택 기간·공격자 필터 기준'은 12/5 둘째 지시로 다시 넣었다. 출발지·미탐 의심 줄은 그대로.
+export const AI_TIP = (threshold, pairSeconds = 60) => `AI 기반 위험도 판정 모델이 ${threshold}점 이상으로 판정한 웹 요청(서버 도달 기준)\n선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수`
   + `\n미탐 의심: 같은 출발지에서 ±${pairSeconds}초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)`;
 /** 미탐 의심을 아직 세지 않은 요청이 있으면 그 까닭(확인 중·확인 불가) 또는 못 센 까닭. */
 function unpairedNote(d) {

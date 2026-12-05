@@ -201,7 +201,7 @@ test('3: four cells in order, each number with its name and one line; colour onl
   assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 포함)');
   // 12/4 둘째 지시: 보조 문구는 '출발지 n'(38점 이상 요청을 보낸 출발지 수)이고 주황 강조가 없다. 툴팁은 출발지 기준 설명.
   assert.deepEqual([ai.value, ai.tone, ai.sub], [12, '', [{text: '미탐 의심 — · 출발지 3'}]]);
-  assert.equal(ai.tip, 'AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)\n출발지: 그 요청을 보낸 출발지 IP 수'
+  assert.equal(ai.tip, 'AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)\n선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수'
     + '\n미탐 의심: 같은 출발지에서 ±60초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)');
   assert.equal(AI_TIP(40).split('\n')[0], 'AI 기반 위험도 판정 모델이 40점 이상으로 판정한 웹 요청(서버 도달 기준)');  // 12/5 첫 줄
   assert.ok(!ai.tip.includes('판정 대기') && aiCell(ok({...AI, sources: 9}), '').sub.every(part => !part.tone));
