@@ -568,7 +568,7 @@ async def events(range: Range = '24h', source: Source = 'all', q: str = Query(''
     parsed = view == 'parsed' or attack_only or filters.active()
     ai_base = None
     if ai:
-        # AI 위험도 문턱 이상(2026-12-04): Dashboard AI 의심 요청 칸과 같은 기준(현재 모델로 채점된 웹 요청, risk>=문턱, 선택 기간,
+        # AI 위험도 문턱 이상(2026-12-04): Dashboard AI 위험 판정 칸과 같은 기준(현재 모델로 채점된 웹 요청, risk>=문턱, 선택 기간,
         # 공격자 필터)의 웹 요청만. 공격자 필터는 칸과 같은 규칙(ml_routes.attacker_sources)으로 기록 쪽에서 걸고 행 쪽에서는 다시 걸지
         # 않는다. 나머지 필터·검색어·쪽 나누기·한도는 그대로다.
         if source not in ('all', 'fiveeyes_web'):

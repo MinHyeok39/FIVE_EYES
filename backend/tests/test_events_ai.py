@@ -1,4 +1,4 @@
-"""이벤트 탐색의 AI 위험도 조건(2026-12-04, 팀장 지시 권고 A): /api/events?ai=suspect는 Dashboard AI 의심 요청 칸과 같은 기준
+"""이벤트 탐색의 AI 위험도 조건(2026-12-04, 팀장 지시 권고 A): /api/events?ai=suspect는 Dashboard AI 위험 판정 칸과 같은 기준
 (현재 모델로 채점된 웹 요청, risk>=문턱, 선택 기간, 공격자 필터)의 웹 요청만 낸다. Splunk는 MockTransport가 답한다(합성 값만).
 실습망 주소는 설정(RULES)에서 읽는다."""
 import hashlib

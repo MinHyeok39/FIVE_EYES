@@ -48,9 +48,9 @@ test('"차단 룰(미차단)" is left out of the IPS card\'s line and bar while 
 
 test('KPI cards: IPS 탐지 with its verdict line, 활성 공격자 IP; no 공격 관련 이벤트, FW 차단 or IPS Drop 판정 card', () => {
   // 12/3 수치 칸 개편: 앞에는 다섯 칸이었고 첫 칸이 '계층별 로그 합계 · FW 690 · IPS 745(공격자 출발) · 웹 222'였다.
-  // 12/4 수치 칸 개편: 칸은 탐지·차단·AI 의심 요청·단말 탐지(MDR) 넷이다(앞에는 IPS 탐지, 활성 공격자 IP).
+  // 12/4 수치 칸 개편: 칸은 탐지·차단·AI 위험 판정(12/5 이름)·단말 탐지(MDR) 넷이다(앞에는 IPS 탐지, 활성 공격자 IP).
   const cards = renderToStaticMarkup(createElement(page.Kpis, {kpi: state(kpi(0, 69)), ai: state(null), mdr: state(null)}));
-  for (const title of ['탐지', '차단', 'AI 의심 요청', '단말 탐지(MDR)']) assert.ok(cards.includes(`<span class="kpi-name">${title}</span>`), title);
+  for (const title of ['탐지', '차단', 'AI 위험 판정', '단말 탐지(MDR)']) assert.ok(cards.includes(`<span class="kpi-name">${title}</span>`), title);
   for (const gone of ['IPS 탐지</span>', '활성 공격자 IP', '공격 관련 이벤트</span>', 'kpi-name">IPS Drop 판정', 'FW 차단', '계층별 로그 합계']) assert.ok(!cards.includes(gone), gone);
   assert.doesNotMatch(cards, /공격 시도|IDS/);
 });
@@ -90,9 +90,9 @@ test('no card has a "직전 기간 대비" line: a number, a name and one small 
   for (const key of Object.keys(data.cards)) data.cards[key] = {...data.cards[key], previous: 2, delta: 0, delta_pct: 0};
   const cards = renderToStaticMarkup(createElement(page.Kpis, {kpi: state(data), ai: state(null), mdr: state(null)})).split('class="kpi"').slice(1);
   assert.equal(cards.length, 4);
-  // 12/4 셋째 지시: 순서는 탐지, 차단, 단말 탐지(MDR), AI 의심 요청.
+  // 12/4 셋째 지시: 순서는 탐지, 차단, 단말 탐지(MDR), AI 위험 판정(12/5 이름).
   assert.match(cards[2], /단말 탐지\(MDR\)/);
-  assert.match(cards[3], /AI 의심 요청/);
+  assert.match(cards[3], /AI 위험 판정/);
   for (const card of cards) {
     assert.doesNotMatch(card, /직전 기간|비교 불가|class="delta/);
     assert.equal((card.match(/<small/g) || []).length, 1);

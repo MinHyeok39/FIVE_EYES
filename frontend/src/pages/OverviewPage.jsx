@@ -38,7 +38,7 @@ const ghostProfiles = attackers => (attackers?.length ? attackers : rows(2, i =>
   {id: a.id, name: a.name || '\u00a0', label: a.label || '', ip: '00.00.00.000', active: false, attack_events: {web: 0, ids: 0}, last_seen: null}));
 
 /**
- * 수치 칸(2026-12-04, lib/kpiCells): 가로 한 줄 네 칸 — 탐지, 차단, 단말 탐지(MDR), AI 의심 요청. 아이콘·막대 없이 숫자, 이름,
+ * 수치 칸(2026-12-04, lib/kpiCells): 가로 한 줄 네 칸 — 탐지, 차단, 단말 탐지(MDR), AI 위험 판정. 아이콘·막대 없이 숫자, 이름,
  * 보조 문구 한 줄. 칸을 누르면 그 수를 자세히 보는 화면(탐지, 방화벽, 단말 탐지, AI 위험도 조건을 켠 이벤트 탐색)으로 간다.
  * 활성 공격자 IP 칸은 없앴다(공격자·출발지 박스에 있다). 오른쪽 열이 좁으면 두 줄 두 칸이 된다(style.css .kpis).
  */

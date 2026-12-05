@@ -2,19 +2,20 @@ import {num} from './format.js';
 import {AI_SUSPECT} from './ml.js';
 
 /**
- * Dashboard 수치 칸(2026-12-04): 가로 한 줄 네 칸 — 탐지, 차단, 단말 탐지(MDR), AI 의심 요청(이 순서는 12/4 팀장 지시). 아이콘·막대 없이 숫자, 이름,
+ * Dashboard 수치 칸(2026-12-04): 가로 한 줄 네 칸 — 탐지, 차단, 단말 탐지(MDR), AI 위험 판정(이 순서는 12/4 팀장 지시). 아이콘·막대 없이 숫자, 이름,
  * 보조 문구 한 줄. 평소 숫자는 무채색이고, 조치가 필요할 때만 색을 쓴다(warn 주황, danger 빨강).
  * 칸마다 자기 API의 답만 본다: 하나를 못 가져오면 그 칸만 '—'와 툴팁(까닭)이고 다른 칸은 그대로다.
  *   탐지·차단  ← /api/kpi?compare=false (화면이 이미 쓰던 집계, 검색 추가 없음)
- *   AI 의심 요청 ← /api/ml/kpi (fiveeyes_ml: 38점 이상 요청 수와 그 출발지 수, 그중 '미탐 의심' 수)
- * 보조 문구(12/4 시안 확정): 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상', AI 의심 요청 '미탐 의심 n · 출발지 n'.
+ *   AI 위험 판정 ← /api/ml/kpi (fiveeyes_ml: 38점 이상 요청 수와 그 출발지 수, 그중 '미탐 의심' 수)
+ *   칸 이름 'AI 위험 판정'은 12/5 팀장 지시. '미탐 의심'과 이벤트 탐색의 'AI 위험도 38점 이상' 이름은 그대로.
+ * 보조 문구(12/4 시안 확정): 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상', AI 위험 판정 '미탐 의심 n · 출발지 n'.
  * 탐지 칸(12/5 팀장 지시): 큰 숫자 = Suricata IPS 경보 수 + 방화벽 차단 수(차단 칸과 같은 값), 보조 문구 'IPS n + 방화벽 n'.
  * 앞의 'Drop n · 경보만 n'(경보만 주황)은 없어지고 경보만(차단 안 됨) 수는 툴팁에 있다. 탐지 − 차단 = 경보만(wDrop이 0일 때).
  * AI 칸을 누르면 같은 기준의 웹 요청 목록(이벤트 탐색의 AI 위험도 조건, 12/4 팀장 지시 권고 A)으로 간다.
  *   단말 탐지(MDR) ← /api/mdr/summary (fiveeyes_mdr 검색 1회)
  * 각 칸은 {key, label, value, tone, sub: [{text, tone}], usual, tip, href}. value가 null이면 '—'.
  */
-export const KPI_LABELS = {detect: '탐지', block: '차단', mdr: '단말 탐지(MDR)', ai: 'AI 의심 요청'};
+export const KPI_LABELS = {detect: '탐지', block: '차단', mdr: '단말 탐지(MDR)', ai: 'AI 위험 판정'};
 // 수가 오기 전에도 칸이 올 때와 같은 줄을 갖게(보이지 않게) 두는 글. 폭이 가장 넓은 경우에 가깝게.
 const USUAL = {detect: 'IPS 888 + 방화벽 88', block: 'IPS 888 + 방화벽 88', ai: '미탐 의심 88 · 출발지 8', mdr: '전체 88 중 Medium 이상'};
 // 탐지 칸 툴팁(12/5 팀장 지시). 잡음 제외·포함은 차단 칸 툴팁처럼 시스템 트래픽 제외 스위치를 따른다. 경보만 수는 값이 오면 붙는다.
@@ -55,7 +56,8 @@ export function blockCell(kpi, search, excludeSystem) {
 
 // 보조 문구 '미탐 의심 n · 출발지 n'(12/4 시안 확정). 주황 강조는 없다. 미탐 의심은 서버(ml_routes.kpi_unpaired)가 이벤트 탐색
 // '유형' 칸과 같은 판정(queries_ml.label_for의 suspect_unpaired)으로 센 수다.
-export const AI_TIP = (threshold, pairSeconds = 60) => `서버에 도달한 웹 요청 중 AI 위험도 ${threshold}점 이상 · 선택 기간·공격자 필터 기준\n출발지: 그 요청을 보낸 출발지 IP 수`
+// 첫 줄은 12/5 팀장 지시 문구(문턱은 서버 값). 둘째·셋째 줄은 그대로.
+export const AI_TIP = (threshold, pairSeconds = 60) => `AI 기반 위험도 판정 모델이 ${threshold}점 이상으로 판정한 웹 요청(서버 도달 기준)\n출발지: 그 요청을 보낸 출발지 IP 수`
   + `\n미탐 의심: 같은 출발지에서 ±${pairSeconds}초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)`;
 /** 미탐 의심을 아직 세지 않은 요청이 있으면 그 까닭(확인 중·확인 불가) 또는 못 센 까닭. */
 function unpairedNote(d) {
@@ -99,7 +101,7 @@ export function mdrCell(mdr, search) {
   return {...cell, value: d.value, tone: d.tone || '', tip, sub: [{text: `전체 ${num(d.total)} 중 Medium 이상`}]};
 }
 
-/** 네 칸, 이 순서로(탐지, 차단, 단말 탐지(MDR), AI 의심 요청). search는 현재 필터의 주소 질의('?…' 또는 ''). */
+/** 네 칸, 이 순서로(탐지, 차단, 단말 탐지(MDR), AI 위험 판정). search는 현재 필터의 주소 질의('?…' 또는 ''). */
 export function kpiCells({kpi, ai, mdr, excludeSystem, search}) {
   return [detectCell(kpi, search, excludeSystem), blockCell(kpi, search, excludeSystem), mdrCell(mdr, search), aiCell(ai, search)];
 }

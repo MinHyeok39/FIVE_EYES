@@ -39,7 +39,7 @@ function SelectionForm({rows, mode, onClose}) {
 export default function EventsPage({onDetail}) {
   const {eventParams, changeEventParams, filters, rawSearch} = useConsole();
   const {source, q, offset, ai: aiScope} = eventParams;
-  // AI 위험도 조건(2026-12-04, ?ai=suspect): Dashboard AI 의심 요청 칸과 같은 기준의 웹 요청만. 켜져 있으면 소스는 Apache 웹 하나다.
+  // AI 위험도 조건(2026-12-04, ?ai=suspect): Dashboard AI 위험 판정 칸과 같은 기준의 웹 요청만. 켜져 있으면 소스는 Apache 웹 하나다.
   const shownSource = aiScope ? 'fiveeyes_web' : source;
   const params = listParams(eventParams);
   // Opened from an alert: the list shows the alert's minutes and source; the console filters (and the other menus) keep theirs.
@@ -88,7 +88,7 @@ export default function EventsPage({onDetail}) {
       {aiScope && (
         <p className="alert-scope ai-scope" role="status">
           <b>{aiSuspectLabel(meta)}</b> <span>서버에 도달한 웹 요청</span>
-          <span className="muted"> · 위 필터의 기간·공격자 기준 · Dashboard AI 의심 요청 칸과 같은 기준</span>
+          <span className="muted"> · 위 필터의 기간·공격자 기준 · Dashboard AI 위험 판정 칸과 같은 기준</span>
           <button type="button" className="link-button" onClick={() => setAiScope(false)}>해제</button>
         </p>
       )}

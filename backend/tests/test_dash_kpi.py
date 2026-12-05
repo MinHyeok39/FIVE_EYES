@@ -86,7 +86,7 @@ def test_kpi_compare_false_skips_the_previous_period_search(monkeypatch):
     assert without['cards']['ids_detections']['previous'] is None
 
 
-# ── AI 의심 요청 칸 ───────────────────────────────────────────────────────────────────────────────────────────────
+# ── AI 위험 판정 칸 ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_ai_kpi_query_is_the_summary_rule_counting_requests_and_their_sources():
     cfg = SimpleNamespace(schema='fe-ml-webrisk/1', model_sha256='m' * 64, threshold=38)

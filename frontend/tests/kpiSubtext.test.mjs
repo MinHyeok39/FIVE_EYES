@@ -1,5 +1,5 @@
 // Dashboard 수치 네 칸 아래 작은 글씨(2026-12-04 시안 확정): 탐지 'Drop n · 경보만 n', 차단 'IPS n + 방화벽 n',
-// 단말 탐지(MDR) '전체 n 중 Medium 이상', AI 의심 요청 '미탐 의심 n · 출발지 n'. 큰 숫자·이름·링크·색은 그대로.
+// 단말 탐지(MDR) '전체 n 중 Medium 이상', AI 칸(12/5 이름 AI 위험 판정) '미탐 의심 n · 출발지 n'. 큰 숫자·이름·링크·색은 그대로.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {AI_TIP, DETECT_TIP, MDR_TIP, aiCell, blockCell, detectCell, kpiCells, mdrCell} from '../src/lib/kpiCells.js';
@@ -37,11 +37,11 @@ test('단말 탐지(MDR): the whole count, then what the big number is; the colo
   assert.equal(cell.tip, `${MDR_TIP}\nCritical 0 · High 13 · Medium 8`);
 });
 
-test('AI 의심 요청: 미탐 의심 and 출발지, no colour; the tooltip says the event list\'s rule with the server\'s window', () => {
+test('AI 위험 판정: 미탐 의심 and 출발지, no colour; the tooltip says the event list\'s rule with the server\'s window', () => {
   const cell = aiCell(ok(AI), '');
   assert.equal(text(cell), '미탐 의심 12 · 출발지 3');
   assert.ok(cell.sub.every(p => !p.tone) && cell.tone === '');
-  assert.deepEqual(cell.tip.split('\n'), ['서버에 도달한 웹 요청 중 AI 위험도 38점 이상 · 선택 기간·공격자 필터 기준', '출발지: 그 요청을 보낸 출발지 IP 수',
+  assert.deepEqual(cell.tip.split('\n'), ['AI 기반 위험도 판정 모델이 38점 이상으로 판정한 웹 요청(서버 도달 기준)', '출발지: 그 요청을 보낸 출발지 IP 수',
     '미탐 의심: 같은 출발지에서 ±60초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)']);
   assert.equal(AI_TIP(40, 90).split('\n')[2], '미탐 의심: 같은 출발지에서 ±90초 안에 Suricata 경보가 없던 요청(이벤트 탐색 유형과 같은 기준)');
   const waiting = aiCell(ok({...AI, unpaired_pending: 2, unpaired_unknown: 1}), '');

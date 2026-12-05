@@ -1,4 +1,4 @@
-"""Dashboard AI 의심 요청 칸의 '미탐 의심' 수(2026-12-04): 칸이 세는 기록을 이벤트 탐색 '유형' 칸과 같은 절차로 판정해
+"""Dashboard AI 위험 판정 칸의 '미탐 의심' 수(2026-12-04): 칸이 세는 기록을 이벤트 탐색 '유형' 칸과 같은 절차로 판정해
 suspect_unpaired(미탐 의심(경보 없는 출발지))만 센다. Splunk는 MockTransport가 답한다(합성 값·문서용 주소만)."""
 import json
 import time

@@ -250,7 +250,7 @@ def create_router(analyst, search, cached, get_cfg, is_demo, get_tickets, now=ti
     if view_params is not None:
         @router.get('/api/ml/kpi', dependencies=[Depends(analyst)])
         async def ml_kpi(view=Depends(view_params)):
-            """Dashboard AI 의심 요청 칸(2026-12-04). value: 선택 기간·공격자 필터 기준, 서버에 도달한 웹 요청(채점 기록) 중
+            """Dashboard AI 위험 판정 칸(2026-12-04, 이름은 12/5). value: 선택 기간·공격자 필터 기준, 서버에 도달한 웹 요청(채점 기록) 중
             AI 위험도 문턱(38) 이상 건수. sources: 그 요청을 보낸 출발지 수. 검색 1회, 60초 캐시(다른 검색과 같음).
             unpaired(12/4): 그중 이벤트 탐색 '유형'이 미탐 의심(경보 없는 출발지)인 것의 수(kpi_unpaired). value가 0이면 검색하지 않는다.
             꺼져 있으면 404 ml_disabled(칸이 까닭을 보인다)."""

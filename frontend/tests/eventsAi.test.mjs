@@ -1,4 +1,4 @@
-// 이벤트 탐색의 AI 위험도 조건과 Dashboard AI 의심 요청 칸이 여는 주소(2026-12-04, 팀장 지시 권고 A).
+// 이벤트 탐색의 AI 위험도 조건과 Dashboard AI 위험 판정 칸(12/5 이름)이 여는 주소(2026-12-04, 팀장 지시 권고 A).
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
@@ -41,7 +41,7 @@ test('the condition\'s words follow the configured threshold', () => {
   assert.equal(aiSuspectLabel(null), 'AI 위험도 38점 이상');
   assert.equal(aiSuspectLabel({threshold: 40}), 'AI 위험도 40점 이상');
   assert.equal(aiSuspectTip({threshold: 38}).split('\n')[0], '서버에 도달한 웹 요청 중 AI 위험도 38점 이상만 · 선택 기간·공격자 필터 기준');
-  assert.match(aiSuspectTip(null), /Dashboard AI 의심 요청 칸과 같은 기준/);
+  assert.match(aiSuspectTip(null), /Dashboard AI 위험 판정 칸과 같은 기준/);
 });
 
 test('the list request: the condition asks for web requests only; without it nothing changes', () => {
@@ -57,7 +57,7 @@ test('with the condition on: a checked box, the source fixed to Apache 웹, and 
   assert.match(on, /<select aria-label="로그 소스" disabled="" title="AI 위험도 조건은 Apache 웹 요청만 봅니다">/);
   assert.match(on, /<option value="fiveeyes_web" selected="">Apache 웹<\/option>/);
   assert.match(on, /<label class="check-field ai-scope-field" title="[^"]*"><input type="checkbox" checked=""\/>AI 위험도 38점 이상<\/label>/);
-  assert.match(on, /<p class="alert-scope ai-scope" role="status"><b>AI 위험도 38점 이상<\/b> <span>서버에 도달한 웹 요청<\/span><span class="muted"> · 위 필터의 기간·공격자 기준 · Dashboard AI 의심 요청 칸과 같은 기준<\/span><button type="button" class="link-button">해제<\/button><\/p>/);
+  assert.match(on, /<p class="alert-scope ai-scope" role="status"><b>AI 위험도 38점 이상<\/b> <span>서버에 도달한 웹 요청<\/span><span class="muted"> · 위 필터의 기간·공격자 기준 · Dashboard AI 위험 판정 칸과 같은 기준<\/span><button type="button" class="link-button">해제<\/button><\/p>/);
   const off = page(params());
   assert.ok(!off.includes('ai-scope'), 'no line and, before the AI settings answer, no box');
   assert.match(off, /<select aria-label="로그 소스">/);

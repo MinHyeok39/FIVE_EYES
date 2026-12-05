@@ -396,7 +396,7 @@ def source_condition(sources):
 
 
 def kpi_query(cfg, include=None, exclude=None):
-    """Dashboard AI 의심 요청 칸(2026-12-04): 기간 안의 38점 이상 기록 수(count)와 그 기록을 보낸 출발지 수(sources), 검색 1회.
+    """Dashboard AI 위험 판정 칸(2026-12-04): 기간 안의 38점 이상 기록 수(count)와 그 기록을 보낸 출발지 수(sources), 검색 1회.
     ② 요약 줄과 같은 조건(현재 모델로 채점된 기록만, risk>=문턱)이다. include: 그 공격자의 주소만, exclude: 공격자 주소를 뺀 나머지
     (공격자 필터 '기타')."""
     spl = f'{BASE} {_model_terms(cfg)} | where risk>={int(cfg.threshold)}'
@@ -408,7 +408,7 @@ def kpi_query(cfg, include=None, exclude=None):
 
 
 def suspect_condition(cfg, include=None, exclude=None):
-    """AI 의심 요청 칸(kpi_query)과 같은 기록 조건을 where 식 하나로: risk>=문턱, 공격자 include(그 주소만)·exclude(그 주소를 뺀 나머지)."""
+    """AI 위험 판정 칸(kpi_query)과 같은 기록 조건을 where 식 하나로: risk>=문턱, 공격자 include(그 주소만)·exclude(그 주소를 뺀 나머지)."""
     cond = f'risk>={int(cfg.threshold)}'
     if include is not None:
         cond += f' AND ({source_condition(include)})'
@@ -418,7 +418,7 @@ def suspect_condition(cfg, include=None, exclude=None):
 
 
 def suspect_web_base(cfg, include=None, exclude=None):
-    """이벤트 탐색의 'AI 위험도 문턱 이상' 조건(2026-12-04): 웹 요청 중 AI 의심 요청 칸이 세는 기록(현재 모델로 채점,
+    """이벤트 탐색의 'AI 위험도 문턱 이상' 조건(2026-12-04): 웹 요청 중 AI 위험 판정 칸이 세는 기록(현재 모델로 채점,
     risk>=문턱, 같은 공격자 조건)이 있는 것만 남기는 검색 머리. event_query의 base로 쓴다.
 
     웹 이벤트와 그 기록을 한 검색으로 읽고 키로 잇는다(하위 검색이 아니라 결과 수 한도가 따로 없다). 웹 행의 키는
@@ -432,7 +432,7 @@ def suspect_web_base(cfg, include=None, exclude=None):
             f' | where index={_q(WEB_INDEX)} AND ai_hits>0 | fields - ai_key ai_hits')
 
 
-# ---- Dashboard AI 의심 요청 칸의 '미탐 의심' 수(2026-12-04) ----------------------------------------------------------
+# ---- Dashboard AI 위험 판정 칸의 '미탐 의심' 수(2026-12-04) ----------------------------------------------------------
 # 칸이 세는 기록(kpi_query와 같은 조건) 하나하나를 이벤트 탐색 '유형' 칸과 같은 절차로 판정한다: normalize_record → plan_lookup
 # → pair_targets → 검색 B(SourcePairing.query, 창은 출발지마다 하나: source_spans) → assemble → label. 새 기준을 만들지 않는다. 'suspect_unpaired'
 # (미탐 의심(경보 없는 출발지))만 센다. 확인 시각 전(suspect_pending)·검색 B 실패나 상한 밖(suspect_unknown)은 세지 않는다.

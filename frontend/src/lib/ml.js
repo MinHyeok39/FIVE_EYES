@@ -159,7 +159,7 @@ export function verdictNote(ticket) {
 
 export const CANDIDATE_NOTE = 'AI 미탐 의심 티켓 중 사람이 판정한 것에서 자동으로 모입니다. 이 목록은 전달용이며 학습에 자동으로 쓰지 않습니다.';
 // 탭 이름(2026-12-03): 둘째 탭은 '오탐 모음 · 재학습 후보'(앞 이름 '재학습 정상 후보'). 첫 탭은 정탐으로 판정이 끝난 티켓만 나오므로 그대로다.
-// 셋째 탭 '판정 대기'(2026-12-04): 판정 전인 AI 미탐 의심 티켓. Dashboard AI 의심 요청 칸을 누르면 이 탭이 열린다.
+// 셋째 탭 '판정 대기'(2026-12-04): 판정 전인 AI 미탐 의심 티켓. 12/4 오전까지 Dashboard AI 칸(지금 이름 AI 위험 판정)이 이 탭을 열었다.
 // 판정하면 앞의 두 탭 중 하나로 옮겨 간다(저장하지 않고 매번 DB에서 읽는다).
 export const CANDIDATE_KINDS = {rule: '룰 후보', normal: '오탐 모음 · 재학습 후보', pending: '판정 대기'};
 export const PENDING_NOTE = '판정 대기: AI 미탐 의심 티켓 중 아직 판정하지 않은 것입니다. 판정하면 룰 후보나 오탐 모음 탭으로 옮겨 갑니다.';
@@ -191,11 +191,11 @@ export function withAiRules(rules, ticket) {
 // E4: 판정에 따라 이 티켓이 올라가는 후보 목록(없으면 '').
 export const AI_CANDIDATES_PATH = '/console/ai-candidates';
 
-// 이벤트 탐색의 AI 위험도 조건(2026-12-04, 주소 ?ai=suspect): Dashboard AI 의심 요청 칸과 같은 기준(서버에 도달한 웹 요청 중
+// 이벤트 탐색의 AI 위험도 조건(2026-12-04, 주소 ?ai=suspect): Dashboard AI 위험 판정 칸과 같은 기준(서버에 도달한 웹 요청 중
 // 현재 모델로 채점된 문턱 이상 기록, 선택 기간·공격자 필터)의 웹 요청만 보인다. 거르는 일은 서버(queries_ml.suspect_web_base)가 한다.
 export const AI_SUSPECT = 'suspect';
 export const aiSuspectLabel = meta => `AI 위험도 ${m(meta).threshold}점 이상`;
-export const aiSuspectTip = meta => `서버에 도달한 웹 요청 중 AI 위험도 ${m(meta).threshold}점 이상만 · 선택 기간·공격자 필터 기준\nDashboard AI 의심 요청 칸과 같은 기준 · 켜면 소스는 Apache 웹 하나`;
+export const aiSuspectTip = meta => `서버에 도달한 웹 요청 중 AI 위험도 ${m(meta).threshold}점 이상만 · 선택 기간·공격자 필터 기준\nDashboard AI 위험 판정 칸과 같은 기준 · 켜면 소스는 Apache 웹 하나`;
 export function candidateKind(ticket) {
   if (ticket?.origin !== 'ai_suspect') return '';
   if (ticket.verdict === 'true_positive') return 'rule';

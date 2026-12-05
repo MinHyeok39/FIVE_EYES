@@ -81,7 +81,7 @@ KEY_PATTERN = re.compile(r'^v1\.([a-z0-9_]{1,64})\.(\d{1,11})\.([0-9a-f]{64})$')
 AI_ORIGIN = 'ai_suspect'
 AI_UNPAIRED = 'suspect_unpaired'
 # E4: 판정 → 후보 목록. 정탐은 룰 후보(IPS 담당 전달용), 오탐·정상 행위는 재학습 정상 후보. 학습에 자동으로 쓰지 않는다.
-# pending(2026-12-04): 판정 전인 AI 미탐 의심 티켓(탐지 개선 후보의 '판정 대기' 탭). Dashboard AI 의심 요청 칸이 여는 목록이다.
+# pending(2026-12-04): 판정 전인 AI 미탐 의심 티켓(탐지 개선 후보의 '판정 대기' 탭). 12/4 오전까지 Dashboard AI 칸(지금 이름 AI 위험 판정)이 열던 목록이다.
 AI_CANDIDATE_VERDICTS = dict(rule=('true_positive',), normal=('false_positive', 'benign'), pending=('pending',))
 AI_CANDIDATE_MAX = 1000
 _AI_SCORE_INSERT = (
