@@ -1,7 +1,7 @@
 """Escalation report as PDF, from the same values as the Markdown report. Shared PDF pieces live in report_pdf."""
 from .report_pdf import (BOLD, CELL_PADDING, FONT_DIR, MUTED, REGULAR, build, kit, render_lock, text as _text,  # noqa: F401
                          without_blank_lines, wrap_log)
-from .ticket_report import NO_RECORD, REPLY_TIME_LABEL
+from .ticket_report import NO_RECORD, REPLY_TIME_LABEL, REPORT_TITLE
 
 # Evidence table widths in points at 7.5 pt. Fixed so an address, a time or a SID is never cut: IPv4 is at most 56.2 pt
 # plus 5 pt cell padding (measured 2026-11-06). The signature takes what is left. The index column is left out of the
@@ -47,7 +47,7 @@ def _render(report):
         return Paragraph(_text(value, empty), body)
 
     flow = [Paragraph(f"문서 등급: {_text(report['grade'])}", grade),
-            Paragraph(f"이관 보고서 {_text(report['ticket_id'])}", title),
+            Paragraph(f"{REPORT_TITLE} {_text(report['ticket_id'])}", title),
             Paragraph(f"작성 시각: {_text(report['generated_at'])}", body),
             Paragraph(f"처리 계정: {_text(report['account'])}", body),
             Paragraph(f"현재 상태: {_text(report['status'])}", body),
@@ -90,5 +90,5 @@ def _render(report):
     flow += [Paragraph(f"{REPLY_TIME_LABEL}: {_text(reply['at'])}", body), block(reply['text'])] if reply else [block(None, NO_RECORD)]
     flow += [Paragraph('7. 처리 이력', h1), table(report['history_headers'], report['history'], (24, 12, 16, 68)), Paragraph('부록. 근거 이벤트 키', h1)]
     flow.append(table(report['key_headers'], report['keys'], (22, 16, 82)) if report['keys'] else block(None, '없음'))
-    return build(flow, title=f"이관 보고서 {report['ticket_id']}", subject=report['grade'],
+    return build(flow, title=f"{REPORT_TITLE} {report['ticket_id']}", subject=report['grade'],
                  header_left=f"{report['grade']} · {report['ticket_id']}", header_right=f"작성 {report['generated_at']}")

@@ -657,7 +657,7 @@ def test_report_is_a_markdown_download_with_every_section(api):
     assert r.headers['content-disposition'] == f'''attachment; filename="{tid}-report.md"; filename*=UTF-8''{url_quote(tid + '-이관보고서.md')}''' and r.headers['cache-control'] == 'no-store'
     text = r.text
     head = text.split('## 1.')[0]
-    assert f'이관 보고서 {tid}' in head and '처리 계정: 공용' in head
+    assert f'침해사고 보고서 {tid}' in head and '처리 계정: 공용' in head
     positions = [text.index(s) for s in ('## 1. 사고 개요', '## 2. 근거 이벤트', '## 3. 판정·공격 결과', '## 4. 1차 조치', '## 5. 권고 조치', '## 6. CERT 응답', '## 7. 처리 이력')]
     assert positions == sorted(positions)
     assert '판정: 정탐' in text and '공격 결과: 차단됨' in text and '10.10.10.100' in text and '처리 대기' in text
@@ -689,7 +689,7 @@ def test_report_shows_missing_recommendation_instead_of_inventing_one(api):
 
 
 def test_report_starts_with_the_document_grade(api):
-    assert report(api, create(api)).text.startswith('**문서 등급: 내부용**\n\n# 이관 보고서 FE-')
+    assert report(api, create(api)).text.startswith('**문서 등급: 내부용**\n\n# 침해사고 보고서 FE-')
 
 
 def test_report_times_are_korean_labelled_kst(api):
@@ -763,7 +763,7 @@ def test_log_text_cannot_become_markdown_structure(api):
     text = report(api, tid).text
     assert '````text\nGET /?x=```' in text
     outside_logs = re.sub(r'````text.*?````', '', text, flags=re.S)
-    assert not [l for l in outside_logs.splitlines() if l.startswith('# ') and '이관 보고서' not in l]
+    assert not [l for l in outside_logs.splitlines() if l.startswith('# ') and '침해사고 보고서' not in l]
     assert '> \\# 가짜 제목' in text and '> \\- 가짜 목록' in text and '> \\> 가짜 인용' in text
     assert not re.search(r'(?<!\\)<img', text) and '\\<img' in text
     assert '[링크](' not in text and '[링크]\\(http' in text
@@ -799,7 +799,7 @@ def test_pdf_download_is_a_real_pdf_with_korean_text(api):
     assert r.status_code == 200 and r.content.startswith(b'%PDF-') and r.headers['content-type'] == 'application/pdf'
     assert url_quote(tid + '-이관보고서.pdf') in r.headers['content-disposition'] and r.headers['cache-control'] == 'no-store'
     text = compact(''.join(pdf_text(r.content)))
-    for expected in ('문서등급:내부용', '이관보고서' + tid, '처리계정:공용', '사고개요', '판정:정탐', '공격결과:차단됨', '보고서작성시각기준상태', '부록.근거이벤트키'):
+    for expected in ('문서등급:내부용', '침해사고보고서' + tid, '처리계정:공용', '사고개요', '판정:정탐', '공격결과:차단됨', '보고서작성시각기준상태', '부록.근거이벤트키'):
         assert expected in text, expected
 
 

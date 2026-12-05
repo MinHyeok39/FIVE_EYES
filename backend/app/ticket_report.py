@@ -5,6 +5,9 @@ from datetime import datetime
 from . import ticket_labels as labels
 
 DOCUMENT_GRADE = '내부용'
+# 문서 제목(2026-12-05 팀장 지시): '이관 보고서' → '침해사고 보고서'. Markdown·PDF(본문 제목·문서 속성)가 같이 쓴다.
+# 'CERT 이관' 메뉴·상태명·버튼 문구, 파일 이름은 그대로다.
+REPORT_TITLE = '침해사고 보고서'
 ACCOUNT_NOTE = '공용'
 REQUEST_STATE_NOTE = '보고서 작성 시각 기준 상태입니다.'
 HISTORY_VALUE_MAX = 300
@@ -155,7 +158,7 @@ def table(headers, rows):
 def render_markdown(report):
     parts = [
         f"**문서 등급: {report['grade']}**",
-        f"# 이관 보고서 {report['ticket_id']}",
+        f"# {REPORT_TITLE} {report['ticket_id']}",
         f"- 작성 시각: {report['generated_at']}\n- 처리 계정: {report['account']}\n- 현재 상태: {report['status']}",
         '## 1. 사고 개요',
         '\n'.join(f'- {name}: {inline(value)}' for name, value in report['overview']),
