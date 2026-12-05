@@ -65,13 +65,13 @@ test('menu keys wrap around', () => {
 });
 
 test('report names and urls', () => {
-  assert.equal(reportName('FE-20261106-001', 'pdf'), 'FE-20261106-001-이관보고서.pdf');
+  assert.equal(reportName('FE-20261106-001', 'pdf'), 'FE-20261106-001-침해사고보고서.pdf');  // 12/5 보고서 이름
   assert.equal(reportUrl('FE-20261106-001', 'md'), '/api/tickets/FE-20261106-001/report?format=md');
 });
 
 test('the Korean file name wins over the plain fallback', () => {
-  const header = `attachment; filename="FE-1-report.pdf"; filename*=UTF-8''${encodeURIComponent('FE-1-이관보고서.pdf')}`;
-  assert.equal(fileNameFrom(header, 'x'), 'FE-1-이관보고서.pdf');
+  const header = `attachment; filename="FE-1-report.pdf"; filename*=UTF-8''${encodeURIComponent('FE-1-침해사고보고서.pdf')}`;
+  assert.equal(fileNameFrom(header, 'x'), 'FE-1-침해사고보고서.pdf');
   assert.equal(fileNameFrom('attachment; filename="a.md"', 'x'), 'a.md');
   assert.equal(fileNameFrom(null, 'x'), 'x');
 });

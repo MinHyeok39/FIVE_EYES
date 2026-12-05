@@ -6,8 +6,9 @@ from . import ticket_labels as labels
 
 DOCUMENT_GRADE = '내부용'
 # 문서 제목(2026-12-05 팀장 지시): '이관 보고서' → '침해사고 보고서'. Markdown·PDF(본문 제목·문서 속성)가 같이 쓴다.
-# 'CERT 이관' 메뉴·상태명·버튼 문구, 파일 이름은 그대로다.
+# 버튼·안내 문구와 내려받는 파일 이름('{티켓}-침해사고보고서.md/pdf')도 같은 이름이다(12/5 둘째 지시). 'CERT 이관' 메뉴·상태명은 그대로다.
 REPORT_TITLE = '침해사고 보고서'
+REPORT_FILE_STEM = REPORT_TITLE.replace(' ', '')
 ACCOUNT_NOTE = '공용'
 REQUEST_STATE_NOTE = '보고서 작성 시각 기준 상태입니다.'
 HISTORY_VALUE_MAX = 300

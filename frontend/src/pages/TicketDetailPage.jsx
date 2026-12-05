@@ -14,7 +14,7 @@ import ResponsePanel from '../components/ResponsePanel';
 import {SeverityBadge, StatusBadge} from '../components/TicketBadges';
 import {useConsole} from '../lib/console';
 import {num} from '../lib/format';
-import {ATTACK_FIXED_NOTE, ATTACK_RESELECT_NOTE, ATTACK_RESULTS, HISTORY_ACTIONS, NO_ATTACK_VERDICTS, REPLY_TIME_LABEL, SAME_MEMO_NOTE, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
+import {ATTACK_FIXED_NOTE, ATTACK_RESELECT_NOTE, ATTACK_RESULTS, HISTORY_ACTIONS, NO_ATTACK_VERDICTS, REPLY_TIME_LABEL, REPORT_TITLE, SAME_MEMO_NOTE, SEVERITIES, STATUSES, VERDICTS, escalationsHref, kstText, listStatus, reachedStages, sameAsLastMemo, socCloseStageText,
         attackForVerdict, attackOptions, ticketErrorText, ticketRules} from '../lib/tickets';
 import '../styles/tickets.css';
 import {ROSTER_PATH, assigneeAllowed, reopenNeedsAssignee, rosterOf, startBlock} from '../lib/assignees';
@@ -124,7 +124,7 @@ function VerdictPanel({ticket, history, rules, run, onDirty}) {
         {rules.verdictLocked && <p className="form-note">CERT 이관 중에는 판정을 바꿀 수 없습니다.</p>}
         {rules.editable && !locked && attackFixed && <p className="form-note">{ATTACK_FIXED_NOTE}</p>}
         {rules.editable && !locked && reselect && <p className="form-note block-reason" role="note">{ATTACK_RESELECT_NOTE}</p>}
-        <label className="form-field">권고 조치 <span className="muted">이관 보고서에 들어갑니다</span><textarea rows={2} disabled={!rules.editable || locked || saving} maxLength={4000} value={recommendation} onChange={e => setRecommendation(e.target.value)} /></label>
+        <label className="form-field">권고 조치 <span className="muted">{REPORT_TITLE}에 들어갑니다</span><textarea rows={2} disabled={!rules.editable || locked || saving} maxLength={4000} value={recommendation} onChange={e => setRecommendation(e.target.value)} /></label>
         <label className="form-field">근거 메모<textarea rows={2} maxLength={4000} disabled={Boolean(rules.memoBlock) || saving} value={memo} onChange={e => setMemo(e.target.value)}
           placeholder={rules.memoBlock ? '분석 시작 후 입력' : rules.editable ? '판정 근거를 남깁니다' : '종결된 티켓에는 메모만 추가할 수 있습니다'} /></label>
         {same && <p className="form-note block-reason" role="note">{SAME_MEMO_NOTE}</p>}

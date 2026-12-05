@@ -654,7 +654,7 @@ def test_report_is_a_markdown_download_with_every_section(api):
     post(api, tid, 'escalate', reason='침해 여부 판단 요청')
     r = report(api, tid)
     assert r.headers['content-type'].startswith('text/markdown') and 'charset=utf-8' in r.headers['content-type']
-    assert r.headers['content-disposition'] == f'''attachment; filename="{tid}-report.md"; filename*=UTF-8''{url_quote(tid + '-이관보고서.md')}''' and r.headers['cache-control'] == 'no-store'
+    assert r.headers['content-disposition'] == f'''attachment; filename="{tid}-report.md"; filename*=UTF-8''{url_quote(tid + '-침해사고보고서.md')}''' and r.headers['cache-control'] == 'no-store'
     text = r.text
     head = text.split('## 1.')[0]
     assert f'침해사고 보고서 {tid}' in head and '처리 계정: 공용' in head
@@ -797,7 +797,7 @@ def test_pdf_download_is_a_real_pdf_with_korean_text(api):
     tid = full_ticket(api)
     r = api.get(f'/api/tickets/{tid}/report', params=dict(format='pdf'), headers=AUTH)
     assert r.status_code == 200 and r.content.startswith(b'%PDF-') and r.headers['content-type'] == 'application/pdf'
-    assert url_quote(tid + '-이관보고서.pdf') in r.headers['content-disposition'] and r.headers['cache-control'] == 'no-store'
+    assert url_quote(tid + '-침해사고보고서.pdf') in r.headers['content-disposition'] and r.headers['cache-control'] == 'no-store'
     text = compact(''.join(pdf_text(r.content)))
     for expected in ('문서등급:내부용', '침해사고보고서' + tid, '처리계정:공용', '사고개요', '판정:정탐', '공격결과:차단됨', '보고서작성시각기준상태', '부록.근거이벤트키'):
         assert expected in text, expected

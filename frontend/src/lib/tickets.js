@@ -58,7 +58,9 @@ export const REPORT_FORMATS = [
   {id: 'pdf', label: 'PDF (.pdf)', failure: 'PDF 생성 실패 — Markdown으로 받아 주세요'},
 ];
 export const reportUrl = (id, format) => `/api/tickets/${id}/report?format=${format}`;
-export const reportName = (id, format) => `${id}-이관보고서.${format}`;
+// 티켓 보고서 이름(12/5 팀장 지시, 서버 ticket_report.REPORT_TITLE과 같다): 버튼·안내 문구와 내려받는 파일 이름('{티켓}-침해사고보고서.md').
+export const REPORT_TITLE = '침해사고 보고서';
+export const reportName = (id, format) => `${id}-${REPORT_TITLE.replaceAll(' ', '')}.${format}`;
 /** Arrow keys wrap around the menu. */
 export const nextMenuIndex = (current, step, length) => (current + step + length) % length;
 /** What a key does in a report menu: {close}, {open}, {focus: index}, or null when the menu leaves it alone.

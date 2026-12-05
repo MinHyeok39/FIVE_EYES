@@ -2,14 +2,14 @@ import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {Download, FilePen, FileText} from 'lucide-react';
 import {apiDownload} from '../api';
 import {useConsole} from '../lib/console';
-import {REPORT_FORMATS, menuKey, reportName, reportUrl} from '../lib/tickets';
+import {REPORT_FORMATS, REPORT_TITLE, menuKey, reportName, reportUrl} from '../lib/tickets';
 
 // One line icon per format, from the icon set the rest of the console uses (no emoji).
 const FORMAT_ICONS = {md: FilePen, pdf: FileText};
 
 /** Stays open while the file is made, so "생성 중…" and a failure have somewhere to appear. Closes on success.
- * With ticketId it downloads that ticket's escalation report; any other report passes download(formatId) and its names. */
-export default function ReportMenu({ticketId, download, onDownloaded, label = '이관 보고서', name, menuName = '이관 보고서 형식', floating = false, disabled = false}) {
+ * With ticketId it downloads that ticket's report (침해사고 보고서, 12/5); any other report passes download(formatId) and its names. */
+export default function ReportMenu({ticketId, download, onDownloaded, label = REPORT_TITLE, name, menuName = `${REPORT_TITLE} 형식`, floating = false, disabled = false}) {
   const {auth} = useConsole();
   const [open, setOpen] = useState(false), [up, setUp] = useState(false), [place, setPlace] = useState(null), [busy, setBusy] = useState(''), [error, setError] = useState('');
   const box = useRef(null), toggle = useRef(null), list = useRef(null), id = useId();
@@ -75,7 +75,7 @@ export default function ReportMenu({ticketId, download, onDownloaded, label = '�
 
   return (
     <div className="report-menu" ref={box} onKeyDown={onKey}>
-      <button ref={toggle} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={name || `${ticketId} 이관 보고서`}
+      <button ref={toggle} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={name || `${ticketId} ${REPORT_TITLE}`}
               disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
         <Download size={14} strokeWidth={1.5} />{label} ▾
       </button>

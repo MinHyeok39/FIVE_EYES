@@ -71,7 +71,8 @@ test('menu keys: arrows open and wrap, Escape closes only an open menu', () => {
 
 test('escalation report menu keeps its names and failure texts', () => {
   const page = html(createElement(ReportMenu, {ticketId: 'FE-20261106-002'}));
-  assert.ok(page.includes('aria-label="FE-20261106-002 이관 보고서"') && page.includes('이관 보고서 ▾') && !page.includes('disabled'));
+  // 12/5 팀장 지시: 티켓 보고서 이름 '이관 보고서' → '침해사고 보고서'(버튼·읽어 주기 이름·메뉴 이름).
+  assert.ok(page.includes('aria-label="FE-20261106-002 침해사고 보고서"') && page.includes('침해사고 보고서 ▾') && !page.includes('disabled'));
   assert.ok(html(createElement(ReportMenu, {ticketId: 'FE-1', label: '보고서', floating: true})).includes('보고서 ▾'));
   assert.deepEqual(REPORT_FORMATS.map(f => [f.id, f.label, f.failure]), [
     ['md', 'Markdown (.md)', 'Markdown 생성 실패 — 다시 시도해 주세요'], ['pdf', 'PDF (.pdf)', 'PDF 생성 실패 — Markdown으로 받아 주세요']]);

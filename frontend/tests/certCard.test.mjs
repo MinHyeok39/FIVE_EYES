@@ -32,7 +32,7 @@ test('P6-8: after escalating the SOC card is minimal — handover facts and a li
   for (const gone of ['접수자', 'CERT 접수 확인', '회신 기록', '접수 대기', '접수 확인됨', 'record=1']) assert.ok(!page.includes(gone), gone);
   assert.ok(page.includes('이관 2026-11-06 14:43:50'));  // 이관 시각만 남는다
   assert.ok(page.includes('이관 사유') && page.includes('판단 요청'));
-  assert.ok(page.includes('이관 보고서'));
+  assert.ok(page.includes('침해사고 보고서 ▾') && !page.includes('이관 보고서'));  // 12/5 보고서 이름
   assert.ok(page.includes('CERT 이관 현황에서 보기'));
   assert.ok(page.includes('href="/console/escalations?ticket=FE-1"') && !page.includes('record=1'));
 });

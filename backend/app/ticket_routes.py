@@ -366,7 +366,7 @@ def create_router(analyst, verify_events, verify_mdr, parse_time, is_demo, verif
                 raise TicketError(503, 'PDF 생성 실패 — Markdown으로 받아 주세요', 'pdf_failed')
         tickets.record_report_export(ticket_id, format, actor)
         # A header holds Latin-1 only: the Korean name goes in filename*, with a plain fallback.
-        name = quote(f'{ticket_id}-이관보고서.{format}')
+        name = quote(f'{ticket_id}-{ticket_report.REPORT_FILE_STEM}.{format}')
         return Response(content, media_type=REPORT_TYPES[format],
                         headers={'Content-Disposition': f"""attachment; filename="{ticket_id}-report.{format}"; filename*=UTF-8''{name}"""})
 
