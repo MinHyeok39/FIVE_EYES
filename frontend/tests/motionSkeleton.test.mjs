@@ -208,10 +208,11 @@ test('KPI cards have the same one small line while loading, after an error and w
   for (const card of [...loading, ...failed]) assert.match(card, /<strong class="countup">—<\/strong>/);
   assert.equal(count(loading.join(''), /class="kpi-hold" aria-hidden="true"/g), 4, 'every line depends on the numbers');
   // 12/4 작은 글씨 시안 확정: 자리 잡는 글도 새 문구 모양.
-  assert.match(loading[0], /<small class="kpi-hold" aria-hidden="true">Drop 888 · 경보만 88<\/small>/);
+  // 12/5 지시: 탐지 칸도 'IPS n + 방화벽 n'이라 자리 잡는 글도 같다.
+  assert.match(loading[0], /<small class="kpi-hold" aria-hidden="true">IPS 888 \+ 방화벽 88<\/small>/);
   assert.match(loading[1], /<small class="kpi-hold" aria-hidden="true">IPS 888 \+ 방화벽 88<\/small>/);
   assert.ok(!loaded.join('').includes('kpi-hold'), 'nothing is held once the numbers are there');
-  assert.match(loaded[0], /<strong class="countup">101<\/strong><span class="kpi-name">탐지<\/span><small><span>Drop 5 · 경보만 <\/span><span class="kpi-warn">1<\/span><\/small>/);
+  assert.match(loaded[0], /<strong class="countup">101<\/strong><span class="kpi-name">탐지<\/span><small><span>IPS 101 \+ 방화벽 0<\/span><\/small>/);
   assert.match(loaded[1], /<strong class="countup">5<\/strong><span class="kpi-name">차단<\/span><small><span>IPS 5 \+ 방화벽 0<\/span><\/small>/);
   assert.match(loaded[2], /<strong class="countup">0<\/strong><span class="kpi-name">단말 탐지\(MDR\)<\/span><small><span>전체 3 중 Medium 이상<\/span><\/small>/);
   assert.match(loaded[3], /<strong class="countup">7<\/strong><span class="kpi-name">AI 의심 요청<\/span><small><span>미탐 의심 — · 출발지 2<\/span><\/small>/);

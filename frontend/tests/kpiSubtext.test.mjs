@@ -11,15 +11,15 @@ const AI = {mode: 'live', value: 148, sources: 3, threshold: 38, pair_seconds: 6
 const MDR = {mode: 'live', value: 21, total: 73, hosts: 1, levels: {critical: 0, high: 13, medium: 8}, tone: 'danger'};
 const text = cell => cell.sub.map(p => p.text).join('');
 
-test('탐지: Drop and 경보만, the second number orange from 1; the two add up to the big number', () => {
-  const cell = detectCell(ok(kpi(334, 44, 112)), '');
-  assert.equal(text(cell), 'Drop 334 · 경보만 44');
-  assert.deepEqual(cell.sub, [{text: 'Drop 334 · 경보만 '}, {text: '44', tone: 'warn'}]);
-  assert.equal(cell.value, 334 + 44);
-  assert.equal(detectCell(ok(kpi(1234, 0, 0)), '').sub[1].tone, '', 'no 경보만, no colour');
-  assert.equal(text(detectCell(ok(kpi(1234, 5, 0)), '')), 'Drop 1,234 · 경보만 5');
-  assert.equal(DETECT_TIP, 'Suricata IPS 경보 기준\n경보만 = Drop 판정 없이 기록만 남긴 경보(서버 응답 경보·사전 경보 등)');
-  assert.equal(cell.tip, DETECT_TIP);
+// 12/5 지시로 탐지 칸이 바뀌었다(IPS 경보 + 방화벽, 'IPS n + 방화벽 n', 경보만은 툴팁). 자세한 시험은 detectSum.test.mjs.
+test('탐지: IPS alerts plus firewall blocks; 경보만 moved to the tooltip, no colour', () => {
+  const cell = detectCell(ok(kpi(334, 44, 112)), '', true);
+  assert.equal(text(cell), 'IPS 378 + 방화벽 112');
+  assert.deepEqual(cell.sub, [{text: 'IPS 378 + 방화벽 112'}]);
+  assert.equal(cell.value, 378 + 112);
+  assert.equal(text(detectCell(ok(kpi(1234, 5, 0)), '', true)), 'IPS 1,239 + 방화벽 0');
+  assert.equal(DETECT_TIP(true), 'Suricata IPS 경보 + 방화벽 차단(외부 출발지, 잡음 제외)');
+  assert.equal(cell.tip, 'Suricata IPS 경보 + 방화벽 차단(외부 출발지, 잡음 제외). 이 중 경보만(차단 안 됨) 44');
 });
 
 test('차단: IPS Drop plus firewall; the tooltip is unchanged', () => {
@@ -55,7 +55,7 @@ test('AI 의심 요청: 미탐 의심 and 출발지, no colour; the tooltip says
 
 test('the four cells keep their order and links; 차단 룰(미차단) is still written in no cell', () => {
   const cells = kpiCells({kpi: ok(kpi(334, 44, 112, 3)), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d'});
-  assert.deepEqual(cells.map(text), ['Drop 334 · 경보만 44', 'IPS 334 + 방화벽 112', '전체 73 중 Medium 이상', '미탐 의심 12 · 출발지 3']);
+  assert.deepEqual(cells.map(text), ['IPS 381 + 방화벽 112', 'IPS 334 + 방화벽 112', '전체 73 중 Medium 이상', '미탐 의심 12 · 출발지 3']);
   assert.deepEqual(cells.map(c => c.href), ['/console/detections?range=7d', '/console/firewall?range=7d', '/console/mdr?range=7d',
     '/console/events?range=7d&source=fiveeyes_web&ai=suspect']);
   assert.ok(cells.every(c => !c.tip.includes('차단 룰') && !text(c).includes('차단 룰')));

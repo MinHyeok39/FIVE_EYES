@@ -7,34 +7,39 @@ import {AI_SUSPECT} from './ml.js';
  * 칸마다 자기 API의 답만 본다: 하나를 못 가져오면 그 칸만 '—'와 툴팁(까닭)이고 다른 칸은 그대로다.
  *   탐지·차단  ← /api/kpi?compare=false (화면이 이미 쓰던 집계, 검색 추가 없음)
  *   AI 의심 요청 ← /api/ml/kpi (fiveeyes_ml: 38점 이상 요청 수와 그 출발지 수, 그중 '미탐 의심' 수)
- * 보조 문구(12/4 시안 확정): 탐지 'Drop n · 경보만 n', 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상',
- * AI 의심 요청 '미탐 의심 n · 출발지 n'. 큰 숫자·이름·링크·색은 그대로.
+ * 보조 문구(12/4 시안 확정): 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상', AI 의심 요청 '미탐 의심 n · 출발지 n'.
+ * 탐지 칸(12/5 팀장 지시): 큰 숫자 = Suricata IPS 경보 수 + 방화벽 차단 수(차단 칸과 같은 값), 보조 문구 'IPS n + 방화벽 n'.
+ * 앞의 'Drop n · 경보만 n'(경보만 주황)은 없어지고 경보만(차단 안 됨) 수는 툴팁에 있다. 탐지 − 차단 = 경보만(wDrop이 0일 때).
  * AI 칸을 누르면 같은 기준의 웹 요청 목록(이벤트 탐색의 AI 위험도 조건, 12/4 팀장 지시 권고 A)으로 간다.
  *   단말 탐지(MDR) ← /api/mdr/summary (fiveeyes_mdr 검색 1회)
  * 각 칸은 {key, label, value, tone, sub: [{text, tone}], usual, tip, href}. value가 null이면 '—'.
  */
 export const KPI_LABELS = {detect: '탐지', block: '차단', mdr: '단말 탐지(MDR)', ai: 'AI 의심 요청'};
 // 수가 오기 전에도 칸이 올 때와 같은 줄을 갖게(보이지 않게) 두는 글. 폭이 가장 넓은 경우에 가깝게.
-const USUAL = {detect: 'Drop 888 · 경보만 88', block: 'IPS 888 + 방화벽 88', ai: '미탐 의심 88 · 출발지 8', mdr: '전체 88 중 Medium 이상'};
-export const DETECT_TIP = 'Suricata IPS 경보 기준\n경보만 = Drop 판정 없이 기록만 남긴 경보(서버 응답 경보·사전 경보 등)';
+const USUAL = {detect: 'IPS 888 + 방화벽 88', block: 'IPS 888 + 방화벽 88', ai: '미탐 의심 88 · 출발지 8', mdr: '전체 88 중 Medium 이상'};
+// 탐지 칸 툴팁(12/5 팀장 지시). 잡음 제외·포함은 차단 칸 툴팁처럼 시스템 트래픽 제외 스위치를 따른다. 경보만 수는 값이 오면 붙는다.
+export const DETECT_TIP = excludeSystem => `Suricata IPS 경보 + 방화벽 차단(외부 출발지, ${excludeSystem ? '잡음 제외' : '잡음 포함'})`;
 // 첫 줄의 '(EDR)'은 12/4 팀장 지시. 칸 이름 등 화면의 'MDR' 표기는 그대로 둔다.
 export const MDR_TIP = 'CrowdStrike Falcon(EDR) 탐지 중 Medium 이상 · 선택 기간 기준\n등급은 단말 탐지(MDR) 화면과 같은 기준\n공격자 필터는 적용하지 않음';
 
 const actionCount = (actions, id) => Number((actions || []).find(a => a.action === id)?.count || 0);
-const warnIf = n => (n >= 1 ? 'warn' : '');
 const failed = state => `값을 가져오지 못했습니다: ${state.error}`;
 /** 숫자 한 칸: 숫자가 아니면(없음·오류) '—'. */
 const count = n => (typeof n === 'number' && Number.isFinite(n) ? num(n) : '—');
 
 
-export function detectCell(kpi, search) {
-  const cell = {key: 'detect', label: KPI_LABELS.detect, value: null, tone: '', sub: null, usual: USUAL.detect, tip: DETECT_TIP, href: '/console/detections' + (search || '')};
+// 차단 칸과 탐지 칸이 같은 방화벽 수를 쓴다: 외부 출발지의 block(/api/kpi cards.fw_block.attack_sources, 잡음 규칙·공격자 필터 적용).
+const fwBlocks = d => Number(d.cards.fw_block?.attack_sources || 0);
+
+export function detectCell(kpi, search, excludeSystem = true) {
+  const tip = DETECT_TIP(excludeSystem);
+  const cell = {key: 'detect', label: KPI_LABELS.detect, value: null, tone: '', sub: null, usual: USUAL.detect, tip, href: '/console/detections' + (search || '')};
   if (kpi.error) return {...cell, tip: failed(kpi)};
   const d = kpi.data;
   if (!d?.cards) return cell;
-  // 탐지 = Drop + 경보만(+ 차단 룰(미차단), 어느 칸에도 적지 않음: 12/4 팀장 정의). 뒤 수(경보만)는 1 이상이면 주황.
-  const drop = actionCount(d.suricata_actions, 'Drop'), open = actionCount(d.suricata_actions, 'alert');
-  return {...cell, value: Number(d.cards.ids_detections.value || 0), sub: [{text: `Drop ${num(drop)} · 경보만 `}, {text: num(open), tone: warnIf(open)}]};
+  // 탐지 = IPS 경보 전부(Drop + 경보만 + 차단 룰(미차단)) + 방화벽 차단(12/5 팀장 지시). 경보만은 alert만이다(12/4 팀장 정의).
+  const ips = Number(d.cards.ids_detections.value || 0), fw = fwBlocks(d), open = actionCount(d.suricata_actions, 'alert');
+  return {...cell, value: ips + fw, tip: `${tip}. 이 중 경보만(차단 안 됨) ${num(open)}`, sub: [{text: `IPS ${num(ips)} + 방화벽 ${num(fw)}`}]};
 }
 
 export function blockCell(kpi, search, excludeSystem) {
@@ -44,7 +49,7 @@ export function blockCell(kpi, search, excludeSystem) {
   const d = kpi.data;
   if (!d?.cards) return cell;
   const drop = actionCount(d.suricata_actions, 'Drop');
-  const fw = Number(d.cards.fw_block?.attack_sources || 0);
+  const fw = fwBlocks(d);
   return {...cell, value: drop + fw, sub: [{text: `IPS ${num(drop)} + 방화벽 ${num(fw)}`}]};
 }
 
@@ -96,5 +101,5 @@ export function mdrCell(mdr, search) {
 
 /** 네 칸, 이 순서로(탐지, 차단, 단말 탐지(MDR), AI 의심 요청). search는 현재 필터의 주소 질의('?…' 또는 ''). */
 export function kpiCells({kpi, ai, mdr, excludeSystem, search}) {
-  return [detectCell(kpi, search), blockCell(kpi, search, excludeSystem), mdrCell(mdr, search), aiCell(ai, search)];
+  return [detectCell(kpi, search, excludeSystem), blockCell(kpi, search, excludeSystem), mdrCell(mdr, search), aiCell(ai, search)];
 }

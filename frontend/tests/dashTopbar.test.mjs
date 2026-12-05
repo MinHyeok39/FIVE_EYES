@@ -191,11 +191,11 @@ test('3: four cells in order, each number with its name and one line; colour onl
   const [detect, block, mdr, ai] = kpiCells({kpi: ok(KPI), ai: ok(AI), mdr: ok(MDR), excludeSystem: true, search: '?range=7d'});
   assert.deepEqual([detect, block, mdr, ai].map(c => c.label), ['탐지', '차단', '단말 탐지(MDR)', 'AI 의심 요청']);
   assert.deepEqual(Object.values(KPI_LABELS), ['탐지', '차단', '단말 탐지(MDR)', 'AI 의심 요청']);
-  // 12/4 작은 글씨 시안 확정: 탐지 'Drop n · 경보만 n'(뒤 수 주황 유지), 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상',
-  // AI '미탐 의심 n · 출발지 n'(이 AI 답에는 미탐 의심 수가 없어 —).
-  assert.deepEqual([detect.value, detect.tone, detect.sub], [120, '', [{text: 'Drop 80 · 경보만 '}, {text: '36', tone: 'warn'}]]);
-  assert.equal(detect.tip, DETECT_TIP);
-  assert.equal(detectCell(ok({...KPI, suricata_actions: [{action: 'Drop', count: 3}]}), '').sub[1].tone, '', 'no 경보만, no colour');
+  // 12/4 작은 글씨 시안 확정: 차단 'IPS n + 방화벽 n', 단말 탐지 '전체 n 중 Medium 이상', AI '미탐 의심 n · 출발지 n'(이 AI 답에는
+  // 미탐 의심 수가 없어 —). 12/5 지시: 탐지 = IPS 경보 120 + 방화벽 30(차단 칸과 같은 수), 'IPS n + 방화벽 n', 경보만은 툴팁으로.
+  assert.deepEqual([detect.value, detect.tone, detect.sub], [150, '', [{text: 'IPS 120 + 방화벽 30'}]]);
+  assert.equal(detect.tip, DETECT_TIP(true) + '. 이 중 경보만(차단 안 됨) 36');
+  assert.equal(detectCell(ok({...KPI, suricata_actions: [{action: 'Drop', count: 3}]}), '').sub.length, 1, 'one plain line, no colour');
   assert.deepEqual([block.value, block.tone, block.sub], [110, '', [{text: 'IPS 80 + 방화벽 30'}]], 'Drop + FW, the would-drop rule is not a block');
   assert.equal(block.tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 제외)');  // 12/4 둘째 지시: '공격 출발지' → '외부 출발지'(계산 그대로)
   assert.equal(blockCell(ok(KPI), '', false).tip, 'IPS Drop 판정 + 방화벽 차단(외부 출발지, 잡음 포함)');
@@ -231,7 +231,7 @@ test('3: each cell opens its own screen with the dashboard\'s filters; the AI ce
 test('3: a cell that cannot get its value shows — and why, and the others are untouched', () => {
   const failed = {data: null, error: 'Splunk TLS/network/response failure', loading: false};
   const cells = kpiCells({kpi: ok(KPI), ai: failed, mdr: ok(MDR), excludeSystem: true, search: ''});
-  assert.deepEqual(cells.map(c => c.value), [120, 110, 4, null]);
+  assert.deepEqual(cells.map(c => c.value), [150, 110, 4, null]);
   assert.equal(cells[3].tip, '값을 가져오지 못했습니다: Splunk TLS/network/response failure');
   assert.equal(cells[3].sub, null);
   assert.equal(cells[3].href, null, 'nothing to open when the AI list is off or unreachable');
